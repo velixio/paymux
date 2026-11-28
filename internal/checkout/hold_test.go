@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -108,6 +109,39 @@ func TestHoldCaptureFailureIsRetried(t *testing.T) {
 		}
 		if got := e.get(p.ID); got.Status != "succeeded" {
 			t.Fatalf("payment %s after the retry", got.Status)
+		}
+	})
+}
+
+func TestHoldRefusedCaptureGoesToReview(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.authorizedPayment("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) {
+			h.CaptureErr = fmt.Errorf("%w: capturing is not supported for this payment method", connector.ErrRejected)
+		})
+		if err := e.sync(st); err != nil {
+			t.Fatalf("a refused capture is settled into review, not retried: %v", err)
+		}
+		got := e.get(p.ID)
+		if !core.Held(got) || !got.HasFlag(core.FlagCaptureRefused) {
+			t.Fatalf("payment %s %v, want held with %s", got.Status, got.Flags, core.FlagCaptureRefused)
+		}
+		if !slices.Contains(e.emitted(), "payment.needs_review") {
+			t.Errorf("events %v: the app must hear the payment is in review", e.emitted())
+		}
+		if !slices.Contains(e.alertKinds(), "payment.needs_review") {
+			t.Errorf("alerts %v", e.alertKinds())
+		}
+		// Later snapshots leave it to the operator: no capture storm.
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := e.holdCalls(); c != 1 {
+			t.Fatalf("capture calls %d, want 1", c)
+		}
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureErr = nil })
+		if got, err := e.core.ApproveReview(ctx, audit.System, p.ID); err != nil || got.Status != "succeeded" {
+			t.Fatalf("approve: %v %+v", err, got)
 		}
 	})
 }
