@@ -35,12 +35,14 @@ func (s *Service) registerHold(q *jobs.Queue) error {
 }
 
 // holdSnapshot is ToSnapshot for a connector that can hold payments: its
-// authorized payments are decided by Paymux, and its canceled ones are
-// released holds, not declined cards.
-func holdSnapshot(c connector.Connector, snap connector.PaymentSnapshot) core.Snapshot {
+// canceled payments are released holds, not declined cards. Its authorized
+// payments are decided by Paymux only on an account set to hold every payment
+// (hold_all): a payment the provider held on its own rules (a merchant's
+// review rule at Whop) is left to the merchant there.
+func holdSnapshot(live connectors.Live, snap connector.PaymentSnapshot) core.Snapshot {
 	out := ToSnapshot(snap)
-	if _, ok := c.(connector.Capturer); ok {
-		out.Holdable = true
+	if _, ok := live.Connector.(connector.Capturer); ok {
+		out.Holdable = live.Account.HoldAll
 		out.CaptureBy = snap.CaptureBy
 		out.Voided = snap.Status == connector.PaymentCanceled
 	}
@@ -53,7 +55,7 @@ func holdSnapshot(c connector.Connector, snap connector.PaymentSnapshot) core.Sn
 // payment left as it was: the poller and the provider's webhooks come back
 // with the same authorized snapshot and try again.
 func (s *Service) applySnapshot(ctx context.Context, live connectors.Live, a store.Attempt, snap connector.PaymentSnapshot) (core.ApplyResult, error) {
-	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live.Connector, snap))
+	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live, snap))
 	if err != nil || (!res.CaptureDue && !res.VoidDue) {
 		return res, err
 	}
@@ -79,7 +81,7 @@ func (s *Service) settle(ctx context.Context, live connectors.Live, a store.Atte
 		s.o.Logger.Warn("checkout: the provider did not "+verb+" a held payment; it is tried again", "attempt", a.ID, "account", a.ProviderAccountID, "err", err)
 		return core.ApplyResult{}, fmt.Errorf("checkout: %s of attempt %s: %w", verb, a.ID, err)
 	}
-	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live.Connector, snap))
+	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live, snap))
 	if err == nil {
 		// Still authorized (a void the provider confirms later): the next
 		// snapshot settles it, and the poller asks again until it does.
