@@ -59,6 +59,9 @@ func (s *Service) Register(q *jobs.Queue) error {
 	if err := q.AddSchedule(jobs.Schedule{Name: JobRiskBackfill, Kind: JobRiskBackfill, Every: time.Minute}); err != nil {
 		return err
 	}
+	if err := s.registerHold(q); err != nil {
+		return err
+	}
 	return q.AddSchedule(jobs.Schedule{Name: JobPoll, Kind: JobPoll, Every: time.Minute})
 }
 

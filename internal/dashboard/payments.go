@@ -32,6 +32,10 @@ type payRow struct {
 	Attempts                                                          int
 	Risk                                                              *riskView
 	Fraud                                                             bool
+	// Held says the money is only authorized; HeldBy is when the provider acts
+	// on it on its own ("" when unknown).
+	Held   bool
+	HeldBy string
 	// Proxy is "VPN", "Proxy" or "Tor" when the IP lookup says an IP that
 	// opened the checkout is one, else "".
 	Proxy string
@@ -46,7 +50,7 @@ type tagOption struct{ Value, Label string }
 var payTags = []tagOption{
 	{core.FlagFraud, "Fraud"}, {core.FlagRiskBlocked, "Blocked before charge"}, {core.FlagCardTesting, "Card testing"}, {core.FlagDeclinedCards, "Declined cards"},
 	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"},
-	{"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
+	{core.FlagHeld, "Held"}, {core.FlagRejected, "Rejected"}, {"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
 }
 
 type customerDetail struct {
@@ -81,6 +85,10 @@ type payDetail struct {
 	Flags                                                                                                 []string
 	Pickable                                                                                              []attemptOpt
 	CanRefund, CanReplay, CanSync, CanApprove, CanBlock                                                   bool
+	// Held says the money is only authorized (Approve captures it, Reject
+	// voids it); HeldBy is when the provider acts on its own.
+	Held, CanReject bool
+	HeldBy          string
 	// Fraud says the payment is tagged fraud; CanTagFraud shows the button.
 	Fraud, CanTagFraud bool
 	// CanAllow shows the button that lets a payment refused by a pre-charge
@@ -208,7 +216,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	for _, p := range rows {
 		status, statusClass := paymentDisplayStatus(p, d.o.Now())
-		row := payRow{Fraud: p.HasFlag(core.FlagFraud), ID: p.ID, App: names[p.AppID], Status: status, StatusClass: statusClass, Amount: fmtMoney(p.Amount, p.Currency), OrderRef: p.OrderRef,
+		row := payRow{Fraud: p.HasFlag(core.FlagFraud), Held: core.Held(p), HeldBy: d.heldBy(p), ID: p.ID, App: names[p.AppID], Status: status, StatusClass: statusClass, Amount: fmtMoney(p.Amount, p.Currency), OrderRef: p.OrderRef,
 			Created: d.fmtTime(p.CreatedAt)}
 		paymentAttempts := attemptsByPayment[p.ID]
 		row.Attempts = providerAttemptCounts[p.ID]
@@ -451,6 +459,8 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 	det.CanRefund = s.can(authz.RefundCreate) && len(det.Pickable) > 0
 	det.CanSync = s.can(authz.PaymentCancel) && d.o.PaymentSync != nil && len(attempts) > 0
 	det.CanApprove = s.can(authz.PaymentCancel) && core.Approvable(p)
+	det.Held, det.HeldBy = core.Held(p), d.heldBy(p)
+	det.CanReject = det.Held && s.can(authz.PaymentCancel)
 	det.Fraud, det.CanTagFraud = p.HasFlag(core.FlagFraud), s.can(authz.PaymentCancel)
 	det.CanAllow = s.can(authz.PaymentCancel) && core.Blocked(p)
 	det.CanBlock = s.can(authz.PaymentCancel) && cust.ID != ""
@@ -990,13 +1000,40 @@ func (d *Dashboard) paymentApproveSubmit(w http.ResponseWriter, r *http.Request,
 	}
 	if _, err := d.o.Core.ApproveReview(r.Context(), s.auditActor(), p.ID); err != nil {
 		if errors.Is(err, core.ErrInvalidState) {
-			d.renderPayment(w, r, s, http.StatusConflict, "Only a payment held for a declined-cards review can be approved.", "")
+			d.renderPayment(w, r, s, http.StatusConflict, "Only a payment held for review can be approved, and a held one only once the provider confirms the capture.", "")
 			return
 		}
 		d.fail(w, err)
 		return
 	}
 	d.renderPayment(w, r, s, http.StatusOK, "", "Payment approved: it is now succeeded and your app was notified.")
+}
+
+// heldBy is when the provider captures or drops the held authorization of p
+// on its own, "" when p is not held or the provider names no time.
+func (d *Dashboard) heldBy(p store.Payment) string {
+	if !core.Held(p) || p.CaptureBy <= 0 {
+		return ""
+	}
+	return d.fmtTime(time.UnixMilli(p.CaptureBy))
+}
+
+// paymentRejectSubmit rejects a held payment: the provider releases the
+// authorization and the buyer is never charged.
+func (d *Dashboard) paymentRejectSubmit(w http.ResponseWriter, r *http.Request, s *session) {
+	p, ok := d.reviewedPayment(w, r, s)
+	if !ok {
+		return
+	}
+	if _, err := d.o.Core.RejectReview(r.Context(), s.auditActor(), p.ID); err != nil {
+		if errors.Is(err, core.ErrInvalidState) {
+			d.renderPayment(w, r, s, http.StatusConflict, "Only a payment held with an authorized, uncaptured card can be rejected.", "")
+			return
+		}
+		d.fail(w, err)
+		return
+	}
+	d.renderPayment(w, r, s, http.StatusOK, "", "Payment rejected: the hold was released, so the buyer is not charged.")
 }
 
 // paymentFraudSubmit tags (fraud=1) or untags the payment as fraud.
