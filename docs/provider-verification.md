@@ -484,6 +484,31 @@ Fixed on the way:
   (`invalid_client`) when it was last run, so the message for a refused refresh
   token (which names the accounts host and the usual causes) is what was seen.
 
+## Paddle
+
+Built from the Paddle Billing documentation; not yet run against a Paddle
+sandbox. Needs a sandbox account with a default payment link on an approved
+domain whose page includes Paddle.js, and an API key with the transaction,
+adjustment and notification-setting permissions.
+
+- [ ] **Checkout** (`paddle.go`): a transaction with a non-catalog price and
+  product, `tax_mode: internal`, and `checkout.url` set to the account's payment
+  link page. Check that Paddle returns `<url>?_ptxn=<id>`, that the page opens the
+  overlay, and which tax categories a new account has enabled.
+- [ ] **Failed attempts**: the shape of `payments[]` after a declined card, and
+  that the transaction stays `ready` (the connector reports it as
+  requires_action with the error code, and `past_due` as failed).
+- [ ] **Refunds**: a full and a partial refund of a taxed sale (the connector
+  sends the line item and the amount tax-inclusive), the `pending_approval` to
+  `approved` step (the sandbox approves every ten minutes), and that the
+  `paymux:<ref>` marker in the adjustment's reason survives.
+- [ ] **Amounts** in currencies whose minor unit Paddle may not share with
+  ISO 4217 (HUF, TWD, COP): Paymux sends the ISO minor unit.
+- [ ] **Webhooks**: `Paddle-Signature` on a real delivery, and whether a retry
+  is signed again with a fresh `ts` (the connector allows five minutes).
+- [ ] **Configure webhook**: creating and updating a notification destination
+  with the API key's permissions, and the returned `endpoint_secret_key`.
+
 ## Whop
 
 - [ ] **Payments** (`whop.go`): the status and substatus values, the filter
