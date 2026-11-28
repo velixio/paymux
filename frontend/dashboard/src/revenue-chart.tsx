@@ -48,6 +48,15 @@ function fullLabel(start: string, bucket: string) {
   return `${d} ${MONTHS[m]} ${y}`;
 }
 
+// tooltipPlace keeps the tooltip inside the chart: near an edge it opens
+// towards the middle instead of centring on the bar and being cut off.
+function tooltipPlace(frac: number): React.CSSProperties {
+  const left = `${frac * 100}%`;
+  if (frac > 0.6) return { left, transform: "translateX(calc(-100% - 12px))" };
+  if (frac < 0.4) return { left, transform: "translateX(12px)" };
+  return { left, transform: "translateX(-50%)" };
+}
+
 export default function RevenueChart({ series }: { series: Series }) {
   const { points, currency, exp, bucket } = series;
   const [hover, setHover] = useState<number | null>(null);
@@ -203,7 +212,7 @@ export default function RevenueChart({ series }: { series: Series }) {
           <div
             role="tooltip"
             className="revenue-tooltip"
-            style={{ left: `${(cx(hover) / W) * 100}%` }}
+            style={tooltipPlace(cx(hover) / W)}
           >
             <strong>{fullLabel(shown.start, bucket)}</strong>
             <dl>

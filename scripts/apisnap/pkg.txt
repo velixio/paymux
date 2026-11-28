@@ -130,7 +130,13 @@ const (
 	CapPayout              Capability = "payout"
 	CapOAuth               Capability = "oauth"
 	CapWebhookConfig       Capability = "webhook_config"
+	CapCapture             Capability = "capture"
 )
+
+type Capturer interface {
+	Capture(ctx context.Context, ref PaymentRef) (PaymentSnapshot, error)
+	Void(ctx context.Context, ref PaymentRef) (PaymentSnapshot, error)
+}
 
 type CardDetails struct {
 	Last4         string `json:"last4,omitempty"`
@@ -318,6 +324,16 @@ type HTTPOptions struct {
 	Base        http.RoundTripper
 	Now         func() time.Time
 	Sleep       func(ctx context.Context, d time.Duration) error
+}
+
+type HoldManager interface {
+	SetHold(ctx context.Context, on bool) (HoldState, error)
+	HoldState(ctx context.Context) (HoldState, error)
+}
+
+type HoldState struct {
+	On     bool   `json:"on"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type Info struct {
@@ -537,6 +553,7 @@ type PaymentSnapshot struct {
 	CreatedAt         int64                `json:"created_at,omitempty"`
 	TryID             string               `json:"try_id,omitempty"`
 	ThreeDS           string               `json:"three_d_secure_status,omitempty"`
+	CaptureBy         int64                `json:"capture_by,omitempty"`
 }
 
 type PaymentStatus string

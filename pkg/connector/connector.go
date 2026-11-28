@@ -197,3 +197,36 @@ func (d Deps) Now() time.Time {
 
 // Factory builds a connector from its account config.
 type Factory func(cfg json.RawMessage, deps Deps) (Connector, error)
+
+// Capturer is optional (CapCapture): the connector's payments can be held as a
+// card authorization and then captured or voided on Paymux's word. A held
+// payment reports PaymentAuthorized, with PaymentSnapshot.CaptureBy set when
+// the provider captures (or drops) the hold on its own at a known time.
+//
+// Capture collects the held amount in full; Void releases the hold so the
+// buyer is never charged. Both answer the payment as it now stands; a provider
+// that confirms a void later may answer it still authorized, and a later
+// snapshot reports it canceled.
+type Capturer interface {
+	Capture(ctx context.Context, ref PaymentRef) (PaymentSnapshot, error)
+	Void(ctx context.Context, ref PaymentRef) (PaymentSnapshot, error)
+}
+
+// HoldState is whether a provider account holds every new payment for
+// Paymux's decision (HoldManager).
+type HoldState struct {
+	// On is true when new payments are authorized without capture.
+	On bool `json:"on"`
+	// Detail says what was found, for the dashboard (the provider rule's id,
+	// or why holding is off).
+	Detail string `json:"detail,omitempty"`
+}
+
+// HoldManager is optional, for a Capturer whose provider decides per account
+// whether payments are held (Whop's payment rules). SetHold turns holding of
+// every new payment on or off; HoldState reads it back so Paymux can tell when
+// someone changed it at the provider.
+type HoldManager interface {
+	SetHold(ctx context.Context, on bool) (HoldState, error)
+	HoldState(ctx context.Context) (HoldState, error)
+}

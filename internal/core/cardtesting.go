@@ -55,6 +55,9 @@ func (s *Service) intPolicy(ctx context.Context, q store.Queryer, appID, key str
 // the checkout open after a decline, so a try can fail with the attempt still
 // pending.
 func isDecline(snap Snapshot) bool {
+	if snap.Voided {
+		return false // Paymux released the hold: no card was declined
+	}
 	return snap.Status == state.AttemptFailed || snap.FailureCode != "" || snap.FailureMessage != ""
 }
 
@@ -240,11 +243,18 @@ func Approvable(p store.Payment) bool {
 	return p.Status == string(state.PaymentNeedsReview) && slices.ContainsFunc(reviewReasons, p.HasFlag)
 }
 
-// ApproveReview moves a payment held for a card-testing review to succeeded,
+// ApproveReview moves a payment held for a card-testing review to succeeded (a
+// held one is captured at its provider first),
 // on an operator's word, and emits payment.succeeded. It is refused for any
 // other review (an amount mismatch, a success after cancel), which an operator
 // settles with a refund.
 func (s *Service) ApproveReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
+	// A held payment is only authorized: capture it first, outside the
+	// transaction. The capture is safe to repeat, and once the captured
+	// snapshot is applied the payment is approved as any after-charge review.
+	if err := s.settleHold(ctx, paymentID, false); err != nil {
+		return store.Payment{}, err
+	}
 	var p store.Payment
 	var alerts []notify.Alert
 	err := s.db.Write(ctx, func(tx store.Tx) error {

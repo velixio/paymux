@@ -133,8 +133,8 @@ type ipCheck struct {
 }
 
 func (s *Service) loadIPCheck(ctx context.Context, attemptID string, snap Snapshot) ipCheck {
-	if snap.Status != state.AttemptCaptured {
-		return ipCheck{} // only a success is reviewed
+	if snap.Status != state.AttemptCaptured && !(snap.Status == state.AttemptAuthorized && snap.Holdable) {
+		return ipCheck{} // only a success, or a hold Paymux decides, is reviewed
 	}
 	var c ipCheck
 	err := s.db.Read(ctx, func(q store.Querier) error {

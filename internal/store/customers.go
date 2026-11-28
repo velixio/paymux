@@ -107,7 +107,10 @@ type ProviderAccount struct {
 	// MerchantOfRecord says the provider sells as merchant of record for this
 	// account, as its live connector reported when the account was created.
 	MerchantOfRecord bool
-	CreatedAt        time.Time
+	// HoldAll is the operator's wish that the provider holds every new payment
+	// for Paymux's decision (connector.HoldManager).
+	HoldAll   bool
+	CreatedAt time.Time
 }
 
 // InsertProviderAccount inserts pa. Nil currency or purpose lists store [] and
@@ -128,19 +131,20 @@ func InsertProviderAccount(ctx context.Context, tx Tx, pa ProviderAccount) error
 }
 
 const providerAccountCols = `id, org_id, mode, connector, name, config_enc, status, COALESCE(statement_descriptor,''),
-	COALESCE(provider_gstin,''), accepted_currencies, enabled_purposes, merchant_of_record, created_at`
+	COALESCE(provider_gstin,''), accepted_currencies, enabled_purposes, merchant_of_record, hold_all, created_at`
 
 func scanProviderAccount(row interface{ Scan(...any) error }) (ProviderAccount, error) {
 	var pa ProviderAccount
 	var cur, pur string
 	var created int64
-	var mor int
+	var mor, hold int
 	err := row.Scan(&pa.ID, &pa.OrgID, &pa.Mode, &pa.Connector, &pa.Name, &pa.ConfigEnc, &pa.Status,
-		&pa.StatementDescriptor, &pa.ProviderGSTIN, &cur, &pur, &mor, &created)
+		&pa.StatementDescriptor, &pa.ProviderGSTIN, &cur, &pur, &mor, &hold, &created)
 	if err != nil {
 		return ProviderAccount{}, notFound(err)
 	}
 	pa.MerchantOfRecord = mor == 1
+	pa.HoldAll = hold == 1
 	if err := json.Unmarshal([]byte(cur), &pa.AcceptedCurrencies); err != nil {
 		return ProviderAccount{}, err
 	}
@@ -228,4 +232,17 @@ func UpdateCustomer(ctx context.Context, tx Tx, c Customer, now time.Time) error
 		nullIfEmpty(c.Billing.City), nullIfEmpty(c.Billing.StateCode), nullIfEmpty(c.Billing.PostalCode),
 		nullIfEmpty(c.Billing.Country), ms(now), c.ID)
 	return err
+}
+
+// SetProviderAccountHold records whether the provider account should hold
+// every new payment for Paymux's decision.
+func SetProviderAccountHold(ctx context.Context, tx Tx, id string, on bool, now time.Time) error {
+	res, err := tx.ExecContext(ctx, `UPDATE provider_accounts SET hold_all = ?, updated_at = ? WHERE id = ?`, boolInt(on), ms(now), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }

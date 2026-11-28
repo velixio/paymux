@@ -25,6 +25,7 @@ const (
 	CapPayout              Capability = "payout"
 	CapOAuth               Capability = "oauth"
 	CapWebhookConfig       Capability = "webhook_config"
+	CapCapture             Capability = "capture"
 )
 
 // BillingMode is how recurring renewals are driven.
@@ -378,6 +379,10 @@ type PaymentSnapshot struct {
 	// ThreeDS is the outcome of 3D Secure, one of the ThreeDS values. Empty
 	// means the provider reported nothing, which is not a failure.
 	ThreeDS string `json:"three_d_secure_status,omitempty"`
+	// CaptureBy is when the provider captures or drops a held authorization on
+	// its own unless Paymux captures or voids it first (unix ms); 0 when the
+	// payment is not held or the provider names no time. See Capturer.
+	CaptureBy int64 `json:"capture_by,omitempty"`
 }
 
 // Outcomes of 3D Secure on a try. NotVerified means the provider says it was

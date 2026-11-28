@@ -4,6 +4,7 @@ package main
 // from main.go so the thin-main line budget never limits the connector list.
 import (
 	_ "github.com/velixio/paymux/connectors/cashfree"
+	_ "github.com/velixio/paymux/connectors/paddle"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
 	_ "github.com/velixio/paymux/connectors/remote"

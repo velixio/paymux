@@ -484,6 +484,31 @@ Fixed on the way:
   (`invalid_client`) when it was last run, so the message for a refused refresh
   token (which names the accounts host and the usual causes) is what was seen.
 
+## Paddle
+
+Built from the Paddle Billing documentation; not yet run against a Paddle
+sandbox. Needs a sandbox account with a default payment link on an approved
+domain whose page includes Paddle.js, and an API key with the transaction,
+adjustment and notification-setting permissions.
+
+- [ ] **Checkout** (`paddle.go`): a transaction with a non-catalog price and
+  product, `tax_mode: internal`, and `checkout.url` set to the account's payment
+  link page. Check that Paddle returns `<url>?_ptxn=<id>`, that the page opens the
+  overlay, and which tax categories a new account has enabled.
+- [ ] **Failed attempts**: the shape of `payments[]` after a declined card, and
+  that the transaction stays `ready` (the connector reports it as
+  requires_action with the error code, and `past_due` as failed).
+- [ ] **Refunds**: a full and a partial refund of a taxed sale (the connector
+  sends the line item and the amount tax-inclusive), the `pending_approval` to
+  `approved` step (the sandbox approves every ten minutes), and that the
+  `paymux:<ref>` marker in the adjustment's reason survives.
+- [ ] **Amounts** in currencies whose minor unit Paddle may not share with
+  ISO 4217 (HUF, TWD, COP): Paymux sends the ISO minor unit.
+- [ ] **Webhooks**: `Paddle-Signature` on a real delivery, and whether a retry
+  is signed again with a fresh `ts` (the connector allows five minutes).
+- [ ] **Configure webhook**: creating and updating a notification destination
+  with the API key's permissions, and the returned `endpoint_secret_key`.
+
 ## Whop
 
 - [ ] **Payments** (`whop.go`): the status and substatus values, the filter
@@ -517,6 +542,19 @@ Fixed on the way:
   documentation with fakes. The sandbox key lacks the `payment:dispute:read`
   scope, so no live dispute call succeeded: add that scope (and the write scope
   for evidence) to the Whop key to verify.
+- [ ] **Holding payments** (`hold.go`): written from Whop's OpenAPI spec
+  (x-api-version-date 2026-11-25), fakes only. To verify on the sandbox: a
+  `review` rule (`SetHold`, one rule marked `metadata.paymux=hold`, condition
+  `amount_in_usd gte 0`) authorizes a card payment without capture
+  (`status authorized`, `substatus requires_capture`, `auto_capture_at` 48 hours
+  on); `Capture` and `Void` (`POST /payments/{id}/capture` answers a
+  payment_status object, so the payment is read again; a void may stay
+  authorized until `payment.canceled`); the real `payment.authorized` and
+  `payment.canceled` payloads; whether the pinned `Api-Version-Date`
+  (2026-10-29-8) serves these endpoints; the key scopes they need; the default
+  status filter of `GET /payment_rules` (the connector asks per status). Whop
+  applies one rule action per payment (allow, block, review, enforce_3ds), so
+  the account's `enforce_3ds` rules are skipped for held payments.
 
 ## Cashfree
 
