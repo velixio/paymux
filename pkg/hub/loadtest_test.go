@@ -85,7 +85,7 @@ func loadSeed(t *testing.T, url, dataDir string, keys int) []string {
 	}
 	sc := core.OrgScope{OrgID: store.DefaultOrgID}
 	svc := core.NewService(core.Options{DB: db, Settings: set})
-	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Name: "Load", Slug: "load"})
+	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "Load", Slug: "load"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func runEndpoint(ctx context.Context, args []string, env func(string) (string, b
 	app := fs.String("app", "", "app id the endpoint belongs to")
 	url := fs.String("url", "", "URL that receives webhooks")
 	events := fs.String("events", "", "comma-separated event types (default: all)")
-	mode := fs.String("mode", "live", "test or live: the endpoint receives the events of that mode only")
+	mode := fs.String("mode", "", "test or live (default: the app's mode); it must be the app's mode")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}

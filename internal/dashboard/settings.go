@@ -148,7 +148,7 @@ func (d *Dashboard) renderSettings(w http.ResponseWriter, r *http.Request, s *se
 		TestSent: r.URL.Query().Get("telegram_test") == "sent"}
 
 	var apps []store.App
-	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListApps(ctx, q, org); return }); err != nil {
+	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); return }); err != nil {
 		d.fail(w, err)
 		return
 	}

@@ -7,6 +7,8 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"math/big"
 	"regexp"
 	"slices"
@@ -52,6 +54,9 @@ func Bootstrap(ctx context.Context, db *store.DB, set *settings.Service) (string
 	if err := db.SeedBuiltinRoles(ctx, builtin, time.Now()); err != nil {
 		return "", err
 	}
+	if err := SplitAppModes(ctx, db, time.Now().UTC()); err != nil {
+		return "", err
+	}
 	return store.DefaultOrgID, nil
 }
 
@@ -72,9 +77,23 @@ var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 type CreateAppInput struct {
 	Name, Slug, DefaultReturnURL string
 	AcceptedCurrencies           []string
+	// Mode is the mode of the app returned ("live" when empty); its twin of
+	// the other mode is made with it.
+	Mode string
 }
 
-// CreateApp creates an app in the org and audits it.
+// TestSlug is the slug of the test twin of the live app with slug slug.
+func TestSlug(slug string) string {
+	const suffix = "-test"
+	if len(slug)+len(suffix) > 40 {
+		slug = strings.TrimRight(slug[:40-len(suffix)], "-")
+	}
+	return slug + suffix
+}
+
+// CreateApp creates an app in the org as a pair, a live app and its test
+// twin (slug + "-test"), each with its own id, and audits both. Nothing done
+// to one ever touches the other. It returns the app of in.Mode.
 func (s *Service) CreateApp(ctx context.Context, actor audit.Actor, sc OrgScope, in CreateAppInput) (store.App, error) {
 	if err := sc.validate(); err != nil {
 		return store.App{}, err
@@ -102,22 +121,103 @@ func (s *Service) CreateApp(ctx context.Context, actor audit.Actor, sc OrgScope,
 		}
 	}
 	in.AcceptedCurrencies = currencies
-	var app store.App
+	switch in.Mode {
+	case "":
+		in.Mode = "live"
+	case "live", "test":
+	default:
+		return store.App{}, newErr(ErrInvalid, "mode must be test or live")
+	}
+	var live, test store.App
 	err := s.db.Write(ctx, func(tx store.Tx) error {
 		org := sc.OrgID
-		app = store.App{ID: ids.New("app"), OrgID: org, Name: in.Name, Slug: in.Slug, DefaultReturnURL: in.DefaultReturnURL,
-			AcceptedCurrencies: in.AcceptedCurrencies,
-			CreatedAt:          s.nowUTC()}
-		if err := store.InsertApp(ctx, tx, app); err != nil {
-			if errors.Is(err, store.ErrConflict) {
-				return newErr(ErrConflict, "an app with slug %q already exists", in.Slug)
+		now := s.nowUTC()
+		live = store.App{ID: ids.New("app"), OrgID: org, Name: in.Name, Slug: in.Slug, DefaultReturnURL: in.DefaultReturnURL,
+			AcceptedCurrencies: in.AcceptedCurrencies, Mode: "live", CreatedAt: now}
+		test = live
+		test.ID, test.Slug, test.Mode = ids.New("app"), TestSlug(in.Slug), "test"
+		live.TwinID, test.TwinID = test.ID, live.ID
+		for _, app := range []store.App{live, test} {
+			if err := store.InsertApp(ctx, tx, app); err != nil {
+				if errors.Is(err, store.ErrConflict) {
+					return newErr(ErrConflict, "an app with slug %q already exists", app.Slug)
+				}
+				return err
 			}
-			return err
+			if err := audit.Record(ctx, tx, audit.Entry{OrgID: org, Actor: actor, Action: "app.create", Target: app.ID,
+				After: map[string]string{"name": app.Name, "slug": app.Slug, "mode": app.Mode, "twin_id": app.TwinID}}); err != nil {
+				return err
+			}
 		}
-		return audit.Record(ctx, tx, audit.Entry{OrgID: org, Actor: actor, Action: "app.create", Target: app.ID,
-			After: map[string]string{"name": app.Name, "slug": app.Slug}})
+		return nil
 	})
-	return app, err
+	if in.Mode == "test" {
+		return test, err
+	}
+	return live, err
+}
+
+// SplitAppModes gives every app made before apps had a mode (twin_id NULL; all
+// of them live) a test twin, and moves the app's test-mode keys, webhook
+// endpoints, provider account links and records to it. Live rows stay where
+// they are, under the same app id; nothing is deleted. The app's settings and
+// tax profile are copied to the twin. Each app is split in its own
+// transaction, so a restart after a failure carries on. It runs on start.
+func SplitAppModes(ctx context.Context, db *store.DB, now time.Time) error {
+	var apps []store.App
+	if err := db.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListUnsplitApps(ctx, q); return }); err != nil {
+		return err
+	}
+	for _, app := range apps {
+		if app.Mode != "live" {
+			// Not made by this split: a test app with no twin keeps its rows.
+			if err := db.Write(ctx, func(tx store.Tx) error { return store.SetAppTwin(ctx, tx, app.ID, "") }); err != nil {
+				return err
+			}
+			continue
+		}
+		twin := app
+		twin.ID, twin.Slug, twin.Mode, twin.TwinID, twin.CreatedAt = ids.New("app"), TestSlug(app.Slug), "test", app.ID, now
+		var moved map[string]int64
+		err := db.Write(ctx, func(tx store.Tx) error {
+			if err := store.InsertApp(ctx, tx, twin); err != nil {
+				if errors.Is(err, store.ErrConflict) {
+					return fmt.Errorf("core: the test app of %s needs slug %q, which another app has; rename that app", app.ID, twin.Slug)
+				}
+				return err
+			}
+			if err := store.CopyAppConfig(ctx, tx, app.ID, twin.ID); err != nil {
+				return err
+			}
+			var err error
+			if moved, err = store.MoveModeRows(ctx, tx, app.ID, twin.ID, "test"); err != nil {
+				return err
+			}
+			if err := store.SetAppTwin(ctx, tx, app.ID, twin.ID); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Entry{OrgID: app.OrgID, Actor: audit.System, Action: "app.split_modes", Target: app.ID,
+				After: map[string]any{"test_app_id": twin.ID, "test_slug": twin.Slug, "moved": moved}})
+		})
+		if err != nil {
+			return fmt.Errorf("core: split app %s into live and test: %w", app.ID, err)
+		}
+		slog.Info("core: app split into a live app and a test app", "live_app", app.ID, "test_app", twin.ID, "moved_test_rows", moved)
+	}
+	return nil
+}
+
+// AppByID returns the app of the scope's org with the given id.
+func (s *Service) AppByID(ctx context.Context, sc OrgScope, id string) (store.App, error) {
+	if err := sc.validate(); err != nil {
+		return store.App{}, err
+	}
+	var app store.App
+	err := s.db.Read(ctx, func(q store.Querier) (err error) {
+		app, err = store.GetAppInOrg(ctx, q, sc.OrgID, id)
+		return
+	})
+	return app, mapStoreErr(err, "app")
 }
 
 // AppBySlug returns the app with the given slug.
@@ -220,6 +320,9 @@ func (s *Service) CreateAPIKeyWith(ctx context.Context, actor audit.Actor, sc Or
 		if err != nil {
 			return mapStoreErr(err, "app")
 		}
+		if app.Mode != mode {
+			return appModeErr(app, mode)
+		}
 		key = store.APIKey{ID: ids.New("key"), OrgID: app.OrgID, AppID: app.ID, Mode: mode, Prefix: keyPrefix(token),
 			Hash: keyHash(token), CreatedAt: s.nowUTC(), Scopes: scopes}
 		if opts.Authorize != nil {
@@ -273,6 +376,9 @@ func (s *Service) RotateAPIKey(ctx context.Context, actor audit.Actor, sc OrgSco
 		app, err := store.GetAppInOrg(ctx, tx, sc.OrgID, appID)
 		if err != nil {
 			return mapStoreErr(err, "app")
+		}
+		if app.Mode != mode {
+			return appModeErr(app, mode)
 		}
 		now := s.nowUTC()
 		key = store.APIKey{ID: ids.New("key"), OrgID: app.OrgID, AppID: app.ID, Mode: mode, Prefix: keyPrefix(token),
@@ -344,4 +450,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		_ = s.db.Write(ctx, func(tx store.Tx) error { return store.TouchAPIKey(ctx, tx, key.ID, now, touchEvery) })
 	}
 	return Principal{KeyID: key.ID, OrgID: key.OrgID, AppID: key.AppID, Mode: key.Mode, Scopes: key.Scopes}, nil
+}
+
+// appModeErr refuses to give app something of the other mode.
+func appModeErr(app store.App, mode string) error {
+	twin := ""
+	if app.TwinID != "" {
+		twin = " (" + app.TwinID + ")"
+	}
+	return newErr(ErrInvalid, "app %s is a %s app: %s keys, endpoints and accounts belong to its %s app%s", app.ID, app.Mode, mode, mode, twin)
 }

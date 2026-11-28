@@ -68,16 +68,16 @@ func newFixtureOpts(t *testing.T, db *store.DB, router core.Router, mod func(*ht
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.app, err = svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "One", Slug: "one"})
+	f.app, err = svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Mode: "test", Name: "One", Slug: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Two", Slug: "two"})
+	other, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Mode: "test", Name: "Two", Slug: "two"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.testKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.ID, "test")
-	f.liveKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.ID, "live")
+	f.liveKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.TwinID, "live")
 	f.otherKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, other.ID, "test")
 
 	box, err := secrets.NewBox(bytes.Repeat([]byte{7}, 32))
@@ -241,7 +241,7 @@ func TestCreatePaymentResponse(t *testing.T) {
 		if live.status != 201 {
 			t.Fatalf("live create: %d %s", live.status, live.raw)
 		}
-		lp, _ := f.svc.GetPayment(ctx, core.Scope{AppID: f.app.ID, Mode: "live"}, live.json(t)["id"].(string))
+		lp, _ := f.svc.GetPayment(ctx, core.Scope{AppID: f.app.TwinID, Mode: "live"}, live.json(t)["id"].(string))
 		if lp.Mode != "live" {
 			t.Errorf("live payment mode %s", lp.Mode)
 		}

@@ -47,7 +47,7 @@ func TestAllowInsecureIsRefusedForLiveAccounts(t *testing.T) {
 		name, _ := registerEndpointConnector(t)
 		cfg := `{"base_url":"http://127.0.0.1:9","secret":"s","allow_insecure":true}`
 		_, err := e.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{
-			Connector: name, Name: "live", Mode: "live", Config: json.RawMessage(cfg), AppID: "app_1"})
+			Connector: name, Name: "live", Mode: "live", Config: json.RawMessage(cfg), AppID: "app_live"})
 		if err == nil || !strings.Contains(err.Error(), "allow_insecure") || !strings.Contains(err.Error(), "live") {
 			t.Fatalf("a live account with allow_insecure was created, or the error is unclear: %v", err)
 		}
@@ -58,7 +58,7 @@ func TestAllowInsecureIsRefusedForLiveAccounts(t *testing.T) {
 		}
 		// A live account cannot gain it by an update either.
 		live, err := e.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{
-			Connector: name, Name: "live2", Mode: "live", Config: json.RawMessage(`{"base_url":"https://svc.example.com","secret":"s"}`), AppID: "app_1"})
+			Connector: name, Name: "live2", Mode: "live", Config: json.RawMessage(`{"base_url":"https://svc.example.com","secret":"s"}`), AppID: "app_live"})
 		if err != nil {
 			t.Fatal(err)
 		}

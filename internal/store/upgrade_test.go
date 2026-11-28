@@ -248,7 +248,12 @@ func TestUpgradedDatabaseTakesPaymentsAndRefunds(t *testing.T) {
 			t.Fatalf("bootstrap on an existing install: %v", err)
 		}
 		svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: jobs.New(db, jobs.Options{})})
-		sc := core.Scope{AppID: "app_01up", Mode: "test"}
+		// Bootstrap split the old app: its test-mode rows now belong to its test twin.
+		var old store.App
+		if err := db.Read(ctx, func(q store.Querier) (err error) { old, err = store.GetApp(ctx, q, "app_01up"); return }); err != nil || old.TwinID == "" {
+			t.Fatalf("the old app has no test twin: %+v %v", old, err)
+		}
+		sc := core.Scope{AppID: old.TwinID, Mode: "test"}
 
 		created, err := svc.CreatePayment(ctx, core.CreatePaymentInput{Scope: sc, Amount: 2000, Currency: "INR", OrderRef: "after-upgrade",
 			Customer: &core.CustomerInput{ExternalRef: "u1", Name: "Asha Rao", Email: "asha@example.com"}})

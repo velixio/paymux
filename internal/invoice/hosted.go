@@ -123,7 +123,7 @@ func (s *Service) ServeHosted(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A custom domain serves only its own app's documents.
-	if hostApp, onCustom := domains.AppFrom(r.Context()); onCustom && hostApp != appID {
+	if !domains.ServesApp(r.Context(), appID) {
 		http.NotFound(w, r)
 		return
 	}

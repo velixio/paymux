@@ -19,7 +19,7 @@ import (
 // the simulator knows it and as Paymux stores it.
 func (e *env) simPayment() (store.Payment, store.Attempt, simulator.Controller) {
 	e.t.Helper()
-	app := e.seedApp("sim")
+	app := e.seedTestApp("sim")
 	pa, err := e.conn.CreateAccount(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, connectors.CreateAccountInput{
 		Connector: simulator.Name, Name: "Simulator", Mode: "test", Config: json.RawMessage(`{}`), AppID: app.ID})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestSimulateRenewalFromTheDashboard(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		e.enableSubscriptions()
-		app := e.seedApp("simsub")
+		app := e.seedTestApp("simsub")
 		e.seedCustomer("cus_s", app.ID, "test", "s@example.com")
 		pa, err := e.conn.CreateAccount(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, connectors.CreateAccountInput{
 			Connector: simulator.Name, Name: "Simulator", Mode: "test", Config: json.RawMessage(`{}`), AppID: app.ID})

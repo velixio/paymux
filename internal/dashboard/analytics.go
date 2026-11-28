@@ -138,7 +138,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, org, mod
 			bad = "country must be a two-letter code or Unknown"
 			return nil
 		}
-		apps, err := store.ListApps(ctx, q, org)
+		apps, err := store.ListAppsInMode(ctx, q, org, mode)
 		if err != nil {
 			return err
 		}

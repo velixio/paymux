@@ -52,7 +52,7 @@ func TestProviderCreateRendersTheSchemaForm(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		st := fakeconn.RegisterSchema("dashfake", providerSchema)
-		app := e.seedApp("alpha")
+		app := e.seedTestApp("alpha")
 		for _, role := range []string{"viewer", "operator"} {
 			c := e.roleClient(role)
 			if r, _ := e.get(c, "/dashboard/providers/new?connector="+st.Name); r.StatusCode != 403 {

@@ -105,7 +105,7 @@ func (d *Dashboard) renderDisputes(w http.ResponseWriter, r *http.Request, s *se
 	var apps []store.App
 	var accts []store.ProviderAccountInfo
 	err = d.o.DB.Read(ctx, func(q store.Querier) (err error) {
-		if apps, err = store.ListApps(ctx, q, scope.OrgID); err != nil {
+		if apps, err = store.ListAppsInMode(ctx, q, scope.OrgID, d.mode(r, s)); err != nil {
 			return err
 		}
 		accts, err = store.ListProviderAccounts(ctx, q, scope.OrgID, d.mode(r, s))

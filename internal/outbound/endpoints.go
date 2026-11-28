@@ -68,9 +68,7 @@ func (s *Service) CreateEndpoint(ctx context.Context, in CreateEndpointInput) (E
 		return Endpoint{}, "", err
 	}
 	switch in.Mode {
-	case "":
-		in.Mode = "live"
-	case "test", "live":
+	case "", "test", "live": // empty: the app's mode
 	default:
 		return Endpoint{}, "", fmt.Errorf("endpoint mode %q must be test or live", in.Mode)
 	}
@@ -89,6 +87,12 @@ func (s *Service) CreateEndpoint(ctx context.Context, in CreateEndpointInput) (E
 		return Endpoint{}, "", fmt.Errorf("outbound: app %q does not belong to org %q", in.AppID, in.OrgID)
 	}
 	in.OrgID = app.OrgID
+	if in.Mode == "" {
+		in.Mode = app.Mode
+	}
+	if in.Mode != app.Mode {
+		return Endpoint{}, "", fmt.Errorf("outbound: app %s is a %s app; %s endpoints belong to its %s app %s", app.ID, app.Mode, in.Mode, in.Mode, app.TwinID)
+	}
 	secret := in.Secret
 	if secret == "" {
 		if secret, err = stdwebhooks.GenerateSecret(); err != nil {

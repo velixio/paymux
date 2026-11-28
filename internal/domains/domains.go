@@ -21,7 +21,10 @@ const (
 
 // Domain is an app custom domain.
 type Domain struct {
-	AppID  string
+	AppID string
+	// TwinID is the app of the other mode of AppID (its test app, for a live
+	// app): a custom domain serves both, as they are one product.
+	TwinID string
 	Status string
 	// TXTVerified is set once the DNS TXT challenge (ChallengeName,
 	// ChallengeValue) was seen. Only then may a pending domain get a
@@ -47,10 +50,20 @@ type Lookup interface {
 
 type ctxKey struct{}
 
+// hostApps are the apps a custom domain serves: its own and that app's twin.
+type hostApps struct{ app, twin string }
+
 // AppFrom returns the app id bound to a custom-domain request.
 func AppFrom(ctx context.Context) (string, bool) {
-	v, ok := ctx.Value(ctxKey{}).(string)
-	return v, ok
+	v, ok := ctx.Value(ctxKey{}).(hostApps)
+	return v.app, ok
+}
+
+// ServesApp reports whether the request may show pages of appID: always off a
+// custom domain, and on one only for the domain's app or that app's twin.
+func ServesApp(ctx context.Context, appID string) bool {
+	v, ok := ctx.Value(ctxKey{}).(hostApps)
+	return !ok || appID != "" && (appID == v.app || appID == v.twin)
 }
 
 // customerPrefixes are the only routes served on app custom domains.
@@ -146,7 +159,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	rt.Customer.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, d.AppID)))
+	rt.Customer.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, hostApps{app: d.AppID, twin: d.TwinID})))
 }
 
 // TLSAllowOptions configures the handler for Caddy's on-demand TLS "ask".

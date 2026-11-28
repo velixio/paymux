@@ -171,6 +171,9 @@ func (db *DB) InsertEndpoint(ctx context.Context, tx Tx, e EndpointRow) error {
 	if e.Mode == "" {
 		e.Mode = "live"
 	}
+	if err := requireAppMode(ctx, tx, e.AppID, e.Mode); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO webhook_endpoints (`+endpointCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.ID, e.OrgID, e.AppID, e.URL, e.SigningSecretEnc, string(types), b2i(e.Enabled), e.Mode, ms(e.CreatedAt), ms(e.UpdatedAt))
 	if err != nil {

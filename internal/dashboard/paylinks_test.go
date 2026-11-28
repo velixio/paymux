@@ -29,7 +29,7 @@ func (e *env) seedLink(app store.App, mode string, mut func(*paylinks.CreateInpu
 func TestPaymentLinksPageListsTheSessionModesLinksOfThisOrg(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		alpha, beta := e.seedApp("alpha"), e.seedApp("beta")
+		alpha, beta := e.seedTestApp("alpha"), e.seedTestApp("beta")
 		e.otherOrg()
 		fixed := e.seedLink(alpha, "test", nil)
 		choose := e.seedLink(beta, "test", func(in *paylinks.CreateInput) {
@@ -38,7 +38,7 @@ func TestPaymentLinksPageListsTheSessionModesLinksOfThisOrg(t *testing.T) {
 		single := e.seedLink(alpha, "test", func(in *paylinks.CreateInput) { in.SingleUse = true; in.Description = "One seat" })
 		off := e.seedLink(alpha, "test", func(in *paylinks.CreateInput) { in.Description = "Old offer" })
 		timed := e.seedLink(alpha, "test", func(in *paylinks.CreateInput) { in.Description = "Timed"; in.ExpiresAt = e.clk.Now().Add(time.Hour) })
-		live := e.seedLink(alpha, "live", func(in *paylinks.CreateInput) { in.Description = "Live only" })
+		live := e.seedLink(store.App{ID: alpha.TwinID}, "live", func(in *paylinks.CreateInput) { in.Description = "Live only" })
 		if _, err := e.links.DeactivateInOrg(ctx, audit.System, store.DefaultOrgID, off.ID); err != nil {
 			t.Fatal(err)
 		}

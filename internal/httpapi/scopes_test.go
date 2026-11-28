@@ -103,8 +103,8 @@ func TestScopedKeysAreCheckedPerRoute(t *testing.T) {
 func TestExpiredKeysAreRejectedByTheAPI(t *testing.T) {
 	each(t, func(t *testing.T, f *fixture) {
 		scope := core.OrgScope{OrgID: store.DefaultOrgID}
-		oldTok, _, _ := f.svc.CreateAPIKey(ctx, audit.System, scope, f.app.ID, "live")
-		newTok, _, _, err := f.svc.RotateAPIKey(ctx, audit.System, scope, f.app.ID, "live", time.Hour, core.KeyOptions{})
+		oldTok, _, _ := f.svc.CreateAPIKey(ctx, audit.System, scope, f.app.TwinID, "live")
+		newTok, _, _, err := f.svc.RotateAPIKey(ctx, audit.System, scope, f.app.TwinID, "live", time.Hour, core.KeyOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
