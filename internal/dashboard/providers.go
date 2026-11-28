@@ -34,7 +34,6 @@ type enumOpt struct {
 // connector's JSON schema.
 type cfgField struct {
 	Name, Title, Type string
-	Hint              string // the schema's full title when Title is its short form
 	Secret, Required  bool
 	WebhookSecret     bool
 	Generate          bool
@@ -144,8 +143,7 @@ func schemaFields(schema json.RawMessage) []cfgField {
 			break
 		}
 		name := kt.(string)
-		title, hint := shortTitle(firstNonBlank(p.Title, name))
-		f := cfgField{Name: name, Title: title, Hint: hint, Type: p.Type, Secret: p.Secret, Required: slices.Contains(doc.Required, name),
+		f := cfgField{Name: name, Title: firstNonBlank(p.Title, name), Type: p.Type, Secret: p.Secret, Required: slices.Contains(doc.Required, name),
 			Hidden: p.Hidden, OAuthRole: p.OAuth, WebhookSecret: p.Webhook, Generate: p.Generate}
 		for _, ev := range p.Enum {
 			f.Enum = append(f.Enum, enumOpt{Value: fmt.Sprint(ev)})
@@ -161,20 +159,6 @@ func schemaFields(schema json.RawMessage) []cfgField {
 		out = append(out, f)
 	}
 	return out
-}
-
-// shortTitle keeps a long schema title to its first phrase for the label and
-// returns the full title as a hint; short titles are kept whole.
-func shortTitle(t string) (title, hint string) {
-	if len(t) <= 40 {
-		return t, ""
-	}
-	if i := strings.IndexAny(t, "(.,;:"); i > 0 {
-		if short := strings.TrimSpace(t[:i]); short != "" {
-			return short, t
-		}
-	}
-	return t, ""
 }
 
 // fillFields sets each field's value from the stored config (existing) or, on
