@@ -78,8 +78,15 @@ func (e *env) emitted() []string {
 
 func newEnv(t *testing.T, db *store.DB) *env {
 	t.Helper()
+	return newEnvWith(t, db, fakeconn.Register("fake"), false)
+}
+
+// newEnvWith is newEnv on the given fake connector; coreAlerts also gives the
+// core service the alert log.
+func newEnvWith(t *testing.T, db *store.DB, fake *fakeconn.State, coreAlerts bool) *env {
+	t.Helper()
 	clk := &clock{t: time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)}
-	e := &env{t: t, db: db, clk: clk, set: settings.New(db), fake: fakeconn.Register("fake"),
+	e := &env{t: t, db: db, clk: clk, set: settings.New(db), fake: fake,
 		breaker: routing.NewBreaker(clk.Now), alerts: &alertLog{}, scope: core.Scope{AppID: "app_1", Mode: "test"}}
 	e.q = jobs.New(db, jobs.Options{Clock: clk.Now})
 	box, err := secrets.NewBox(bytes.Repeat([]byte{5}, 32))
@@ -89,7 +96,11 @@ func newEnv(t *testing.T, db *store.DB) *env {
 	base, _ := url.Parse("https://pay.example.com")
 	e.conns = connectors.New(connectors.Options{DB: db, Box: box, BaseURL: base, Now: clk.Now})
 	rt := checkout.NewRouting(e.breaker).WithSettings(e.set)
-	e.core = core.NewService(core.Options{DB: db, Settings: e.set, Jobs: e.q, Router: rt, Now: clk.Now,
+	var coreAlerter core.Alerter
+	if coreAlerts {
+		coreAlerter = e.alerts
+	}
+	e.core = core.NewService(core.Options{DB: db, Settings: e.set, Jobs: e.q, Router: rt, Now: clk.Now, Alerts: coreAlerter,
 		Emitter: events.EmitterFunc(func(_ context.Context, _ store.Tx, ev events.Event) error {
 			e.mu.Lock()
 			defer e.mu.Unlock()

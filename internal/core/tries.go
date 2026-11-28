@@ -43,6 +43,8 @@ func (s *Service) RecordTry(ctx context.Context, a store.Attempt, snap Snapshot)
 	switch {
 	case snap.Status == state.AttemptCaptured:
 		status = string(state.AttemptCaptured)
+	case snap.Voided:
+		status = "canceled" // a released hold is not a declined card
 	case snap.Status == state.AttemptFailed || snap.FailureCode != "" || snap.FailureMessage != "":
 		status = string(state.AttemptFailed)
 	case snap.Status == state.AttemptAuthorized:

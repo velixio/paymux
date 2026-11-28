@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/velixio/paymux/internal/alertcenter"
+	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/auth"
 	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/clientip"
@@ -41,6 +42,7 @@ import (
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/subscriptions"
 	"github.com/velixio/paymux/internal/web"
+	"github.com/velixio/paymux/pkg/connector"
 )
 
 const (
@@ -100,6 +102,13 @@ type Options struct {
 	// access entirely.
 	PaymentSync interface {
 		SyncAttemptLatest(context.Context, string) (core.ApplyResult, error)
+	}
+	// Holds turns holding of every payment on or off at a provider account
+	// whose connector can (connector.HoldManager) and reads its state
+	// (*checkout.Service). Optional.
+	Holds interface {
+		SetAccountHold(ctx context.Context, actor audit.Actor, accountID string, on bool) (connector.HoldState, error)
+		AccountHoldState(ctx context.Context, accountID string) (connector.HoldState, bool, error)
 	}
 	Settings   *settings.Service
 	Outbound   *outbound.Service

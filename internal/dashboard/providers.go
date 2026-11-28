@@ -83,6 +83,11 @@ type provForm struct {
 	Unavailable                                        bool
 	OAuth                                              *oauthPanel
 	Inbound                                            []providerEventView
+	// Hold* describe the "hold every payment" control of a connector that can
+	// hold payments: whether it is on at the provider, what the provider
+	// reported, what Paymux wants, and whether the two differ.
+	HoldAvailable, HoldOn, HoldWanted, HoldDrift bool
+	HoldDetail, HoldError                        string
 }
 
 func (d *Dashboard) routesProviders() {
@@ -94,6 +99,7 @@ func (d *Dashboard) routesProviders() {
 	m.HandleFunc("POST "+prefix+"/providers/{id}", d.authed(authz.ProviderAccountManage, d.recent(d.providerUpdate)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/apps", d.authed(authz.ProviderAccountManage, d.recent(d.providerLink)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/test", d.authed(authz.ProviderAccountManage, d.providerTest))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/hold", d.authed(authz.ProviderAccountManage, d.recent(d.providerHold)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/configure", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookConfigure)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/secret", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookSecret)))
 	d.routesOAuth()
@@ -451,6 +457,17 @@ func (d *Dashboard) renderProvider(w http.ResponseWriter, r *http.Request, s *se
 		f.Unavailable = true
 	}
 	f.Display = display
+	if known && info.Has(connector.CapCapture) && d.o.Holds != nil && pa.Status == "active" {
+		if st, ok, err := d.o.Holds.AccountHoldState(r.Context(), pa.ID); ok {
+			f.HoldAvailable, f.HoldWanted = true, pa.HoldAll
+			if err != nil {
+				f.HoldError = "The provider's hold setting could not be read: " + err.Error()
+			} else {
+				f.HoldOn, f.HoldDetail = st.On, st.Detail
+				f.HoldDrift = st.On != pa.HoldAll
+			}
+		}
+	}
 	f.Purposes = checks([]string{"one_time", "subscription"}, pa.EnabledPurposes)
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		for _, a := range apps {
@@ -564,6 +581,33 @@ func (d *Dashboard) providerTest(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 	d.renderProvider(w, r, s, http.StatusOK, "", res.Message, res.OK, nil)
+}
+
+// providerHold turns "hold every payment for Paymux review" on or off at the
+// provider and remembers the wish, so a change made at the provider is noticed.
+func (d *Dashboard) providerHold(w http.ResponseWriter, r *http.Request, s *session) {
+	pa, _, ok := d.loadProvider(w, r, s)
+	if !ok {
+		return
+	}
+	if d.o.Holds == nil {
+		d.renderProvider(w, r, s, http.StatusBadRequest, "This build cannot hold payments.", "", false, nil)
+		return
+	}
+	on := r.PostForm.Get("hold") == "1"
+	st, err := d.o.Holds.SetAccountHold(r.Context(), s.auditActor(), pa.ID, on)
+	if err != nil {
+		d.renderProvider(w, r, s, http.StatusBadGateway, "Holding payments was not changed: "+err.Error(), "", false, nil)
+		return
+	}
+	msg := "Payments are no longer held for review."
+	if on {
+		msg = "Every new payment is now held for Paymux review."
+	}
+	if st.Detail != "" {
+		msg += " " + st.Detail
+	}
+	d.renderProvider(w, r, s, http.StatusOK, "", msg, true, nil)
 }
 
 func (d *Dashboard) providerWebhookConfigure(w http.ResponseWriter, r *http.Request, s *session) {

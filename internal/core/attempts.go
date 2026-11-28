@@ -111,6 +111,13 @@ type Snapshot struct {
 	// for the try history. They do not affect the attempt.
 	TryID, RawStatus, ThreeDS string
 	ProviderCreatedAt         time.Time
+	// Holdable marks a snapshot from a connector that holds payments as an
+	// authorization Paymux captures or voids (connector.Capturer): an
+	// authorized one is then decided by Paymux (see holdStep). CaptureBy is
+	// when the provider acts on the hold itself (unix ms). Voided marks the
+	// failed snapshot of a hold that was released, which is not a declined card.
+	Holdable, Voided bool
+	CaptureBy        int64
 }
 
 // ApplyResult reports what ApplyAttemptSnapshot did. Changed is false when
@@ -119,6 +126,12 @@ type ApplyResult struct {
 	Payment store.Payment
 	Attempt store.Attempt
 	Changed bool
+	// CaptureDue says the authorization passed Paymux's checks: the caller
+	// captures it at the provider and applies the captured snapshot. VoidDue
+	// says the authorization is not wanted (its payment is canceled or already
+	// paid) and must be voided. Both are repeated on every snapshot until it
+	// settles, so a failed capture or void is retried by the poller.
+	CaptureDue, VoidDue bool
 }
 
 // paymentEventFor maps an attempt status to the payment-level event it implies.
@@ -321,6 +334,13 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 				}
 				res.Payment = p
 			}
+			held, err := s.holdStep(ctx, tx, &p, a, snap, hist, ipc, &alerts, &res)
+			if err != nil {
+				return err
+			}
+			if held {
+				res.Payment, res.Changed = p, true
+			}
 			if enriched {
 				if err := store.UpdateAttempt(ctx, tx, a, s.nowUTC()); err != nil {
 					return err
@@ -405,6 +425,9 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			if err := s.guardDeclines(ctx, tx, &p, a.ID, hist, &alerts); err != nil {
 				return err
 			}
+		}
+		if _, err := s.holdStep(ctx, tx, &p, a, snap, hist, ipc, &alerts, &res); err != nil {
+			return err
 		}
 		if err := store.UpdateAttempt(ctx, tx, a, now); err != nil {
 			if errors.Is(err, store.ErrConflict) {
