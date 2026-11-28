@@ -2,6 +2,7 @@ package whop
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/url"
@@ -51,8 +52,11 @@ func (w *whop) Void(ctx context.Context, ref connector.PaymentRef) (connector.Pa
 }
 
 // settleHold posts action (capture or void) for the payment and answers it as
-// it now stands. The Idempotency-Key is derived from the payment and the
-// action, so a retry of the same call is the same call. A refusal is no error
+// it now stands. Each call has its own Idempotency-Key: Whop answers a key it
+// has seen with the response it stored, so a key fixed per payment kept
+// replaying one refused capture on every later try while Whop itself said the
+// payment could be captured. A second capture or void of a settled payment is
+// refused by Whop, so a fresh key cannot charge twice. A refusal is no error
 // when the payment is already in the end state asked for (done).
 func (w *whop) settleHold(ctx context.Context, ref connector.PaymentRef, action string, done func(connector.PaymentSnapshot) bool) (connector.PaymentSnapshot, error) {
 	if ref.ProviderPaymentID == "" {
@@ -66,7 +70,7 @@ func (w *whop) settleHold(ctx context.Context, ref connector.PaymentRef, action 
 		in = map[string]any{}
 	}
 	err := w.do(ctx, "POST", path, nil, in, nil,
-		map[string]string{"Idempotency-Key": "paymux-" + action + "-" + ref.ProviderPaymentID})
+		map[string]string{"Idempotency-Key": "paymux-" + action + "-" + ref.ProviderPaymentID + "-" + rand.Text()})
 	if err != nil {
 		if !errors.Is(err, connector.ErrRejected) {
 			return connector.PaymentSnapshot{}, err
