@@ -252,3 +252,35 @@ func TestCardBilledElsewhereGoesToReview(t *testing.T) {
 		}
 	})
 }
+
+func TestIPInAnotherCountryThanBillingGoesToReviewWhenNotBlocked(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		e.live()
+		e.setOrg("block_country_mismatch", "false")
+		e.setOrg("ip_payment_limit", "0") // three payments from one IP
+		e.ips.set("190.24.187.83", iprep.Info{Country: "CO"})
+		pay := func(email, country string) store.Payment {
+			t.Helper()
+			a, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", email, country))
+			if flag != "" {
+				t.Fatalf("refused with the block off: %q", flag)
+			}
+			r, err := e.svc.ApplyAttemptSnapshot(ctx, a.ID, paidFromIP(500, "190.24.187.83"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r.Payment
+		}
+		p := pay("a@example.com", "US")
+		if p.Status != "needs_review" || !p.HasFlag(core.FlagCountryMismatch) || !core.Approvable(p) {
+			t.Fatalf("billed in the US, paid from Colombia: %s %v", p.Status, p.Flags)
+		}
+		if p := pay("b@example.com", "CO"); p.Status != "succeeded" {
+			t.Fatalf("same country: %s %v", p.Status, p.Flags)
+		}
+		e.setOrg("review_country_mismatch", "false")
+		if p := pay("c@example.com", "US"); p.Status != "succeeded" {
+			t.Fatalf("rule off: %s %v", p.Status, p.Flags)
+		}
+	})
+}
