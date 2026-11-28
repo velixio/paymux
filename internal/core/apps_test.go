@@ -79,7 +79,7 @@ func TestCreateAppAndKeys(t *testing.T) {
 		if _, _, err := e.svc.CreateAPIKey(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, "app_nope", "test"); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("missing app: %v", err)
 		}
-		if e.count("SELECT COUNT(*) FROM audit_log WHERE action IN ('app.create','api_key.create')") != 3 {
+		if e.count("SELECT COUNT(*) FROM audit_log WHERE action IN ('app.create','api_key.create')") != 5 {
 			t.Error("app and key creation must be audited")
 		}
 		if e.count("SELECT COUNT(*) FROM audit_log WHERE after LIKE ?", "%"+tok+"%") != 0 {
@@ -99,12 +99,12 @@ func TestCreateAppAndKeys(t *testing.T) {
 func TestAuthenticate(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		app, _ := e.svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "A2", Slug: "a2"})
-		tok, key, err := e.svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, app.ID, "test")
+		tok, key, err := e.svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, app.TwinID, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
 		pr, err := e.svc.Authenticate(ctx, tok)
-		if err != nil || pr.AppID != app.ID || pr.Mode != "test" || pr.KeyID != key.ID || pr.OrgID != store.DefaultOrgID {
+		if err != nil || pr.AppID != app.TwinID || pr.Mode != "test" || pr.KeyID != key.ID || pr.OrgID != store.DefaultOrgID {
 			t.Fatalf("principal %+v %v", pr, err)
 		}
 		if e.count("SELECT COUNT(*) FROM api_keys WHERE id = ? AND last_used_at IS NOT NULL", key.ID) != 1 {

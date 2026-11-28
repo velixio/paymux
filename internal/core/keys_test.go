@@ -17,7 +17,7 @@ func TestScopedKeysCarryTheirScopes(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		app, _ := e.svc.CreateApp(ctx, audit.System, orgScope, core.CreateAppInput{Name: "S", Slug: "scoped"})
 
-		tok, key, err := e.svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.ID, "test",
+		tok, key, err := e.svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.TwinID, "test",
 			core.KeyOptions{Scopes: []string{"refunds:write", "payments:read", "payments:read"}})
 		if err != nil {
 			t.Fatal(err)
@@ -32,13 +32,13 @@ func TestScopedKeysCarryTheirScopes(t *testing.T) {
 		}
 
 		// A key made the old way, and one made before scopes existed, have all of them.
-		tok2, _, _ := e.svc.CreateAPIKey(ctx, audit.System, orgScope, app.ID, "test")
+		tok2, _, _ := e.svc.CreateAPIKey(ctx, audit.System, orgScope, app.TwinID, "test")
 		if pr, err := e.svc.Authenticate(ctx, tok2); err != nil || pr.Scopes != nil {
 			t.Errorf("default key %+v %v", pr, err)
 		}
 
 		for name, bad := range map[string][]string{"unknown": {"payments:delete"}, "empty": {}, "mixed": {"payments:read", "nope"}} {
-			if _, _, err := e.svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.ID, "test", core.KeyOptions{Scopes: bad}); !errors.Is(err, core.ErrInvalid) {
+			if _, _, err := e.svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.TwinID, "test", core.KeyOptions{Scopes: bad}); !errors.Is(err, core.ErrInvalid) {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
@@ -58,7 +58,7 @@ func TestRotateAPIKeyKeepsBothWorkingUntilTheGracePeriodEnds(t *testing.T) {
 		oldTok, oldKey, _ := svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.ID, "live", core.KeyOptions{Scopes: []string{"payments:read"}})
 		now = now.Add(time.Minute)
 		oldTok2, oldKey2, _ := svc.CreateAPIKeyWith(ctx, audit.System, orgScope, app.ID, "live", core.KeyOptions{Scopes: []string{"invoices:read"}})
-		testTok, _, _ := svc.CreateAPIKey(ctx, audit.System, orgScope, app.ID, "test")
+		testTok, _, _ := svc.CreateAPIKey(ctx, audit.System, orgScope, app.TwinID, "test")
 		otherTok, _, _ := svc.CreateAPIKey(ctx, audit.System, orgScope, other.ID, "live")
 		now = now.Add(time.Minute)
 
@@ -113,7 +113,7 @@ func TestRotateAPIKeyKeepsBothWorkingUntilTheGracePeriodEnds(t *testing.T) {
 		}
 		// A rotation with no previous key just creates one with all scopes.
 		fresh, _ := svc.CreateApp(ctx, audit.System, orgScope, core.CreateAppInput{Name: "F", Slug: "fresh"})
-		_, k, exp, err := svc.RotateAPIKey(ctx, audit.System, orgScope, fresh.ID, "test", time.Hour, core.KeyOptions{})
+		_, k, exp, err := svc.RotateAPIKey(ctx, audit.System, orgScope, fresh.TwinID, "test", time.Hour, core.KeyOptions{})
 		if err != nil || len(exp) != 0 || k.Scopes != nil {
 			t.Errorf("first key by rotation: %+v %v %v", k, exp, err)
 		}

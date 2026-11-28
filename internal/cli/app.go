@@ -112,12 +112,17 @@ func runAppCommand(ctx context.Context, db *store.DB, sub, name, slug, appSlug, 
 
 	var app store.App
 	if sub == "create" {
-		if app, err = svc.CreateApp(ctx, cliActor, sc, core.CreateAppInput{Name: name, Slug: slug, DefaultReturnURL: returnURL}); err != nil {
+		if app, err = svc.CreateApp(ctx, cliActor, sc, core.CreateAppInput{Name: name, Slug: slug, DefaultReturnURL: returnURL, Mode: mode}); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "created app %s (slug %s, id %s)\n", app.Name, app.Slug, app.ID)
+		fmt.Fprintf(stdout, "created app %s: %s app %s (slug %s), with its %s twin %s\n", app.Name, app.Mode, app.ID, app.Slug, otherMode(app.Mode), app.TwinID)
 	} else if app, err = svc.AppBySlug(ctx, sc, appSlug); err != nil {
 		return err
+	} else if app.Mode != mode && app.TwinID != "" {
+		// The slug names the product; the key goes to its app of that mode.
+		if app, err = svc.AppByID(ctx, sc, app.TwinID); err != nil {
+			return err
+		}
 	}
 	if rotate > 0 {
 		key, nk, expiring, err := svc.RotateAPIKey(ctx, cliActor, sc, app.ID, mode, rotate, keyOpts)
@@ -153,4 +158,11 @@ func scopesText(scopes []string) string {
 		return "all"
 	}
 	return strings.Join(scopes, ",")
+}
+
+func otherMode(mode string) string {
+	if mode == "live" {
+		return "test"
+	}
+	return "live"
 }

@@ -133,7 +133,7 @@ func TestAppListAndCreate(t *testing.T) {
 func TestAPIKeysShownOnceAndRevocable(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		app := e.seedApp("alpha")
+		app := e.seedTestApp("alpha")
 		admin := e.roleClient("admin")
 		e.setMode(admin, "test")
 		page := "/dashboard/apps/" + app.ID
@@ -165,6 +165,7 @@ func TestAPIKeysShownOnceAndRevocable(t *testing.T) {
 			t.Errorf("bad mode: %d", r.StatusCode)
 		}
 		operator := e.roleClient("operator")
+		e.setMode(operator, "test")
 		ot := csrfOf(t, e.pageOK(operator, page))
 		if r, _ := e.post(operator, page+"/keys", url.Values{"mode": {"live"}, "csrf": {ot}}); r.StatusCode != 403 {
 			t.Errorf("operator create key: %d", r.StatusCode)
@@ -174,7 +175,7 @@ func TestAPIKeysShownOnceAndRevocable(t *testing.T) {
 		}
 
 		// revoke
-		other := e.seedApp("beta")
+		other := e.seedTestApp("beta")
 		if r, _ := e.post(admin, "/dashboard/apps/"+other.ID+"/keys/"+keys[0].ID+"/revoke", url.Values{"csrf": {tok}}); r.StatusCode != 404 {
 			t.Errorf("revoking through another app: %d", r.StatusCode)
 		}
@@ -434,7 +435,7 @@ func TestAllowedProviderAccounts(t *testing.T) {
 		}
 		has(t, e.pageOK(admin, page+"?tab=providers"), `value="pa_1" checked`)
 		e.setMode(admin, "test")
-		testBody := e.pageOK(admin, page+"?tab=providers")
+		testBody := e.pageOK(admin, "/dashboard/apps/"+app.TwinID+"?tab=providers")
 		has(t, testBody, "Whop T", `value="pa_2"`)
 		lacks(t, testBody, "Razorpay A", `value="pa_1"`)
 		e.setMode(admin, "live")

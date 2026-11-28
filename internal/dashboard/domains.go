@@ -56,7 +56,7 @@ func (d *Dashboard) domainRows(ds []store.Domain) ([]domainRow, []checklistItem)
 }
 
 func (d *Dashboard) domainAdd(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}

@@ -18,7 +18,7 @@ func seedBase(t *testing.T, db *store.DB) {
 			return err
 		}
 		for _, a := range []store.App{
-			{ID: "app_a", OrgID: store.DefaultOrgID, Name: "Alpha", Slug: "alpha", CreatedAt: t0},
+			{ID: "app_a", OrgID: store.DefaultOrgID, Name: "Alpha", Slug: "alpha", Mode: "test", CreatedAt: t0},
 			{ID: "app_b", OrgID: store.DefaultOrgID, Name: "Beta", Slug: "beta", CreatedAt: t0.Add(time.Second)},
 		} {
 			if err := store.InsertApp(ctx, tx, a); err != nil {
@@ -143,7 +143,13 @@ func TestProviderAccountLists(t *testing.T) {
 					return err
 				}
 			}
-			return store.SetAppProviderAccounts(ctx, tx, "app_a", []string{"pa_1", "pa_2"})
+			return func() error {
+				// live and test accounts belong to apps of their own mode
+				if err := store.SetAppProviderAccounts(ctx, tx, "app_b", []string{"pa_2"}); err != nil {
+					return err
+				}
+				return store.SetAppProviderAccounts(ctx, tx, "app_a", []string{"pa_1"})
+			}()
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -157,22 +163,22 @@ func TestProviderAccountLists(t *testing.T) {
 			if live, err = store.ListProviderAccounts(ctx, q, store.DefaultOrgID, "live"); err != nil {
 				return
 			}
-			allowed, err = store.ListAppProviderAccountIDs(ctx, q, "app_a")
+			allowed, err = store.ListAppProviderAccountIDs(ctx, q, "app_b")
 			return
 		})
 		if len(all) != 2 || len(live) != 1 || live[0].ID != "pa_2" || !reflect.DeepEqual(live[0].Currencies, []string{"USD", "BDT"}) ||
 			!reflect.DeepEqual(live[0].Purposes, []string{"one_time", "subscription"}) {
 			t.Fatalf("lists %+v %+v", all, live)
 		}
-		if !reflect.DeepEqual(allowed, []string{"pa_1", "pa_2"}) {
+		if !reflect.DeepEqual(allowed, []string{"pa_2"}) {
 			t.Fatalf("allowed %v", allowed)
 		}
-		_ = db.Write(ctx, func(tx store.Tx) error { return store.SetAppProviderAccounts(ctx, tx, "app_a", []string{"pa_2"}) })
+		_ = db.Write(ctx, func(tx store.Tx) error { return store.SetAppProviderAccounts(ctx, tx, "app_b", []string{}) })
 		_ = db.Read(ctx, func(q store.Querier) (err error) {
-			allowed, err = store.ListAppProviderAccountIDs(ctx, q, "app_a")
+			allowed, err = store.ListAppProviderAccountIDs(ctx, q, "app_b")
 			return
 		})
-		if !reflect.DeepEqual(allowed, []string{"pa_2"}) {
+		if len(allowed) != 0 {
 			t.Fatalf("replace: %v", allowed)
 		}
 	})
@@ -398,7 +404,7 @@ func TestPaymentEventsAndDeliveries(t *testing.T) {
 					return err
 				}
 			}
-			if err := db.InsertEndpoint(ctx, tx, store.EndpointRow{ID: "whe_1", OrgID: store.DefaultOrgID, AppID: "app_a", URL: "https://example.com/h",
+			if err := db.InsertEndpoint(ctx, tx, store.EndpointRow{ID: "whe_1", OrgID: store.DefaultOrgID, AppID: "app_a", Mode: "test", URL: "https://example.com/h",
 				SigningSecretEnc: []byte{1}, Enabled: true, CreatedAt: t0, UpdatedAt: t0}); err != nil {
 				return err
 			}

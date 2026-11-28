@@ -584,7 +584,7 @@ func (d *Dashboard) taxProfileFor(ctx context.Context, appID string) (*taxProfil
 }
 
 func (d *Dashboard) appTaxSave(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}

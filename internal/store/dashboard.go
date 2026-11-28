@@ -14,7 +14,13 @@ import (
 
 // ListApps returns the org's apps, oldest first.
 func ListApps(ctx context.Context, q Queryer, orgID string) ([]App, error) {
-	rows, err := q.QueryContext(ctx, "SELECT "+appCols+" FROM apps WHERE org_id = ? ORDER BY created_at, id", orgID)
+	return ListAppsInMode(ctx, q, orgID, "")
+}
+
+// ListAppsInMode lists the org's apps of one mode ("live" or "test"); an
+// empty mode lists them all.
+func ListAppsInMode(ctx context.Context, q Queryer, orgID, mode string) ([]App, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+appCols+" FROM apps WHERE org_id = ? AND (? = '' OR mode = ?) ORDER BY created_at, id", orgID, mode, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +214,9 @@ func SetAppProviderAccounts(ctx context.Context, tx Tx, appID string, accountIDs
 		return err
 	}
 	for _, id := range accountIDs {
+		if err := requireAccountAppMode(ctx, tx, appID, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO app_provider_accounts (app_id, provider_account_id) VALUES (?, ?)
 			ON CONFLICT (app_id, provider_account_id) DO NOTHING`, appID, id); err != nil {
 			return err

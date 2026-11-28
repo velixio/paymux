@@ -223,7 +223,11 @@ func (d *Dashboard) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		if app, err = d.o.Core.CreateApp(ctx, actor, scope, core.CreateAppInput{Name: vals.AppName, Slug: vals.AppSlug}); err == nil {
 			for _, mode := range []string{"test", "live"} {
 				var tokenStr string
-				if tokenStr, _, err = d.o.Core.CreateAPIKey(ctx, actor, scope, app.ID, mode); err != nil {
+				appID := app.ID // the live app; its test twin takes the test key
+				if mode == "test" {
+					appID = app.TwinID
+				}
+				if tokenStr, _, err = d.o.Core.CreateAPIKey(ctx, actor, scope, appID, mode); err != nil {
 					break
 				}
 				keys = append(keys, setupKey{Mode: mode, Token: tokenStr})

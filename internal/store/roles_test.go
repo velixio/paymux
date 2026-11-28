@@ -86,7 +86,7 @@ func TestAPIKeyScopesAndExpiry(t *testing.T) {
 		seedBase(t, db)
 		now := time.UnixMilli(1_800_000_000_000).UTC()
 		key := func(id string, scopes []string, at time.Time) store.APIKey {
-			return store.APIKey{ID: id, OrgID: store.DefaultOrgID, AppID: "app_a", Mode: "live", Prefix: "pmx_live_sk_" + id, Hash: "h" + id, CreatedAt: at, Scopes: scopes}
+			return store.APIKey{ID: id, OrgID: store.DefaultOrgID, AppID: "app_b", Mode: "live", Prefix: "pmx_live_sk_" + id, Hash: "h" + id, CreatedAt: at, Scopes: scopes}
 		}
 		err := db.Write(ctx, func(tx store.Tx) error {
 			for _, k := range []store.APIKey{key("k1", nil, now), key("k2", []string{"payments:read"}, now.Add(time.Second)), key("k3", []string{}, now.Add(2*time.Second))} {
@@ -121,7 +121,7 @@ func TestAPIKeyScopesAndExpiry(t *testing.T) {
 			if _, err := tx.ExecContext(ctx, `UPDATE api_keys SET expires_at = ? WHERE id = 'k2'`, now.Add(time.Hour).UnixMilli()); err != nil {
 				return err
 			}
-			changed, err = store.ExpireAPIKeys(ctx, tx, "app_a", "live", "k3", at)
+			changed, err = store.ExpireAPIKeys(ctx, tx, "app_b", "live", "k3", at)
 			return err
 		})
 		if err != nil || len(changed) != 1 || changed[0].ID != "k1" {
@@ -137,7 +137,7 @@ func TestAPIKeyScopesAndExpiry(t *testing.T) {
 			t.Errorf("the new key expires: %v", k.ExpiresAt)
 		}
 		var keys []store.APIKey
-		_ = db.Read(ctx, func(q store.Querier) (err error) { keys, err = store.ListAPIKeys(ctx, q, "app_a"); return })
+		_ = db.Read(ctx, func(q store.Querier) (err error) { keys, err = store.ListAPIKeys(ctx, q, "app_b"); return })
 		if len(keys) != 3 || !reflect.DeepEqual(keys[1].Scopes, []string{"payments:read"}) || !keys[0].ExpiresAt.Equal(at) {
 			t.Errorf("list = %+v", keys)
 		}

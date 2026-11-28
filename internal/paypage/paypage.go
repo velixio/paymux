@@ -125,8 +125,7 @@ func (h *Handler) load(w http.ResponseWriter, r *http.Request) (store.Payment, s
 }
 
 func (h *Handler) hostMayServe(ctx context.Context, appID string) bool {
-	hostApp, onCustomHost := domains.AppFrom(ctx)
-	return !onCustomHost || hostApp == appID
+	return domains.ServesApp(ctx, appID)
 }
 
 func appReturnURL(p store.Payment) string {

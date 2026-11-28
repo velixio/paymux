@@ -59,7 +59,7 @@ func (s *Service) loadCheckout(ctx context.Context, id, token string) (sub store
 		}
 		// A custom domain serves only its own app's checkouts; this runs before
 		// anything is started at the provider.
-		if hostApp, onCustom := domains.AppFrom(ctx); onCustom && hostApp != sub.AppID {
+		if !domains.ServesApp(ctx, sub.AppID) {
 			return store.ErrNotFound
 		}
 		if app, err := store.GetApp(ctx, q, sub.AppID); err == nil {

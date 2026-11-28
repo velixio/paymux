@@ -169,7 +169,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 	var attempts []store.Attempt
 	var providerAttemptCounts map[string]int
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
-		if apps, err = store.ListApps(r.Context(), q, org); err != nil {
+		if apps, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s)); err != nil {
 			return err
 		}
 		if rows, err = store.SearchPayments(r.Context(), q, sf, after, d.o.PageSize+1); err != nil {

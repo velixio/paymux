@@ -14,7 +14,7 @@ import (
 
 func TestATestOnlyConnectorCannotBeLive(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
-		in := connectors.CreateAccountInput{Connector: simulator.Name, Name: "sim", Mode: "live", Config: json.RawMessage(`{}`), AppID: "app_1"}
+		in := connectors.CreateAccountInput{Connector: simulator.Name, Name: "sim", Mode: "live", Config: json.RawMessage(`{}`), AppID: "app_live"}
 		_, err := e.svc.CreateAccount(ctx, audit.System, org, in)
 		if err == nil || !strings.Contains(err.Error(), "test mode") {
 			t.Fatalf("live simulator account: %v", err)
@@ -26,7 +26,7 @@ func TestATestOnlyConnectorCannotBeLive(t *testing.T) {
 		if n != 0 {
 			t.Errorf("a refused account was stored (%d rows)", n)
 		}
-		in.Mode = "test"
+		in.Mode, in.AppID = "test", "app_1"
 		pa, err := e.svc.CreateAccount(ctx, audit.System, org, in)
 		if err != nil {
 			t.Fatalf("test-mode simulator account: %v", err)

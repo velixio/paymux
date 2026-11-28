@@ -122,7 +122,7 @@ func newEnv(t *testing.T, db *store.DB) *env {
 		t.Fatal(err)
 	}
 	if err := db.Write(ctx, func(tx store.Tx) error {
-		return store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", CreatedAt: clk.t})
+		return store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", Mode: "test", CreatedAt: clk.t})
 	}); err != nil {
 		t.Fatal(err)
 	}
