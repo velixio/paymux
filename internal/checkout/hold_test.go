@@ -146,6 +146,26 @@ func TestHoldRefusedCaptureGoesToReview(t *testing.T) {
 	})
 }
 
+// An authorized payment with no capture deadline is no hold (a Whop crypto
+// payment waiting for its coins): Paymux leaves it to the provider.
+func TestHoldAuthorizedWithoutDeadlineIsNotCaptured(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := startedAttempt(e.t, e)
+		snap := authorized("pay_1", time.Time{})
+		snap.CaptureBy = 0
+		e.setPayment(st.Attempt.ProviderRef, snap)
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 0/0", c, v)
+		}
+		if got := e.get(p.ID); got.Status != "processing" || core.Held(got) {
+			t.Fatalf("payment %s %v", got.Status, got.Flags)
+		}
+	})
+}
+
 // flaggedHold has a blocked customer's payment authorized: Paymux holds it.
 func (e *env) flaggedHold(payID string, captureBy time.Time) (store.Payment, checkout.Started) {
 	e.t.Helper()

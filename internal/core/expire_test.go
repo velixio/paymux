@@ -190,3 +190,42 @@ func TestExpireDueHonoursAttemptTimeLimit(t *testing.T) {
 		}
 	})
 }
+
+// A processing payment whose provider never finished it (an authorization
+// that was no hold, a checkout the provider blocked) expires once the poller's
+// 72h window is over, and not before.
+func TestExpireDueExpiresAProcessingPaymentAfterThePollWindow(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		p := e.payment(100)
+		a := e.attempt(p.ID)
+		e.apply(a.ID, core.Snapshot{Status: state.AttemptAuthorized, Amount: 100, Currency: "INR"})
+		if got := e.get(p.ID).Status; got != "processing" {
+			t.Fatalf("payment %s, want processing", got)
+		}
+		e.backdate(p.ID, time.Minute)
+		if n, err := e.svc.ExpireDue(ctx, 10); err != nil || n != 0 {
+			t.Fatalf("expired %d within the window: %v", n, err)
+		}
+		err := e.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET created_at = ? WHERE id = ?", time.Now().Add(-100*time.Hour).UnixMilli(), a.ID)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(e.emitted())
+		if n, err := e.svc.ExpireDue(ctx, 10); err != nil || n != 1 || e.get(p.ID).Status != "expired" {
+			t.Fatalf("expired %d, status %s, err %v", n, e.get(p.ID).Status, err)
+		}
+		if ev := e.emitted()[before:]; !slices.Equal(ev, []string{"payment.expired"}) {
+			t.Errorf("events %v", ev)
+		}
+		// A late capture is still accepted.
+		late := captured(100)
+		late.ProviderPaymentID = "pp_late"
+		e.apply(a.ID, late)
+		if got := e.get(p.ID); got.Status != "succeeded" || !got.HasFlag("late_success") {
+			t.Errorf("late success after expiry: %+v", got)
+		}
+	})
+}
