@@ -24,8 +24,9 @@ const (
 )
 
 // reviewReasons are the needs_review reasons an operator may approve: the
-// money arrived in full, only the buyer is in doubt.
-var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagVPN, FlagIPMismatch, FlagAddressMismatch, FlagCountryMismatch}
+// money arrived in full (or, held, is authorized), only the buyer or the
+// capture is in doubt.
+var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagVPN, FlagIPMismatch, FlagAddressMismatch, FlagCountryMismatch, FlagCaptureRefused}
 
 // BlockReasonDeclinedCards is the customer block reason set by the
 // customer_decline_limit rule. An operator's block has the reason "operator".

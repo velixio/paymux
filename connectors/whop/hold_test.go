@@ -216,8 +216,18 @@ func TestCapture(t *testing.T) {
 		t.Fatalf("snapshot %+v err %v", s, err)
 	}
 	const key = "POST /api/v1/payments/pay_w1/capture"
-	if k := f.hdr[key].Get("Idempotency-Key"); k != "paymux-capture-pay_w1" {
-		t.Errorf("Idempotency-Key = %q", k)
+	first := f.hdr[key].Get("Idempotency-Key")
+	if !strings.HasPrefix(first, "paymux-capture-pay_w1-") || len(first) <= len("paymux-capture-pay_w1-") {
+		t.Errorf("Idempotency-Key = %q", first)
+	}
+	// Whop replays the stored answer of a key it has seen: a later try must not
+	// reuse the key of a refused one.
+	f.status, f.sub = "authorized", "requires_capture"
+	if _, err := newHoldConn(t, f).(connector.Capturer).Capture(context.Background(), holdRef); err != nil {
+		t.Fatal(err)
+	}
+	if again := f.hdr[key].Get("Idempotency-Key"); again == first {
+		t.Errorf("a second capture reused Idempotency-Key %q", again)
 	}
 	if v := f.hdr[key].Get("Api-Version-Date"); v != apiVersionDate {
 		t.Errorf("Api-Version-Date = %q", v)
@@ -261,7 +271,7 @@ func TestVoid(t *testing.T) {
 		t.Fatalf("snapshot %+v err %v", s, err)
 	}
 	const key = "POST /api/v1/payments/pay_w1/void"
-	if k := f.hdr[key].Get("Idempotency-Key"); k != "paymux-void-pay_w1" {
+	if k := f.hdr[key].Get("Idempotency-Key"); !strings.HasPrefix(k, "paymux-void-pay_w1-") {
 		t.Errorf("Idempotency-Key = %q", k)
 	}
 	if len(f.bodies[key]) != 0 {
