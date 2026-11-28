@@ -3,6 +3,7 @@ package checkout
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -51,15 +52,26 @@ func holdSnapshot(live connectors.Live, snap connector.PaymentSnapshot) core.Sna
 
 // applySnapshot applies what the provider says of attempt a and, when Paymux
 // must now capture or void the authorization, does so at the provider and
-// applies the answer. A capture or void that fails returns its error with the
-// payment left as it was: the poller and the provider's webhooks come back
-// with the same authorized snapshot and try again.
+// applies the answer. A capture the provider refuses puts the payment in
+// review, held (core.HoldRefusedCapture), so the buyer's app and the operator
+// see it. Any other failure returns its error with the payment left as it
+// was: the poller and the provider's webhooks come back with the same
+// authorized snapshot and try again.
 func (s *Service) applySnapshot(ctx context.Context, live connectors.Live, a store.Attempt, snap connector.PaymentSnapshot) (core.ApplyResult, error) {
 	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live, snap))
 	if err != nil || (!res.CaptureDue && !res.VoidDue) {
 		return res, err
 	}
-	return s.settle(ctx, live, res.Attempt, res.VoidDue)
+	out, err := s.settle(ctx, live, res.Attempt, res.VoidDue)
+	if err != nil && res.CaptureDue && errors.Is(err, connector.ErrRejected) {
+		p, herr := s.o.Core.HoldRefusedCapture(ctx, res.Attempt.ID, err)
+		if herr != nil {
+			return core.ApplyResult{}, errors.Join(err, herr)
+		}
+		res.Payment, res.CaptureDue = p, false
+		return res, nil
+	}
+	return out, err
 }
 
 // settle captures (or voids) the authorization of attempt a at its provider

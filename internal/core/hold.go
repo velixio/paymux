@@ -20,6 +20,9 @@ import (
 const (
 	FlagHeld     = "held"
 	FlagRejected = "rejected"
+	// FlagCaptureRefused marks a held payment that passed Paymux's checks but
+	// whose provider refused Paymux's capture.
+	FlagCaptureRefused = "capture_refused"
 )
 
 // HoldSettler captures or voids the held authorization of an attempt at its
@@ -112,6 +115,58 @@ func captureByText(ms int64) string {
 		return ""
 	}
 	return " The provider acts on its own at " + time.UnixMilli(ms).UTC().Format("2006-01-02 15:04 MST") + "."
+}
+
+// HoldRefusedCapture puts the payment of attempt attemptID in review, held,
+// when its provider refused the capture Paymux owed it after the payment passed
+// the review checks (cause is the refusal). Without it the payment would stay
+// processing while every poll and webhook tried the same capture again, and
+// the buyer and the operator would see nothing. An operator approves it (a
+// new capture) or rejects it; hold_deadline_action applies near CaptureBy. A
+// payment no longer waiting for that capture is left as it is.
+func (s *Service) HoldRefusedCapture(ctx context.Context, attemptID string, cause error) (store.Payment, error) {
+	var p store.Payment
+	var alerts []notify.Alert
+	err := s.db.Write(ctx, func(tx store.Tx) error {
+		alerts = nil
+		a, err := store.GetAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return mapStoreErr(err, "attempt")
+		}
+		if p, err = store.GetPaymentForUpdate(ctx, tx, a.PaymentID); err != nil {
+			return mapStoreErr(err, "payment")
+		}
+		if a, err = store.GetAttempt(ctx, tx, attemptID); err != nil {
+			return err
+		}
+		if a.Status != string(state.AttemptAuthorized) || a.Duplicate {
+			return nil
+		}
+		switch state.PaymentStatus(p.Status) {
+		case state.PaymentCreated, state.PaymentRequiresAction, state.PaymentProcessing, state.PaymentFailed, state.PaymentExpired:
+		default:
+			return nil
+		}
+		p.Status = string(state.PaymentNeedsReview)
+		addFlag(&p, FlagCaptureRefused)
+		addFlag(&p, FlagHeld)
+		if err := store.UpdatePayment(ctx, tx, &p, s.nowUTC()); err != nil {
+			return err
+		}
+		detail := ""
+		if cause != nil {
+			detail = " The provider answered: " + cause.Error() + "."
+		}
+		alerts = append(alerts, notify.Alert{Severity: notify.SeverityWarning, Kind: "payment.needs_review",
+			Message: fmt.Sprintf("Payment %s is held: the card is authorized, not charged, and the provider refused Paymux's capture.%s Approve it to try the capture again, capture it at the provider, or reject it to release the hold.%s",
+				p.ID, detail, captureByText(p.CaptureBy)),
+			Refs: map[string]string{"payment": p.ID, "attempt": a.ID, "app": p.AppID, "reason": FlagCaptureRefused}})
+		return s.emitPayment(ctx, tx, "payment.needs_review", p, FlagCaptureRefused, a.ID)
+	})
+	if err == nil {
+		s.raise(ctx, alerts)
+	}
+	return p, err
 }
 
 // heldAttempt returns the attempt still authorized at its provider, or the
