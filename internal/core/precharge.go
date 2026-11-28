@@ -41,7 +41,7 @@ type prechargeBlock struct {
 // opened its checkout (the app's Paymux-Buyer-IP and the pay page) and its
 // customer. Only live payments are checked. Like the review rules it is observational: what cannot be read is
 // logged and skipped, never fatal, so an outage never stops every checkout.
-func (s *Service) prechargeCheck(ctx context.Context, p store.Payment) prechargeBlock {
+func (s *Service) prechargeCheck(ctx context.Context, p store.Payment, accountID string) prechargeBlock {
 	// Test mode charges no card, so it pays no fee and is never refused.
 	if p.Mode != "live" || merchantInitiated(p) || p.HasFlag(FlagRiskAllowed) {
 		return prechargeBlock{}
@@ -107,7 +107,7 @@ func (s *Service) prechargeCheck(ctx context.Context, p store.Payment) precharge
 		}
 		if limit, err := s.intPolicy(ctx, q, p.AppID, "ip_decline_limit"); err != nil {
 			return err
-		} else if limit > 0 {
+		} else if limit > 0 && !takesNoCards(ctx, q, accountID) {
 			for _, ip := range ips {
 				n, err := store.IPDeclinedCards(ctx, q, p.AppID, ip, since)
 				if err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/core"
@@ -142,7 +143,7 @@ func TestDeclinedCardsStopThePayment(t *testing.T) {
 		if !slices.Contains(e.alertKinds(), "payment.card_testing") {
 			t.Errorf("alerts %v", e.alertKinds())
 		}
-		if _, err := e.svc.CreateAttempt(ctx, p.ID, e.pa); !errors.Is(err, core.ErrInvalidState) {
+		if _, err := e.svc.CreateAttempt(ctx, p.ID, e.pa); !errors.Is(err, core.ErrBlocked) || core.BlockedReason(err) != "too_many_declines" {
 			t.Fatalf("a stopped payment took a new attempt: %v", err)
 		}
 		// The provider's checkout may still be open: a success there goes to review.
@@ -176,8 +177,12 @@ func TestCustomerBlockedAfterDeclinedCards(t *testing.T) {
 			t.Fatalf("no block at six cards: %v", e.alertKinds())
 		}
 		third := e.customerPayment(500, "u-1")
-		if _, err := e.svc.CreateAttempt(ctx, third.ID, e.pa); !errors.Is(err, core.ErrInvalidState) {
+		if _, err := e.svc.CreateAttempt(ctx, third.ID, e.pa); !errors.Is(err, core.ErrBlocked) || core.BlockedReason(err) != "too_many_declines" {
 			t.Fatalf("a blocked customer started an attempt: %v", err)
+		}
+		// Crypto takes no card, so declined cards do not stop it.
+		if _, err := e.svc.CreateAttempt(ctx, third.ID, e.cryptoAccount()); err != nil {
+			t.Fatalf("a blocked customer could not pay by crypto: %v", err)
 		}
 		if _, err := e.svc.CreateAttempt(ctx, e.customerPayment(500, "u-2").ID, e.pa); err != nil {
 			t.Fatalf("another customer was refused: %v", err)
@@ -216,4 +221,22 @@ func TestLaterTryKeepsThePayingTrysRisk(t *testing.T) {
 			t.Fatalf("attempt risk %s, want the paying try's score 33", r.Attempt.RiskDetails)
 		}
 	})
+}
+
+func init() {
+	connector.Register("fakecrypto", func(json.RawMessage, connector.Deps) (connector.Connector, error) { return nil, nil },
+		connector.Info{Methods: []string{"crypto"}})
+}
+
+// cryptoAccount adds a provider account whose connector takes only crypto.
+func (e *env) cryptoAccount() string {
+	e.t.Helper()
+	err := e.db.Write(ctx, func(tx store.Tx) error {
+		return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_crypto", OrgID: store.DefaultOrgID, Mode: e.scope.Mode,
+			Connector: "fakecrypto", Name: "Crypto", Status: "active", CreatedAt: time.Now()})
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return "pa_crypto"
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/velixio/paymux/internal/core/state"
 	"github.com/velixio/paymux/internal/notify"
 	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/pkg/connector"
 )
 
 // Card-testing flags. FlagCardTesting marks a payment that stopped taking new
@@ -217,9 +218,11 @@ func (s *Service) guardDeclines(ctx context.Context, tx store.Tx, p *store.Payme
 	return nil
 }
 
-// refusedForCardTesting says why p takes no new attempt, or "" when it may.
-func refusedForCardTesting(ctx context.Context, tx store.Tx, p store.Payment) (string, error) {
-	if merchantInitiated(p) {
+// refusedForCardTesting says why p takes no new attempt at provider account
+// accountID, or "" when it may. An account that takes no cards (crypto) is
+// never refused for declined cards: there is no card to test there.
+func refusedForCardTesting(ctx context.Context, tx store.Tx, p store.Payment, accountID string) (string, error) {
+	if merchantInitiated(p) || takesNoCards(ctx, tx, accountID) {
 		return "", nil
 	}
 	if p.HasFlag(FlagCardTesting) {
@@ -362,4 +365,15 @@ func (s *Service) SetFraud(ctx context.Context, actor audit.Actor, paymentID str
 			Before: before, After: ViewPayment(p)})
 	})
 	return changed, err
+}
+
+// takesNoCards reports whether provider account id's connector takes only
+// crypto, so the declined-card rules do not apply to its checkouts.
+func takesNoCards(ctx context.Context, q store.Queryer, id string) bool {
+	acc, err := store.GetProviderAccount(ctx, q, id)
+	if err != nil {
+		return false
+	}
+	_, info, ok := connector.Lookup(acc.Connector)
+	return ok && len(info.Methods) > 0 && !slices.ContainsFunc(info.Methods, func(m string) bool { return m != "crypto" })
 }
