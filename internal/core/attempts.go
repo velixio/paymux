@@ -45,7 +45,7 @@ func (s *Service) CreateAttempt(ctx context.Context, paymentID, providerAccountI
 		if Blocked(p) {
 			return store.Attempt{}, newErr(ErrBlocked, "fraud protection refused this payment before any charge")
 		}
-		if block := s.prechargeCheck(ctx, p); block.Flag != "" {
+		if block := s.prechargeCheck(ctx, p, providerAccountID); block.Flag != "" {
 			s.recordPrechargeBlock(ctx, p.ID, block)
 			return store.Attempt{}, &Error{Kind: ErrBlocked, Reason: BlockReason(block.Flag),
 				Message: fmt.Sprintf("fraud protection refused this payment before any charge (%s)", block.Flag)}
@@ -61,10 +61,10 @@ func (s *Service) CreateAttempt(ctx context.Context, paymentID, providerAccountI
 		case state.PaymentCanceled, state.PaymentExpired:
 			return newErr(ErrInvalidState, "a payment that is %s cannot take new attempts", p.Status)
 		}
-		if why, err := refusedForCardTesting(ctx, tx, p); err != nil {
+		if why, err := refusedForCardTesting(ctx, tx, p, providerAccountID); err != nil {
 			return err
 		} else if why != "" {
-			return newErr(ErrInvalidState, "%s", why)
+			return &Error{Kind: ErrBlocked, Reason: "too_many_declines", Message: why}
 		}
 		// Counted under the payment lock, so concurrent requests cannot pass together.
 		if prior, err := store.ListAttempts(ctx, tx, p.ID); err != nil {
