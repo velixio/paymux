@@ -508,6 +508,18 @@ adjustment and notification-setting permissions.
   is signed again with a fresh `ts` (the connector allows five minutes).
 - [ ] **Configure webhook**: creating and updating a notification destination
   with the API key's permissions, and the returned `endpoint_secret_key`.
+- [ ] **Subscriptions** (`subscriptions.go`): a recurring non-catalog price in
+  a checkout transaction; that `custom_data` reaches the subscription and its
+  renewal transactions; that `transaction.completed` (not `transaction.paid`)
+  is the first event carrying `subscription_id`; a trial through
+  `trial_period`; cancel now and at period end; an amount change through
+  `PATCH /subscriptions/{id}` with a non-catalog price on the same product and
+  `proration_billing_mode: do_not_bill`.
+- [ ] **Disputes** (`disputes.go`): the action and status of
+  `chargeback_warning`, `chargeback` and `chargeback_reverse` adjustments (the
+  webhook simulator sends a chargeback), and the `order_by=id[DESC]` listing.
+  Paddle sends no event for a lost chargeback: the connector reports one as lost
+  120 days after it arrived without a reversal.
 
 ## Whop
 

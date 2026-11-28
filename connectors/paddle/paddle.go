@@ -57,7 +57,7 @@ const configSchema = `{
   "required": ["api_key", "checkout_url"],
   "additionalProperties": false,
   "properties": {
-    "api_key": {"type": "string", "title": "API key (pdl_live_apikey_... or pdl_sdbx_apikey_...), with transaction.read, transaction.write, adjustment.read, adjustment.write and notification_setting.read/write", "minLength": 1, "x-secret": true},
+    "api_key": {"type": "string", "title": "API key (pdl_live_apikey_... or pdl_sdbx_apikey_...), with transaction.read, transaction.write, adjustment.read, adjustment.write, subscription.read, subscription.write and notification_setting.read/write", "minLength": 1, "x-secret": true},
     "checkout_url": {"type": "string", "title": "Payment link page (https://...). Must be your Paddle default payment link, or another page on a domain approved under Paddle > Settings > Website approval, and the page must include Paddle.js. Paddle appends ?_ptxn=<transaction> to it. Sandbox and live have separate default payment links.", "pattern": "^https://", "minLength": 9},
     "webhook_secret": {"type": "string", "title": "Notification destination secret key (pdl_ntfset_...)", "minLength": 1, "x-secret": true, "x-webhook-secret": true},
     "tax_category": {"type": "string", "title": "Tax category of the product Paddle sells (must be enabled on your Paddle account)", "enum": ["standard", "digital-goods", "ebooks", "implementation-services", "professional-services", "saas", "software-programming-services", "training-services", "website-hosting"], "default": "standard"},
@@ -74,12 +74,21 @@ var paddleWebhookEvents = []string{
 	"transaction.canceled",
 	"adjustment.created",
 	"adjustment.updated",
+	"subscription.created",
+	"subscription.activated",
+	"subscription.updated",
+	"subscription.trialing",
+	"subscription.past_due",
+	"subscription.paused",
+	"subscription.resumed",
+	"subscription.canceled",
 }
 
 var info = connector.Info{
-	Version:       "0.1.0",
-	DisplayName:   "Paddle",
-	Capabilities:  []connector.Capability{connector.CapRefund, connector.CapCancel, connector.CapWebhookConfig},
+	Version:     "0.1.0",
+	DisplayName: "Paddle",
+	Capabilities: []connector.Capability{connector.CapRefund, connector.CapCancel, connector.CapWebhookConfig,
+		connector.CapSubscriptionManager, connector.CapDisputeRead},
 	WebhookEvents: paddleWebhookEvents,
 	ConfigSchema:  json.RawMessage(configSchema),
 	// There is no fixed checkout host: the customer goes to the merchant's own
@@ -88,7 +97,9 @@ var info = connector.Info{
 		"CZK", "DKK", "HUF", "ILS", "INR", "KRW", "MXN", "NOK", "NZD", "PEN", "PLN", "RUB", "THB", "TRY", "TWD", "UAH", "VND", "ZAR"},
 	Methods:          []string{"card", "wallet", "upi", "bank_transfer"},
 	MerchantOfRecord: true,
-	RateLimit:        connector.RateLimit{RequestsPerSecond: 3, Burst: 10},
+	// Recurring billing is Paddle's: subscriptions from a recurring checkout (subscriptions.go).
+	SubscriptionModes: []connector.BillingMode{connector.ProviderManaged},
+	RateLimit:         connector.RateLimit{RequestsPerSecond: 3, Burst: 10},
 }
 
 func init() { connector.Register("paddle", New, info) }
@@ -642,9 +653,11 @@ func refOfReason(reason string) string {
 	return ref
 }
 
-// ParseWebhook maps transaction.* and adjustment.* events; others are ignored,
-// as are transactions that carry no Paymux reference (a subscription renewal, a
-// checkout opened by something else).
+// ParseWebhook maps transaction.*, adjustment.* and subscription.* events;
+// others are ignored, as are one-time transactions that carry no Paymux
+// reference (a checkout opened by something else). A transaction of a
+// subscription (the first payment or a renewal) is a subscription notification
+// carrying the payment; a chargeback adjustment is a dispute notification.
 func (p *paddle) ParseWebhook(_ context.Context, req connector.WebhookRequest) ([]connector.Notification, error) {
 	var ev struct {
 		EventID    string          `json:"event_id"`
@@ -665,6 +678,29 @@ func (p *paddle) ParseWebhook(_ context.Context, req connector.WebhookRequest) (
 		if err := json.Unmarshal(ev.Data, &t); err != nil {
 			return nil, fmt.Errorf("paddle: %s data: %w", ev.EventType, err)
 		}
+		if t.SubscriptionID != "" || t.CustomData["sub"] != nil {
+			if t.SubscriptionID == "" {
+				// The first payment of a subscription checkout before Paddle has
+				// made the subscription: transaction.completed names it.
+				return nil, nil
+			}
+			s, err := t.snapshot()
+			if err != nil {
+				return nil, err
+			}
+			if s.CreatedAt == 0 {
+				s.CreatedAt = n.OccurredAt
+			}
+			st := "active"
+			if s.Status == connector.PaymentFailed || s.Status == connector.PaymentCanceled {
+				st = "past_due"
+			}
+			n.Kind = connector.NotifySubscription
+			n.Subscription = &connector.SubscriptionSnapshot{ProviderSubscriptionID: t.SubscriptionID, ProviderRef: t.ref(), Status: st,
+				RawStatus: t.Status, Amount: s.Amount, Currency: s.Currency}
+			n.Payment = &s
+			break
+		}
 		if t.ref() == "" {
 			return nil, nil
 		}
@@ -681,14 +717,39 @@ func (p *paddle) ParseWebhook(_ context.Context, req connector.WebhookRequest) (
 		if err := json.Unmarshal(ev.Data, &a); err != nil {
 			return nil, fmt.Errorf("paddle: %s data: %w", ev.EventType, err)
 		}
+		if isChargeback(a.Action) {
+			d, ok, err := disputeOf(a.TransactionID, []adjustment{a}, p.deps.Now())
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, nil
+			}
+			n.Kind, n.Dispute = connector.NotifyDispute, &d
+			break
+		}
 		if a.Action != "refund" {
-			return nil, nil // credits and chargebacks are not refunds of Paymux
+			return nil, nil // credits are not refunds of Paymux
 		}
 		s, err := a.snapshot()
 		if err != nil {
 			return nil, err
 		}
 		n.Kind, n.Refund = connector.NotifyRefund, &s
+	case "subscription.created", "subscription.activated", "subscription.updated", "subscription.trialing",
+		"subscription.past_due", "subscription.paused", "subscription.resumed", "subscription.canceled":
+		var sub subscriptionEntity
+		if err := json.Unmarshal(ev.Data, &sub); err != nil {
+			return nil, fmt.Errorf("paddle: %s data: %w", ev.EventType, err)
+		}
+		if sub.ID == "" {
+			return nil, fmt.Errorf("paddle: %s without a subscription id", ev.EventType)
+		}
+		snap, err := sub.snapshot()
+		if err != nil {
+			return nil, err
+		}
+		n.Kind, n.Subscription = connector.NotifySubscription, &snap
 	default:
 		return nil, nil
 	}

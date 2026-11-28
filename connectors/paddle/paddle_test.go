@@ -232,7 +232,10 @@ func TestRegisteredAndInfo(t *testing.T) {
 	if i.Name != "paddle" || !i.MerchantOfRecord || !i.Has(connector.CapRefund) || !i.Has(connector.CapCancel) || !i.Has(connector.CapWebhookConfig) {
 		t.Errorf("info = %+v", i)
 	}
-	if i.Has(connector.CapList) || i.Has(connector.CapSubscriptionManager) {
+	if !i.Has(connector.CapSubscriptionManager) || !i.Has(connector.CapDisputeRead) || len(i.SubscriptionModes) != 1 || i.SubscriptionModes[0] != connector.ProviderManaged {
+		t.Errorf("subscriptions or disputes missing: %+v", i)
+	}
+	if i.Has(connector.CapList) || i.Has(connector.CapDisputeRespond) {
 		t.Errorf("claims more than it implements: %+v", i.Capabilities)
 	}
 	if _, ok := connector.Connector(newConn(t, newFake(""))).(interface{ Capture() }); ok {
@@ -673,15 +676,30 @@ func TestParseWebhook(t *testing.T) {
 			t.Errorf("refund = %+v", r)
 		}
 	})
-	t.Run("not ours", func(t *testing.T) {
-		for _, name := range []string{"adjustment_chargeback", "transaction_foreign"} {
-			if ns := parse(name); len(ns) != 0 {
-				t.Errorf("%s: %+v", name, ns)
-			}
+	t.Run("chargeback is a dispute", func(t *testing.T) {
+		ns := parse("adjustment_chargeback")
+		if len(ns) != 1 || ns[0].Kind != connector.NotifyDispute {
+			t.Fatalf("%+v", ns)
+		}
+		d := ns[0].Dispute
+		if d.ProviderDisputeID != "cb_"+testTxn || d.ProviderPaymentID != testTxn || d.Status != connector.DisputeUnderReview || d.Amount != 499 || d.Currency != "USD" || d.Phase != "chargeback" {
+			t.Errorf("dispute = %+v", d)
+		}
+	})
+	t.Run("renewal is a subscription notification carrying the payment", func(t *testing.T) {
+		ns := parse("transaction_foreign")
+		if len(ns) != 1 || ns[0].Kind != connector.NotifySubscription || ns[0].Payment == nil {
+			t.Fatalf("%+v", ns)
+		}
+		if s := ns[0].Subscription; s.ProviderSubscriptionID != "sub_01hv8wq0000000000000000002" || s.Status != "active" || s.Amount != 900 || s.Currency != "EUR" {
+			t.Errorf("subscription = %+v", s)
+		}
+		if p := ns[0].Payment; p.Status != connector.PaymentSucceeded || p.ProviderPaymentID != "txn_01hv8wq0000000000000000002" || p.SubscriptionID != "sub_01hv8wq0000000000000000002" {
+			t.Errorf("payment = %+v", p)
 		}
 	})
 	t.Run("events that are not consumed", func(t *testing.T) {
-		for _, et := range []string{"transaction.created", "transaction.updated", "subscription.activated", "customer.updated", ""} {
+		for _, et := range []string{"transaction.created", "transaction.updated", "subscription.imported", "customer.updated", ""} {
 			body := fmt.Sprintf(`{"event_id":"evt_1","event_type":%q,"occurred_at":"2026-10-17T11:59:30Z","data":{"id":"x"}}`, et)
 			if ns, err := c.ParseWebhook(ctx, connector.WebhookRequest{Body: []byte(body)}); err != nil || len(ns) != 0 {
 				t.Errorf("%q: %+v %v", et, ns, err)
@@ -709,9 +727,12 @@ func TestEveryDeclaredEventIsParsed(t *testing.T) {
 	c := newConn(t, newFake(""))
 	for _, et := range paddleWebhookEvents {
 		var data string
-		if strings.HasPrefix(et, "adjustment.") {
+		switch {
+		case strings.HasPrefix(et, "adjustment."):
 			data = `{"id":"adj_1","action":"refund","status":"pending_approval","currency_code":"USD","transaction_id":"txn_1","totals":{"total":"5"}}`
-		} else {
+		case strings.HasPrefix(et, "subscription."):
+			data = `{"id":"sub_1","status":"active","currency_code":"USD","custom_data":{"ref":"r"},"items":[{"quantity":1,"price":{"unit_price":{"amount":"5","currency_code":"USD"}}}]}`
+		default:
 			data = `{"id":"txn_1","status":"completed","currency_code":"USD","custom_data":{"ref":"r"},"details":{"totals":{"grand_total":"5"}}}`
 		}
 		body := fmt.Sprintf(`{"event_id":"evt_1","event_type":%q,"occurred_at":"2026-10-17T11:59:30Z","data":%s}`, et, data)
