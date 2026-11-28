@@ -90,26 +90,28 @@ type State struct {
 	// NoHosts makes the connector instances declare no checkout hosts, so the
 	// hub refuses every URL they return.
 	NoHosts bool
+
+	hold HoldState
 }
 
 var seq atomic.Int64
 
 // Register registers a fresh fake connector under a unique name derived from
 // prefix and returns its state. It is safe to call from parallel tests.
-func Register(prefix string) *State { return RegisterSchema(prefix, schema) }
+func Register(prefix string) *State { return register(prefix, schema, connector.Info{}, false) }
 
 // RegisterSchema is Register with a custom config schema. With a schema other
 // than the default the fake accepts any config object.
 func RegisterSchema(prefix, configSchema string) *State {
-	return register(prefix, configSchema, connector.Info{})
+	return register(prefix, configSchema, connector.Info{}, false)
 }
 
 // RegisterRisk is Register for a connector that reports a payment risk review.
 func RegisterRisk(prefix string) *State {
-	return register(prefix, schema, connector.Info{ReportsPaymentRisk: true})
+	return register(prefix, schema, connector.Info{ReportsPaymentRisk: true}, false)
 }
 
-func register(prefix, configSchema string, extra connector.Info) *State {
+func register(prefix, configSchema string, extra connector.Info, hold bool) *State {
 	st := &State{Name: fmt.Sprintf("%s%d", prefix, seq.Add(1)), Payments: map[string]connector.PaymentSnapshot{},
 		Refunds: map[string]connector.RefundSnapshot{}, Disputes: map[string]connector.DisputeSnapshot{},
 		Payouts: map[string]connector.PayoutSnapshot{}, Mandates: map[string]connector.MandateSnapshot{}, Subs: map[string]connector.SubscriptionSnapshot{}}
@@ -125,6 +127,9 @@ func register(prefix, configSchema string, extra connector.Info) *State {
 
 		ReportsPaymentRisk: extra.ReportsPaymentRisk,
 	}
+	if hold {
+		info.Capabilities = append(info.Capabilities, connector.CapCapture)
+	}
 	connector.Register(st.Name, func(cfg json.RawMessage, deps connector.Deps) (connector.Connector, error) {
 		var c struct {
 			APIKey string `json:"api_key"`
@@ -137,6 +142,9 @@ func register(prefix, configSchema string, extra connector.Info) *State {
 		st.Built++
 		st.Configs = append(st.Configs, append(json.RawMessage(nil), cfg...))
 		st.Deps = append(st.Deps, deps)
+		if hold {
+			return &HoldConn{&Conn{st: st}}, nil
+		}
 		return &Conn{st: st}, nil
 	}, info)
 	return st

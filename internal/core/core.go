@@ -161,6 +161,7 @@ type Service struct {
 	onRefundSucceeded  RefundHook
 	syncer             AttemptSyncer
 	ipLookup           iprep.Looker
+	holds              HoldSettler
 }
 
 // AttemptSyncer fetches an attempt's truth from its provider and applies it

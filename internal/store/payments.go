@@ -52,6 +52,9 @@ type Payment struct {
 	ExpiresAt                                    time.Time
 	Version                                      int64
 	Flags                                        []string
+	// CaptureBy is when the provider captures or drops a held authorization
+	// on its own (unix ms); 0 when not held or no time is known.
+	CaptureBy int64
 	// AllowedConnectors and Country are the routing restrictions the payment was
 	// created with; every routing decision for the payment honours them.
 	AllowedConnectors    []string
@@ -71,7 +74,7 @@ func (p Payment) HasFlag(f string) bool {
 
 const paymentCols = `id, org_id, app_id, mode, kind, COALESCE(subscription_id,''), amount, currency, amount_received,
 	amount_refunded, status, COALESCE(order_ref,''), COALESCE(description,''), COALESCE(customer_id,''), metadata,
-	COALESCE(return_url,''), client_secret_hash, expires_at, version, flags, allowed_connectors, country, created_at, updated_at`
+	COALESCE(return_url,''), client_secret_hash, expires_at, version, flags, allowed_connectors, country, capture_by, created_at, updated_at`
 
 func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var p Payment
@@ -79,7 +82,7 @@ func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var exp, created, updated int64
 	err := row.Scan(&p.ID, &p.OrgID, &p.AppID, &p.Mode, &p.Kind, &p.SubscriptionID, &p.Amount, &p.Currency,
 		&p.AmountReceived, &p.AmountRefunded, &p.Status, &p.OrderRef, &p.Description, &p.CustomerID, &meta,
-		&p.ReturnURL, &p.ClientSecretHash, &exp, &p.Version, &flags, &allowed, &p.Country, &created, &updated)
+		&p.ReturnURL, &p.ClientSecretHash, &exp, &p.Version, &flags, &allowed, &p.Country, &p.CaptureBy, &created, &updated)
 	if err != nil {
 		return Payment{}, notFound(err)
 	}
@@ -128,9 +131,9 @@ func GetPaymentForUpdate(ctx context.Context, tx Tx, id string) (Payment, error)
 // A stale version returns ErrConflict.
 func UpdatePayment(ctx context.Context, tx Tx, p *Payment, now time.Time) error {
 	flags, _ := json.Marshal(nonNilSlice(p.Flags))
-	res, err := tx.ExecContext(ctx, `UPDATE payments SET status = ?, amount_received = ?, amount_refunded = ?, flags = ?,
+	res, err := tx.ExecContext(ctx, `UPDATE payments SET status = ?, amount_received = ?, amount_refunded = ?, flags = ?, capture_by = ?,
 		version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
-		p.Status, p.AmountReceived, p.AmountRefunded, string(flags), ms(now), p.ID, p.Version)
+		p.Status, p.AmountReceived, p.AmountRefunded, string(flags), p.CaptureBy, ms(now), p.ID, p.Version)
 	if err != nil {
 		return err
 	}
@@ -229,4 +232,25 @@ func ListExpirablePayments(ctx context.Context, q Queryer, now time.Time, openSi
 func SetPaymentSecretHash(ctx context.Context, tx Tx, id, hash string, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `UPDATE payments SET client_secret_hash = ?, updated_at = ? WHERE id = ?`, hash, ms(now), id)
 	return err
+}
+
+// ListHeldPayments returns up to limit payments waiting for an operator while
+// their money is only authorized (flag held) and the provider names a time at
+// which it acts on its own (capture_by), soonest first.
+func ListHeldPayments(ctx context.Context, q Queryer, limit int) ([]Payment, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+paymentCols+` FROM payments WHERE status = 'needs_review' AND capture_by > 0
+		AND flags LIKE '%"held"%' ORDER BY capture_by, id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
