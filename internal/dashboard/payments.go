@@ -49,7 +49,7 @@ type tagOption struct{ Value, Label string }
 // payTags are the flags the payments list filters on, fraud first.
 var payTags = []tagOption{
 	{core.FlagFraud, "Fraud"}, {core.FlagRiskBlocked, "Blocked before charge"}, {core.FlagCardTesting, "Card testing"}, {core.FlagDeclinedCards, "Declined cards"},
-	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"},
+	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"}, {core.FlagCountryMismatch, "IP country mismatch"},
 	{core.FlagHeld, "Held"}, {core.FlagRejected, "Rejected"}, {"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
 }
 

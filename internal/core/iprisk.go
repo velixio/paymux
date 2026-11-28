@@ -233,6 +233,31 @@ func (s *Service) boolPolicy(ctx context.Context, q store.Queryer, appID, key st
 	return b, err
 }
 
+// FlagCountryMismatch marks a success paid from, or started on the pay page
+// from, an IP in another country than the billing address the app sent: what
+// block_country_mismatch refuses before the charge, sent to review instead. A
+// review reason an operator may approve.
+const FlagCountryMismatch = "country_mismatch"
+
+// countryReason is the IP-country review reason of a success on p, or "". c is
+// p's customer (zero when it has none). An IP not looked up is not judged.
+func (s *Service) countryReason(ctx context.Context, tx store.Tx, p store.Payment, c store.Customer, ipc ipCheck) (string, error) {
+	billing := strings.ToUpper(strings.TrimSpace(c.Billing.Country))
+	if !ipc.loaded || billing == "" {
+		return "", nil
+	}
+	on, err := s.boolPolicy(ctx, tx, p.AppID, "review_country_mismatch")
+	if err != nil || !on {
+		return "", err
+	}
+	for _, ip := range append(slices.Clone(ipc.checkout), ipc.paidFrom) {
+		if country := ipc.info[ip].Country; ip != "" && country != "" && !strings.EqualFold(country, billing) {
+			return FlagCountryMismatch, nil
+		}
+	}
+	return "", nil
+}
+
 // FlagAddressMismatch marks a success whose card billing address, as the buyer
 // entered it at the provider, is in another country than the billing address
 // the app sent. Another postal code in the same country is not judged: buyers
