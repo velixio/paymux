@@ -11,11 +11,11 @@
 <form method="post" action="/dashboard/providers" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="connector" value="{{.Connector}}">
 <label>Name<input class="field" name="name" value="{{.Name}}" required maxlength="200"></label>
-<label>Mode<input class="field" value="{{.Mode}}" readonly><input type="hidden" name="mode" value="{{.Mode}}"><small class="muted">Accounts are isolated to the dashboard's current mode.</small></label>
+<label>Mode<input class="field" value="{{.Mode}}" readonly><input type="hidden" name="mode" value="{{.Mode}}"></label>
 {{template "dash_provider_fields" $}}
 <label>Statement descriptor<input class="field" name="statement_descriptor" value="{{.StatementDescriptor}}"></label>
-<label>Provider GSTIN (for the fee input-tax-credit register)<input class="field" name="provider_gstin" value="{{.ProviderGSTIN}}"></label>
-<label>Let this app use the account<select class="field" name="app_id"><option value="">(none yet)</option>{{range .Linkable}}<option value="{{.ID}}"{{if eq .ID $.Prov.AppID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Provider GSTIN<input class="field" name="provider_gstin" value="{{.ProviderGSTIN}}"></label>
+<label>App<select class="field" name="app_id"><option value="">(none yet)</option>{{range .Linkable}}<option value="{{.ID}}"{{if eq .ID $.Prov.AppID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <button class="btn" type="submit">Create account</button>
 </form>
 {{else}}
@@ -29,58 +29,53 @@
 </dl>
 {{if .Unavailable}}<p class="error">This connector is not built into this binary, so the account cannot be changed or tested.</p>{{end}}
 {{if .HoldAvailable}}<section class="webhook-config" aria-labelledby="provider-hold-title">
-<h3 id="provider-hold-title">Hold every payment for Paymux review</h3>
-<p>{{.Display}} authorizes each card without capturing it. Paymux runs its fraud checks, captures clean payments by itself, holds flagged ones for you, and voids rejected ones so the buyer is never charged.</p>
-{{if .HoldError}}<p class="error">{{.HoldError}}</p>{{else}}<p class="{{if .HoldOn}}notice{{else}}muted{{end}}">{{if .HoldOn}}On at the provider.{{else}}Off at the provider.{{end}}{{if .HoldDetail}} {{.HoldDetail}}{{end}}</p>{{end}}
-{{if .HoldDrift}}<p class="error">This differs from what Paymux wants ({{if .HoldWanted}}on{{else}}off{{end}}): someone changed it at {{.Display}}. Press the button to set it again.</p>{{end}}
+<h3 id="provider-hold-title" title="{{.Display}} authorizes each card without capturing it. Paymux captures clean payments, holds flagged ones for you, and voids rejected ones.">Hold for review</h3>
+{{if .HoldError}}<p class="error">{{.HoldError}}</p>{{else}}<p class="{{if .HoldOn}}notice{{else}}muted{{end}}">{{if .HoldOn}}On.{{else}}Off.{{end}}{{if .HoldDetail}} {{.HoldDetail}}{{end}}</p>{{end}}
+{{if .HoldDrift}}<p class="error">Changed at {{.Display}}; Paymux wants it {{if .HoldWanted}}on{{else}}off{{end}}.</p>{{end}}
 {{if and .CanManage (not .Unavailable)}}<form method="post" action="/dashboard/providers/{{.ID}}/hold" class="webhook-action">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-{{if .HoldWanted}}<input type="hidden" name="hold" value="0"><button class="btn" type="submit">Stop holding payments</button>{{else}}<input type="hidden" name="hold" value="1"><button class="btn" type="submit">Hold every payment for Paymux review</button>{{end}}
+{{if .HoldWanted}}<input type="hidden" name="hold" value="0"><button class="btn" type="submit">Stop holding</button>{{else}}<input type="hidden" name="hold" value="1"><button class="btn" type="submit">Hold payments</button>{{end}}
 </form>{{end}}
 </section>
 {{end}}
 <section class="webhook-config" aria-labelledby="provider-webhook-title">
-<h3 id="provider-webhook-title">Provider webhook</h3>
-<p>Send provider events to this account-specific Paymux address.</p>
-<div class="webhook-url"><code class="wrap">{{.Webhook}}</code><button type="button" class="btn small" data-copy="{{.Webhook}}">Copy URL</button></div>
-{{if .HasWebhookSecret}}<p class="notice">A webhook signing secret is stored.</p>{{else}}<p class="muted">No webhook signing secret is currently stored.</p>{{end}}
-{{if .WebhookPerCheckout}}<p class="notice">Paymux automatically sends this URL with every {{.Display}} checkout. No provider-side webhook setup is required.</p>{{end}}
+<h3 id="provider-webhook-title">Webhook</h3>
+<div class="webhook-url"><code class="wrap">{{.Webhook}}</code><button type="button" class="btn small" data-copy="{{.Webhook}}">Copy</button></div>
+{{if .HasWebhookSecret}}<p class="notice">Secret saved.</p>{{else}}<p class="muted">No secret.</p>{{end}}
+{{if .WebhookPerCheckout}}<p class="notice">Sent with each checkout; no setup needed.</p>{{end}}
 {{if and .CanManage (not .Unavailable)}}
 {{if .CanAutoWebhook}}
 <form method="post" action="/dashboard/providers/{{.ID}}/webhook/configure" class="webhook-action">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button class="btn" type="submit">Configure webhook</button>
-<small class="muted">Creates or updates the endpoint and required events at {{.Display}}. A provider-generated signing secret is saved encrypted.</small>
 </form>
 {{else if not .WebhookPerCheckout}}
-<p class="muted">Automatic registration is unavailable for {{.Display}}. Copy the URL, choose the required events in the provider dashboard, and save the matching signing secret below.</p>
+<p class="muted">Add the URL and events at {{.Display}}, then save the secret.</p>
 {{end}}
-{{if .WebhookEvents}}<details class="webhook-events-panel" open>
-<summary>Required events ({{len .WebhookEvents}})</summary>
-<p class="muted">If you configure the endpoint manually, select every event below.</p>
+{{if .WebhookEvents}}<details class="webhook-events-panel">
+<summary>Events ({{len .WebhookEvents}})</summary>
 <ul class="webhook-events">{{range .WebhookEvents}}<li><code>{{.}}</code></li>{{end}}</ul>
 </details>{{end}}
 {{with .WebhookField}}<details class="webhook-manual">
-<summary class="btn">{{if or $.Prov.CanAutoWebhook $.Prov.WebhookPerCheckout}}Enter secret manually{{else}}Configure webhook{{end}}</summary>
+<summary class="btn">{{if or $.Prov.CanAutoWebhook $.Prov.WebhookPerCheckout}}Enter secret{{else}}Configure webhook{{end}}</summary>
 <form method="post" action="/dashboard/providers/{{$.Prov.ID}}/webhook/secret" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>{{.Title}}<input class="field" type="password" name="webhook_secret" autocomplete="new-password" placeholder="{{if .HasValue}}set - enter a replacement{{else}}secret{{end}}"></label>
 {{if .Generate}}<div class="secret-generator">
 <button class="btn small" type="button" data-generate-secret="webhook_secret">Generate secret</button>
-<small class="muted" data-secret-help="webhook_secret" aria-live="polite">Generates a strong secret in this browser. Put the same value in the provider dashboard, then save it here.</small>
+<small class="muted" data-secret-help="webhook_secret" aria-live="polite"></small>
 </div>{{end}}
-<button class="btn" type="submit">Save webhook secret</button>
+<button class="btn" type="submit">Save secret</button>
 </form>
 </details>{{end}}
 {{end}}
 </section>
-<h3>Inbound webhook history</h3>
-<p class="muted">Raw provider payloads are retained according to the provider event retention policy. Use the event ID to trace matching logs and transactions.</p>
+<h3>Received webhooks</h3>
 {{range .Inbound}}<details class="delivery-attempt"><summary>{{.Received}} · {{.ProviderID}} · {{if .Verified}}verified{{else}}unverified{{end}}</summary>
 <p><code>{{.ID}}</code> · <a href="/dashboard/logs?q={{.ID}}">trace logs</a>{{if .Processed}} · processed {{.Processed}}{{end}}</p>{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-{{if .Matches}}<h4>Matched transactions</h4><ul>{{range .Matches}}<li>{{.Kind}} <code>{{.ID}}</code>{{if .ProviderID}} · provider <code>{{.ProviderID}}</code>{{end}}{{if .PaymentID}} · <a href="/dashboard/payments/{{.PaymentID}}">payment {{.PaymentID}}</a>{{end}}</li>{{end}}</ul>{{end}}
+{{if .Matches}}<h4>Matches</h4><ul>{{range .Matches}}<li>{{.Kind}} <code>{{.ID}}</code>{{if .ProviderID}} · provider <code>{{.ProviderID}}</code>{{end}}{{if .PaymentID}} · <a href="/dashboard/payments/{{.PaymentID}}">payment {{.PaymentID}}</a>{{end}}</li>{{end}}</ul>{{end}}
 {{if $.Prov.CanManage}}<h4>Payload</h4><pre class="payload"><code>{{.Payload}}</code></pre><h4>Headers</h4><pre class="payload"><code>{{.Headers}}</code></pre>{{end}}</details>
-{{else}}<p class="muted">No provider webhooks received in this mode.</p>{{end}}
+{{else}}<p class="muted">None yet.</p>{{end}}
 {{if and .CanManage (not .Unavailable)}}
 <h3>Settings</h3>
 <form method="post" action="/dashboard/providers/{{.ID}}" class="stack">
@@ -91,8 +86,7 @@
 <button class="btn" type="submit">Save</button>
 </form>
 <form method="post" action="/dashboard/providers/{{.ID}}/test" class="stack">
-<input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn" type="submit">Test connection</button>
-<p class="muted">Asks the provider for a payment that cannot exist: "not found" proves the credentials work.</p>
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn" type="submit">Test</button>
 </form>
 {{end}}
 {{with .OAuth}}
@@ -114,7 +108,7 @@
 </form>
 {{end}}
 {{if .CanManage}}
-<h3>Let an app use this account</h3>
+<h3>Apps</h3>
 <form method="post" action="/dashboard/providers/{{.ID}}/apps" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <select class="field" name="app_id" aria-label="App">{{range .Linkable}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
