@@ -112,6 +112,11 @@ var defs = []Def{
 	{"review_vpn", `true`, orgApp, isBool},
 	{"review_ip_mismatch", `true`, orgApp, isBool},
 	{"review_address_mismatch", `true`, orgApp, isBool},
+	// Held payments (authorized, not captured) still in review near the time
+	// the provider acts on them: hold_deadline_action says what Paymux does,
+	// hold_deadline_hours how long before that time.
+	{"hold_deadline_action", `"void"`, orgApp, oneOf("void", "capture")},
+	{"hold_deadline_hours", `4`, orgApp, intRange(1, 7*24)},
 	// Pre-charge blocks: refuse a checkout before any card is charged, so no
 	// processing fee is paid on fraud. Counts look back 24 hours; 0 or false
 	// turns a rule off.

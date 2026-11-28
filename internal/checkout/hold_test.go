@@ -1,0 +1,344 @@
+package checkout_test
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/velixio/paymux/internal/audit"
+	"github.com/velixio/paymux/internal/checkout"
+	"github.com/velixio/paymux/internal/core"
+	"github.com/velixio/paymux/internal/fakeconn"
+	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/pkg/connector"
+)
+
+func eachHold(t *testing.T, fn func(t *testing.T, e *env)) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		fn(t, newEnvWith(t, db, fakeconn.RegisterHold("hold"), true))
+	})
+}
+
+func authorized(payID string, captureBy time.Time) connector.PaymentSnapshot {
+	return connector.PaymentSnapshot{Status: connector.PaymentAuthorized, RawStatus: "authorized", Amount: 50000, Currency: "INR",
+		ProviderPaymentID: payID, Method: "card", CaptureBy: captureBy.UnixMilli()}
+}
+
+// authorizedPayment starts a checkout and has the provider report it authorized.
+func (e *env) authorizedPayment(payID string, captureBy time.Time) (store.Payment, checkout.Started) {
+	e.t.Helper()
+	p, st := startedAttempt(e.t, e)
+	e.setPayment(st.Attempt.ProviderRef, authorized(payID, captureBy))
+	return p, st
+}
+
+func (e *env) sync(st checkout.Started) error {
+	_, err := e.flow.SyncAttempt(ctx, st.Attempt.ID)
+	return err
+}
+
+func (e *env) holdCalls() (capture, void int) {
+	e.fake.Holds(func(h *fakeconn.HoldState) { capture, void = len(h.CaptureCalls), len(h.VoidCalls) })
+	return
+}
+
+func (e *env) alertKinds() []string {
+	var out []string
+	for _, a := range e.alerts.all() {
+		out = append(out, a.Kind)
+	}
+	return out
+}
+
+func TestHoldCleanPaymentIsCapturedByPaymux(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.authorizedPayment("pay_1", e.clk.Now().Add(48*time.Hour))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
+		}
+		got := e.get(p.ID)
+		if got.Status != "succeeded" || got.AmountReceived != 50000 {
+			t.Fatalf("payment %+v", got)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "captured" || a.AmountReceived != 50000 {
+			t.Fatalf("attempt %+v", a)
+		}
+		// The provider now reports it captured: nothing is captured twice.
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := e.holdCalls(); c != 1 {
+			t.Fatalf("captured again: %d calls", c)
+		}
+	})
+}
+
+func TestHoldCaptureFailureIsRetried(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.authorizedPayment("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureErr = errors.New("provider down") })
+		if err := e.sync(st); err == nil {
+			t.Fatal("a failed capture must fail the sync, so the poller retries it")
+		}
+		if got := e.get(p.ID); got.Status != "processing" {
+			t.Fatalf("payment %s, want processing until the capture works", got.Status)
+		}
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureErr = nil })
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.get(p.ID); got.Status != "succeeded" {
+			t.Fatalf("payment %s after the retry", got.Status)
+		}
+	})
+}
+
+// flaggedHold has a blocked customer's payment authorized: Paymux holds it.
+func (e *env) flaggedHold(payID string, captureBy time.Time) (store.Payment, checkout.Started) {
+	e.t.Helper()
+	p, st := startedAttempt(e.t, e)
+	if _, err := e.core.SetCustomerBlocked(ctx, audit.System, p.CustomerID, true); err != nil {
+		e.t.Fatal(err)
+	}
+	e.setPayment(st.Attempt.ProviderRef, authorized(payID, captureBy))
+	if err := e.sync(st); err != nil {
+		e.t.Fatal(err)
+	}
+	// Unblocked again, so the next payment of the customer can start a checkout.
+	if _, err := e.core.SetCustomerBlocked(ctx, audit.System, p.CustomerID, false); err != nil {
+		e.t.Fatal(err)
+	}
+	return p, st
+}
+
+func TestHoldFlaggedPaymentWaitsForAnOperator(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		by := e.clk.Now().Add(48 * time.Hour)
+		p, st := e.flaggedHold("pay_1", by)
+		got := e.get(p.ID)
+		if got.Status != "needs_review" || !got.HasFlag(core.FlagCustomerBlocked) || !got.HasFlag(core.FlagHeld) || got.CaptureBy != by.UnixMilli() {
+			t.Fatalf("payment %+v", got)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "authorized" {
+			t.Fatalf("attempt %s, want authorized: the money is not captured", a.Status)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want none", c, v)
+		}
+		if !slices.Contains(e.alertKinds(), "payment.needs_review") || !slices.Contains(e.emitted(), "payment.needs_review") {
+			t.Errorf("alerts %v events %v", e.alertKinds(), e.emitted())
+		}
+		// Polling the held payment again changes nothing.
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if again := e.get(p.ID); again.Version != got.Version {
+			t.Errorf("version %d -> %d on a repeated snapshot", got.Version, again.Version)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d after a repeat", c, v)
+		}
+	})
+}
+
+func TestHoldApproveCaptures(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		got, err := e.core.ApproveReview(ctx, audit.System, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "succeeded" {
+			t.Fatalf("payment %s", got.Status)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "captured" {
+			t.Fatalf("attempt %s", a.Status)
+		}
+		if !slices.Contains(e.emitted(), "payment.succeeded") {
+			t.Errorf("events %v", e.emitted())
+		}
+	})
+}
+
+func TestHoldApproveCaptureFailureLeavesItHeld(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureErr = errors.New("provider down") })
+		if _, err := e.core.ApproveReview(ctx, audit.System, p.ID); err == nil {
+			t.Fatal("approve must fail when the capture does")
+		}
+		if got := e.get(p.ID); !core.Held(got) {
+			t.Fatalf("payment %s %v, want still held", got.Status, got.Flags)
+		}
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureErr = nil })
+		if got, err := e.core.ApproveReview(ctx, audit.System, p.ID); err != nil || got.Status != "succeeded" {
+			t.Fatalf("retry: %v %+v", err, got)
+		}
+	})
+}
+
+func TestHoldRejectVoids(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		got, err := e.core.RejectReview(ctx, audit.System, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "canceled" || !got.HasFlag(core.FlagRejected) {
+			t.Fatalf("payment %+v", got)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 1 {
+			t.Fatalf("capture/void calls %d/%d, want 0/1", c, v)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "failed" {
+			t.Fatalf("attempt %s", a.Status)
+		}
+		if !slices.Contains(e.emitted(), "payment.canceled") {
+			t.Errorf("events %v", e.emitted())
+		}
+		// A released hold is not a declined card.
+		var declined map[string]int
+		_ = e.db.Read(ctx, func(q store.Querier) (err error) { declined, err = store.DeclinedCards(ctx, q, p.ID); return })
+		if len(declined) != 0 {
+			t.Errorf("declined cards %v after a void", declined)
+		}
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if again := e.get(p.ID); again.Status != "canceled" || again.HasFlag(core.FlagCardTesting) {
+			t.Errorf("payment after sync %+v", again)
+		}
+		// Only a held payment can be rejected.
+		if _, err := e.core.RejectReview(ctx, audit.System, p.ID); !errors.Is(err, core.ErrInvalidState) {
+			t.Errorf("second reject: %v", err)
+		}
+	})
+}
+
+func TestHoldVoidConfirmedLaterSettlesWhenCanceled(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.VoidStays = true })
+		if _, err := e.core.RejectReview(ctx, audit.System, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "authorized" {
+			t.Fatalf("attempt %s, want authorized until the provider says canceled", a.Status)
+		}
+		// Still authorized at the provider: the poll asks it to void again.
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if _, v := e.holdCalls(); v != 2 {
+			t.Fatalf("void calls %d, want 2", v)
+		}
+		e.setPayment(st.Attempt.ProviderRef, connector.PaymentSnapshot{Status: connector.PaymentCanceled, RawStatus: "canceled",
+			ProviderPaymentID: "pay_1", Method: "card"})
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "failed" {
+			t.Fatalf("attempt %s, want failed", a.Status)
+		}
+		if got := e.get(p.ID); got.Status != "canceled" {
+			t.Fatalf("payment %s", got.Status)
+		}
+		if _, v := e.holdCalls(); v != 2 {
+			t.Fatalf("void calls %d after it settled, want 2", v)
+		}
+	})
+}
+
+func TestHoldDeadlineAppliesTheDefaultAction(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		near, _ := e.flaggedHold("pay_near", e.clk.Now().Add(2*time.Hour))
+		far, _ := e.flaggedHold("pay_far", e.clk.Now().Add(10*time.Hour))
+		if err := e.core.HoldDeadlines(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.get(near.ID); got.Status != "canceled" || !got.HasFlag(core.FlagRejected) {
+			t.Fatalf("near payment %+v, want voided", got)
+		}
+		if got := e.get(far.ID); !core.Held(got) {
+			t.Fatalf("far payment %+v, want untouched", got)
+		}
+		if !slices.Contains(e.alertKinds(), "payment.hold_deadline") {
+			t.Errorf("alerts %v", e.alertKinds())
+		}
+		if err := e.set.SetOrg(ctx, audit.System, store.DefaultOrgID, "hold_deadline_action", json.RawMessage(`"capture"`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.set.SetOrg(ctx, audit.System, store.DefaultOrgID, "hold_deadline_hours", json.RawMessage(`12`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.core.HoldDeadlines(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.get(far.ID); got.Status != "succeeded" {
+			t.Fatalf("far payment %+v, want captured by the deadline action", got)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 1 {
+			t.Fatalf("capture/void calls %d/%d, want 1/1", c, v)
+		}
+	})
+}
+
+func TestHoldDriftRaisesAnAlertOnce(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		drift := func() int {
+			n := 0
+			for _, k := range e.alertKinds() {
+				if k == "provider.hold_drift" {
+					n++
+				}
+			}
+			return n
+		}
+		// Paymux wants no holding (the default) and the provider holds: drift.
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.Hold = connector.HoldState{On: true, Detail: "rule_9"} })
+		for range 2 {
+			if err := e.flow.CheckHoldDrift(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if drift() != 2 { // both accounts of the fake provider differ, once each
+			t.Fatalf("drift alerts %d, want 1 per account for a standing difference", drift())
+		}
+		// Turning it on through Paymux records the wish: no difference now.
+		st, err := e.flow.SetAccountHold(ctx, audit.System, e.pa1, true)
+		if err != nil || !st.On {
+			t.Fatalf("SetAccountHold: %+v %v", st, err)
+		}
+		if err := e.flow.CheckHoldDrift(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// Others on the provider account list still differ (pa2 wants none).
+		before := drift()
+		// Someone turns it off at the provider: pa1 now differs.
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.Hold = connector.HoldState{On: false} })
+		if err := e.flow.CheckHoldDrift(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if drift() != before+1 {
+			t.Fatalf("no drift alert after the provider turned holding off (%d)", drift())
+		}
+		var wanted bool
+		_ = e.db.Read(ctx, func(q store.Querier) error {
+			pa, err := store.GetProviderAccount(ctx, q, e.pa1)
+			wanted = pa.HoldAll
+			return err
+		})
+		if !wanted {
+			t.Error("hold_all not recorded")
+		}
+	})
+}

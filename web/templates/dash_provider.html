@@ -28,6 +28,17 @@
 <dt>Apps</dt><dd>{{range .Linked}}<a href="/dashboard/apps/{{.ID}}">{{.Name}}</a> {{else}}<span class="muted">none</span>{{end}}</dd>
 </dl>
 {{if .Unavailable}}<p class="error">This connector is not built into this binary, so the account cannot be changed or tested.</p>{{end}}
+{{if .HoldAvailable}}<section class="webhook-config" aria-labelledby="provider-hold-title">
+<h3 id="provider-hold-title">Hold every payment for Paymux review</h3>
+<p>{{.Display}} authorizes each card without capturing it. Paymux runs its fraud checks, captures clean payments by itself, holds flagged ones for you, and voids rejected ones so the buyer is never charged.</p>
+{{if .HoldError}}<p class="error">{{.HoldError}}</p>{{else}}<p class="{{if .HoldOn}}notice{{else}}muted{{end}}">{{if .HoldOn}}On at the provider.{{else}}Off at the provider.{{end}}{{if .HoldDetail}} {{.HoldDetail}}{{end}}</p>{{end}}
+{{if .HoldDrift}}<p class="error">This differs from what Paymux wants ({{if .HoldWanted}}on{{else}}off{{end}}): someone changed it at {{.Display}}. Press the button to set it again.</p>{{end}}
+{{if and .CanManage (not .Unavailable)}}<form method="post" action="/dashboard/providers/{{.ID}}/hold" class="webhook-action">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .HoldWanted}}<input type="hidden" name="hold" value="0"><button class="btn" type="submit">Stop holding payments</button>{{else}}<input type="hidden" name="hold" value="1"><button class="btn" type="submit">Hold every payment for Paymux review</button>{{end}}
+</form>{{end}}
+</section>
+{{end}}
 <section class="webhook-config" aria-labelledby="provider-webhook-title">
 <h3 id="provider-webhook-title">Provider webhook</h3>
 <p>Send provider events to this account-specific Paymux address.</p>
