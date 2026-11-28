@@ -299,7 +299,7 @@ func TestProviderDetailWebhookURLAndAppLinking(t *testing.T) {
 
 		page := "/dashboard/providers/" + pa.ID
 		body := e.pageOK(admin, page)
-		has(t, body, "Provider webhook", hook, `data-copy="`+hook+`"`, "Configure webhook", "Required events (2)", "payment.captured", "refund.processed", `name="webhook_secret"`, `data-generate-secret="webhook_secret"`, `name="app_id"`)
+		has(t, body, "Webhook", hook, `data-copy="`+hook+`"`, "Configure webhook", "Events (2)", "payment.captured", "refund.processed", `name="webhook_secret"`, `data-generate-secret="webhook_secret"`, `name="app_id"`)
 		lacks(t, body, `name="cfg_webhook_secret"`) // the provider webhook card owns this field on existing accounts
 		tok := csrfOf(t, body)
 		if r, b := e.post(admin, page+"/webhook/secret", url.Values{"webhook_secret": {"generated-hook-secret"}, "csrf": {tok}}); r.StatusCode != 200 {
@@ -349,7 +349,7 @@ func TestProviderTestConnection(t *testing.T) {
 		admin := e.roleClient("admin")
 		page := "/dashboard/providers/" + pa.ID
 		body := e.pageOK(admin, page)
-		has(t, body, `action="`+page+`/test"`, "Test connection")
+		has(t, body, `action="`+page+`/test"`, ">Test<")
 		tok := csrfOf(t, body)
 
 		r, b := e.post(admin, page+"/test", url.Values{"csrf": {tok}})
@@ -409,4 +409,17 @@ func TestProviderObjectPropertyIsEditedAsJSON(t *testing.T) {
 		}
 		has(t, e.pageOK(admin, "/dashboard/providers/"+id), `https://pay.example.com`)
 	})
+}
+
+func TestShortTitle(t *testing.T) {
+	for _, c := range []struct{ in, title, hint string }{
+		{"Merchant salt (V1)", "Merchant salt (V1)", ""},
+		{"Use the Paddle sandbox (sandbox-api.paddle.com)", "Use the Paddle sandbox", "Use the Paddle sandbox (sandbox-api.paddle.com)"},
+		{"Payment link page (https://...). Must be your default payment link", "Payment link page", "Payment link page (https://...). Must be your default payment link"},
+		{"A long title with no punctuation that goes past forty", "A long title with no punctuation that goes past forty", ""},
+	} {
+		if title, hint := shortTitle(c.in); title != c.title || hint != c.hint {
+			t.Errorf("shortTitle(%q) = %q, %q", c.in, title, hint)
+		}
+	}
 }
