@@ -313,6 +313,7 @@ type errorBody struct {
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
 		PaymentID string `json:"payment_id,omitempty"`
+		Reason    string `json:"reason,omitempty"` // payment_blocked only
 	} `json:"error"`
 }
 
@@ -323,9 +324,15 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, status int, typ, msg 
 }
 
 func (a *API) failPayment(w http.ResponseWriter, r *http.Request, status int, typ, msg, paymentID string) {
+	a.failWith(w, r, status, typ, msg, paymentID, "")
+}
+
+// failWith writes an error naming paymentID (when set) and a payment_blocked
+// reason (when set).
+func (a *API) failWith(w http.ResponseWriter, r *http.Request, status int, typ, msg, paymentID, reason string) {
 	var b errorBody
 	b.Error.Type, b.Error.Message, b.Error.RequestID = typ, msg, server.RequestID(r.Context())
-	b.Error.PaymentID = paymentID
+	b.Error.PaymentID, b.Error.Reason = paymentID, reason
 	writeJSON(w, status, b)
 }
 
@@ -391,7 +398,7 @@ func (a *API) failCore(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, core.ErrConflict):
 		status, typ = http.StatusConflict, "conflict"
 	}
-	a.fail(w, r, status, typ, ce.Message)
+	a.failWith(w, r, status, typ, ce.Message, "", core.BlockedReason(err))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

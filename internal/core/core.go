@@ -59,10 +59,21 @@ type Router interface {
 type Error struct {
 	Kind    error
 	Message string
+	// Reason is a buyer-safe cause for ErrBlocked (see BlockReason); "" otherwise.
+	Reason string
 }
 
 func (e *Error) Error() string { return e.Message }
 func (e *Error) Unwrap() error { return e.Kind }
+
+// BlockedReason is the buyer-safe reason of an ErrBlocked error, or "".
+func BlockedReason(err error) string {
+	var ce *Error
+	if errors.As(err, &ce) && errors.Is(ce.Kind, ErrBlocked) {
+		return ce.Reason
+	}
+	return ""
+}
 
 func newErr(kind error, format string, a ...any) error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, a...)}
