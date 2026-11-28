@@ -40,6 +40,7 @@ var portalLinks = map[string]struct{ Name, URL string }{
 	"payu":     {"PayU merchant dashboard", "https://onboarding.payu.in/"},
 	"zoho":     {"Zoho Payments", "https://payments.zoho.in/"},
 	"whop":     {"Whop dashboard", "https://whop.com/dashboard/"},
+	"paddle":   {"Paddle dashboard", "https://vendors.paddle.com/"},
 }
 
 type dispFilter struct{ Status, App, Provider string }
