@@ -101,6 +101,8 @@ func reasonText(reason string) string {
 		return "an IP that never opened the pay page"
 	case FlagAddressMismatch:
 		return "a card address in another country"
+	case FlagCountryMismatch:
+		return "an IP in another country than the billing address"
 	}
 	return reason
 }

@@ -25,7 +25,7 @@ const (
 
 // reviewReasons are the needs_review reasons an operator may approve: the
 // money arrived in full, only the buyer is in doubt.
-var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagVPN, FlagIPMismatch, FlagAddressMismatch}
+var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagVPN, FlagIPMismatch, FlagAddressMismatch, FlagCountryMismatch}
 
 // BlockReasonDeclinedCards is the customer block reason set by the
 // customer_decline_limit rule. An operator's block has the reason "operator".
@@ -142,6 +142,9 @@ func (s *Service) reviewReason(ctx context.Context, tx store.Tx, p store.Payment
 		}
 	}
 	if reason, err := s.ipReason(ctx, tx, p, ipc); reason != "" || err != nil {
+		return reason, err
+	}
+	if reason, err := s.countryReason(ctx, tx, p, c, ipc); reason != "" || err != nil {
 		return reason, err
 	}
 	return s.addressReason(ctx, tx, p, c, snap)

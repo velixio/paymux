@@ -62,6 +62,8 @@ var metas = map[string]Meta{
 		Help: "A success paid from an IP that never opened the pay page goes to review: one in another country with an IP lookup set (PAYMUX_VPNAPI_KEY or PAYMUX_IP_LOOKUP_URL), any other IP without one."},
 	"review_address_mismatch": {Kind: KindBool,
 		Help: "A success whose card billing address, as entered at the provider, is in another country than the billing address your app sent goes to review. Another postal code in the same country does not."},
+	"review_country_mismatch": {Kind: KindBool,
+		Help: "A success paid from, or started on the pay page from, an IP in another country than the billing address your app sent goes to review: the review counterpart of block_country_mismatch, for buyers abroad or travelling. Needs an IP lookup (PAYMUX_VPNAPI_KEY or PAYMUX_IP_LOOKUP_URL)."},
 	"hold_deadline_action": {Kind: KindEnum, Options: []string{"void", "capture"},
 		Help: "What Paymux does with a held payment (authorized, not charged) that is still in review when its provider's deadline comes near: void releases the hold so the buyer is never charged, capture takes the money."},
 	"hold_deadline_hours": {Kind: KindInt, Unit: "hours", Min: 1, Max: 7 * 24,
