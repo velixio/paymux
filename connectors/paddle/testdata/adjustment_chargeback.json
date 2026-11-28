@@ -1,0 +1,8 @@
+{
+  "event_id": "evt_01hvgfdfepj8eaevsjh5g4swbf",
+  "event_type": "adjustment.created",
+  "occurred_at": "2026-10-17T11:59:40.646377Z",
+  "notification_id": "ntf_01hvgfdfhwncqrrjz1nz5eky9b",
+  "data": {"id": "adj_01hvgf2s84dr6reszzg29zbvcn", "action": "chargeback", "type": "full", "reason": "chargeback", "status": "approved",
+    "currency_code": "USD", "transaction_id": "txn_01hv8wptq8987qeep44cyrewp9", "totals": {"total": "499"}}
+}

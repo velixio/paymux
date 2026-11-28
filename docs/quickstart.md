@@ -210,7 +210,7 @@ data, and nothing here reached a real bank.
 
 ## Going further
 
-* A real provider: add a Razorpay, PayU, Zoho or Whop account in test or live
+* A real provider: add a Razorpay, PayU, Zoho, Whop or Paddle account in test or live
   mode (`docs/connectors.md` lists what each needs), then set routing rules
   under **Settings**. For **Zoho Payments**, create the account without a
   refresh token, then press **Connect** on its page: register the redirect URI

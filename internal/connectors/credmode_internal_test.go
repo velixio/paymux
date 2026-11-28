@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	_ "github.com/velixio/paymux/connectors/cashfree"
+	_ "github.com/velixio/paymux/connectors/paddle"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
 	_ "github.com/velixio/paymux/connectors/stripe"
@@ -40,6 +41,8 @@ func TestCheckCredentialModePerConnector(t *testing.T) {
 		{"stripe live restricted key on a test account", "test", `{"secret_key":"rk_live_abc","webhook_secret":"w"}`, true},
 		{"whop sandbox switch", "live", `{"api_key":"k","company_id":"biz_1","webhook_secret":"w","sandbox":true}`, true},
 		{"whop production", "live", `{"api_key":"k","company_id":"biz_1","webhook_secret":"w"}`, false},
+		{"paddle sandbox switch", "live", `{"api_key":"k","checkout_url":"https://pay.example.com/","sandbox":true}`, true},
+		{"paddle production", "live", `{"api_key":"k","checkout_url":"https://pay.example.com/"}`, false},
 		{"zoho sandbox switch", "live", `{"account_id":"1","client_id":"c","client_secret":"s","webhook_secret":"w","sandbox":true}`, true},
 		{"zoho sandbox scopes", "live", `{"account_id":"1","client_id":"c","client_secret":"s","webhook_secret":"w","oauth_scopes":"ZohoPaySandbox.payments.CREATE"}`, true},
 		{"zoho sandbox checkout url", "live", `{"account_id":"1","client_id":"c","client_secret":"s","webhook_secret":"w","hosted_checkout_url":"https://paymentssandbox.zoho.in/x"}`, true},
@@ -57,7 +60,7 @@ func TestCheckCredentialModePerConnector(t *testing.T) {
 // every config property of a registered connector that names a sandbox or test
 // switch has to make a live account refuse.
 func TestEveryConnectorSandboxSwitchIsChecked(t *testing.T) {
-	for _, name := range []string{"cashfree", "payu", "razorpay", "stripe", "whop", "zoho"} {
+	for _, name := range []string{"cashfree", "paddle", "payu", "razorpay", "stripe", "whop", "zoho"} {
 		_, info, ok := connector.Lookup(name)
 		if !ok {
 			t.Fatalf("%s is not registered", name)
