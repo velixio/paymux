@@ -194,6 +194,9 @@ type APIError struct {
 	Type      string
 	Message   string
 	PaymentID string
+	// Reason is set on payment_blocked when the buyer may be told why: vpn,
+	// country, too_many_attempts, too_many_declines or email_limit.
+	Reason string
 }
 
 func (e *APIError) Error() string {
@@ -215,6 +218,7 @@ type errorEnvelope struct {
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
 		PaymentID string `json:"payment_id"`
+		Reason    string `json:"reason"`
 	} `json:"error"`
 }
 
@@ -273,7 +277,7 @@ func decodeAPIError(resp *http.Response) error {
 	e := &APIError{Response: meta, Type: http.StatusText(resp.StatusCode), Message: strings.TrimSpace(string(b))}
 	var envelope errorEnvelope
 	if json.Unmarshal(b, &envelope) == nil && envelope.Error.Message != "" {
-		e.Type, e.Message, e.PaymentID = envelope.Error.Type, envelope.Error.Message, envelope.Error.PaymentID
+		e.Type, e.Message, e.PaymentID, e.Reason = envelope.Error.Type, envelope.Error.Message, envelope.Error.PaymentID, envelope.Error.Reason
 		if envelope.Error.RequestID != "" {
 			e.RequestID = envelope.Error.RequestID
 		}

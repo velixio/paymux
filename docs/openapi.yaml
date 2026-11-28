@@ -1110,6 +1110,10 @@ components:
               type: string
               pattern: "^([0-9A-Za-z]{14}|pay_[0-9a-z]{26})$"
               description: Present when a payment exists even though its initial provider checkout failed.
+            reason:
+              type: string
+              enum: [vpn, country, too_many_attempts, too_many_declines, email_limit]
+              description: On `payment_blocked`, what the app may tell the buyer. Absent when the reason is not shared (a link to a payment tagged fraud).
     PaymentStatus:
       type: string
       enum: [created, requires_action, processing, succeeded, failed, expired, canceled, needs_review]

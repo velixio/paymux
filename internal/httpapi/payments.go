@@ -165,7 +165,7 @@ func (a *API) createPayment(w http.ResponseWriter, r *http.Request, pr core.Prin
 			if failure.err != nil {
 				a.log.Error("httpapi: provider-action checkout", "payment", payment.ID, "err", failure.err)
 			}
-			a.failPayment(w, r, failure.status, failure.typ, failure.message, payment.ID)
+			a.failWith(w, r, failure.status, failure.typ, failure.message, payment.ID, core.BlockedReason(failure.err))
 			return
 		}
 		payment = resolved.payment
@@ -336,7 +336,7 @@ func (a *API) createCheckoutAction(w http.ResponseWriter, r *http.Request, pr co
 		if failure.err != nil && failure.status == http.StatusInternalServerError {
 			a.log.Error("httpapi: provider-action checkout", "payment", p.ID, "err", failure.err)
 		}
-		a.fail(w, r, failure.status, failure.typ, failure.message)
+		a.failWith(w, r, failure.status, failure.typ, failure.message, "", core.BlockedReason(failure.err))
 		return
 	}
 	writeJSON(w, http.StatusOK, resolved.response)
