@@ -30,5 +30,5 @@ document.addEventListener("click", function (e) {
   input.focus();
   input.select();
   b.textContent = "Generate another";
-  if (help) help.textContent = "Generated and selected. Copy it to the provider dashboard, then save these settings.";
+  if (help) help.textContent = "Generated. Copy it to the provider, then save.";
 });
