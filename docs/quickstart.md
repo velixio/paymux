@@ -57,7 +57,10 @@ Open **http://localhost:8080/setup** and enter the setup code from the log. Fill
 in your email and a password (12 characters or more), a name for your
 organisation, and an app name such as "My Shop".
 
-The next page shows the app's **API keys once**. Copy the **test** key
+Paymux makes the app twice: a live app and a separate test app (slug
+`<slug>-test`) with its own id. The next page shows the **API keys once**: the
+live key belongs to the live app, the test key to the test app. Copy the
+**test** key
 (`pmx_test_sk_...`) and keep it in a shell variable:
 
 ```bash
@@ -69,8 +72,8 @@ You are signed in to the dashboard at `/dashboard/`.
 ## 4. Add the simulator (1 minute)
 
 In the dashboard open **Providers**, choose **Add account**, pick
-**Simulator (test mode only)**, name it "Simulator", link it to your app and
-save. It needs no configuration. (The simulator can only exist in test mode; it
+**Simulator (test mode only)**, name it "Simulator", link it to your test app
+and save. It needs no configuration. (The simulator can only exist in test mode; it
 refuses to be created live.)
 
 You do not need a routing rule: in test mode, payments no rule routes

@@ -108,7 +108,7 @@ func (d *Dashboard) renderAppearanceWith(w http.ResponseWriter, r *http.Request,
 	v.Languages = d.o.Renderer.Languages()
 
 	var apps []store.App
-	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListApps(ctx, q, org); return }); err != nil {
+	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); return }); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -174,7 +174,7 @@ func (d *Dashboard) themeSet(w http.ResponseWriter, r *http.Request, s *session)
 }
 
 func (d *Dashboard) appAppearanceSet(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}

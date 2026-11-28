@@ -38,7 +38,7 @@ func TestSeedOrgIsIdempotent(t *testing.T) {
 func TestAppAndKeyRoundTrip(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		err := db.Write(ctx, func(tx store.Tx) error {
-			if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: "o", Name: "A", Slug: "a", CreatedAt: t0}); err != nil {
+			if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: "o", Name: "A", Slug: "a", Mode: "test", CreatedAt: t0}); err != nil {
 				return err
 			}
 			return store.InsertAPIKey(ctx, tx, store.APIKey{ID: "key_1", OrgID: "o", AppID: "app_1", Mode: "test", Prefix: "pmx_test_sk_abcd", Hash: "h", CreatedAt: t0})

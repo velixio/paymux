@@ -45,6 +45,17 @@ func (e *env) seedApp(slug string) store.App {
 	return app
 }
 
+// seedTestApp creates an app pair like seedApp and returns the test twin.
+func (e *env) seedTestApp(slug string) store.App {
+	e.t.Helper()
+	live := e.seedApp(slug)
+	var twin store.App
+	if err := e.db.Read(ctx, func(q store.Querier) (err error) { twin, err = store.GetApp(ctx, q, live.TwinID); return }); err != nil {
+		e.t.Fatal(err)
+	}
+	return twin
+}
+
 func (e *env) seedPayment(id, appID, mode, status, orderRef string, amount int64, created time.Time) store.Payment {
 	e.t.Helper()
 	p := store.Payment{ID: id, OrgID: store.DefaultOrgID, AppID: appID, Mode: mode, Kind: "one_time", Amount: amount, Currency: "INR",

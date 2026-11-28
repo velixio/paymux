@@ -51,7 +51,7 @@ func seedSim(t *testing.T, url, dataDir, endpointURL string) flowSeed {
 	}
 	sc := core.OrgScope{OrgID: org}
 	svc := core.NewService(core.Options{DB: db, Settings: set})
-	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Name: "Voice Studio", Slug: "voicestudio"})
+	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "Voice Studio", Slug: "voicestudio"})
 	if err != nil {
 		t.Fatal(err)
 	}

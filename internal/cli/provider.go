@@ -126,6 +126,9 @@ func runProvider(ctx context.Context, args []string, env func(string) (string, b
 			fmt.Fprintf(stderr, "paymux provider add: app %q: %v\n", *app, err)
 			return 1
 		}
+		if a.Mode != *mode && a.TwinID != "" {
+			a.ID = a.TwinID // the app of the account's mode
+		}
 		in.AppID = a.ID
 	}
 	pa, err := c.conns.CreateAccount(ctx, cliActor, c.scope, in)

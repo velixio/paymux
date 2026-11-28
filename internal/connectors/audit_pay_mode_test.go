@@ -25,7 +25,7 @@ func TestAuditPayLiveAccountRefusesSandboxCredentials(t *testing.T) {
 			"stripe sk_test_": {"stripe", `{"secret_key":"sk_test_0123456789","webhook_secret":"whsec_x"}`},
 		} {
 			_, err := e.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{
-				Connector: tc.conn, Name: name, Mode: "live", Config: json.RawMessage(tc.cfg), AppID: "app_1"})
+				Connector: tc.conn, Name: name, Mode: "live", Config: json.RawMessage(tc.cfg), AppID: "app_live"})
 			if err == nil {
 				t.Errorf("%s: a live-mode account was created with sandbox credentials", name)
 			}

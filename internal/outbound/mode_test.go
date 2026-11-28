@@ -40,9 +40,9 @@ func TestDeliveryIsFilteredByMode(t *testing.T) {
 		e := newEnv(t, db, true)
 		testSink, liveSink := newSink(t, 200), newSink(t, 200)
 		testEP := e.endpointMode("app_1", testSink.srv.URL, "test")
-		liveEP := e.endpointMode("app_1", liveSink.srv.URL, "live")
+		liveEP := e.endpointMode("app_1_live", liveSink.srv.URL, "live")
 		e.emitMode("app_1", "payment.succeeded", "test")
-		e.emitMode("app_1", "payment.succeeded", "live")
+		e.emitMode("app_1_live", "payment.succeeded", "live")
 		e.run()
 		if n := e.count("SELECT COUNT(*) FROM webhook_deliveries WHERE endpoint_id = ?", testEP); n != 1 {
 			t.Errorf("test endpoint deliveries = %d", n)
@@ -71,13 +71,13 @@ func TestDeliveryIsFilteredByMode(t *testing.T) {
 func TestEndpointModeDefaultsToLiveAndIsChecked(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db, true)
-		if id := e.endpointMode("app_1", "https://hooks.example.com/a", ""); id == "" {
+		if id := e.endpointMode("app_1_live", "https://hooks.example.com/a", ""); id == "" {
 			t.Fatal("no endpoint")
 		}
 		if _, _, err := e.svc.CreateEndpoint(ctx, outbound.CreateEndpointInput{OrgID: "org_1", AppID: "app_1", URL: "https://hooks.example.com/b", Mode: "staging"}); err == nil {
 			t.Error("an unknown mode was accepted")
 		}
-		eps, err := e.svc.ListEndpoints(ctx, "app_1")
+		eps, err := e.svc.ListEndpoints(ctx, "app_1_live")
 		if err != nil || len(eps) != 1 || eps[0].Mode != "live" {
 			t.Errorf("%+v %v", eps, err)
 		}

@@ -148,7 +148,7 @@ func (d *Dashboard) renderApps(w http.ResponseWriter, r *http.Request, s *sessio
 		if err != nil {
 			return err
 		}
-		apps, err = store.ListApps(r.Context(), q, org)
+		apps, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s))
 		return err
 	})
 	if err != nil {
@@ -176,7 +176,8 @@ func (d *Dashboard) appCreate(w http.ResponseWriter, r *http.Request, s *session
 		return
 	}
 	app, err := d.o.Core.CreateApp(r.Context(), s.auditActor(), core.OrgScope{OrgID: orgID}, core.CreateAppInput{
-		Name: r.PostForm.Get("name"), Slug: strings.TrimSpace(r.PostForm.Get("slug")), DefaultReturnURL: strings.TrimSpace(r.PostForm.Get("return_url"))})
+		Name: r.PostForm.Get("name"), Slug: strings.TrimSpace(r.PostForm.Get("slug")), DefaultReturnURL: strings.TrimSpace(r.PostForm.Get("return_url")),
+		Mode: d.mode(r, s)})
 	switch {
 	case err == nil:
 		http.Redirect(w, r, prefix+"/apps/"+app.ID, http.StatusSeeOther)
@@ -190,7 +191,10 @@ func (d *Dashboard) appCreate(w http.ResponseWriter, r *http.Request, s *session
 }
 
 // loadApp resolves {id} to an app, answering 404 itself when it is missing.
-func (d *Dashboard) loadApp(w http.ResponseWriter, r *http.Request) (store.App, bool) {
+// An app of the other mode than the dashboard's is not shown: a page view
+// goes to the same page of its twin (the mode switch moves between the two),
+// and a change is refused, so nothing done in test mode can touch a live app.
+func (d *Dashboard) loadApp(w http.ResponseWriter, r *http.Request, s *session) (store.App, bool) {
 	var app store.App
 	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) { app, err = store.GetApp(r.Context(), q, r.PathValue("id")); return })
 	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(r.Context(), app.OrgID) {
@@ -201,11 +205,21 @@ func (d *Dashboard) loadApp(w http.ResponseWriter, r *http.Request) (store.App, 
 		d.fail(w, err)
 		return app, false
 	}
+	if mode := d.mode(r, s); app.Mode != mode {
+		if r.Method == http.MethodGet && app.TwinID != "" {
+			u := *r.URL
+			u.Path = strings.Replace(u.Path, "/apps/"+app.ID, "/apps/"+app.TwinID, 1)
+			http.Redirect(w, r, u.String(), http.StatusSeeOther)
+			return app, false
+		}
+		http.Error(w, "This is a "+app.Mode+" app and the dashboard is in "+mode+" mode. Switch modes first.", http.StatusConflict)
+		return app, false
+	}
 	return app, true
 }
 
 func (d *Dashboard) appPage(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -334,7 +348,7 @@ func (d *Dashboard) appRedirect(w http.ResponseWriter, r *http.Request, app stor
 }
 
 func (d *Dashboard) keyCreate(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -378,7 +392,7 @@ func keyAuthorizer(s *session) func([]string) error {
 // keyRotate makes a new key and gives the live keys of that mode an expiry
 // (grace_hours, default 24): both work until then.
 func (d *Dashboard) keyRotate(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -413,7 +427,7 @@ func (d *Dashboard) keyRotate(w http.ResponseWriter, r *http.Request, s *session
 }
 
 func (d *Dashboard) keyRevoke(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -444,7 +458,7 @@ func (d *Dashboard) keyRevoke(w http.ResponseWriter, r *http.Request, s *session
 }
 
 func (d *Dashboard) endpointCreate(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -486,7 +500,7 @@ func postedModeMatches(r *http.Request, current string) bool {
 }
 
 func (d *Dashboard) endpointDisable(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -522,7 +536,7 @@ func endpointEventTypes(raw string) []string {
 }
 
 func (d *Dashboard) endpointUpdate(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -560,7 +574,7 @@ func (d *Dashboard) endpointUpdate(w http.ResponseWriter, r *http.Request, s *se
 }
 
 func (d *Dashboard) endpointSecretRotate(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -613,7 +627,7 @@ func sniffLogo(data []byte) (string, error) {
 }
 
 func (d *Dashboard) brandingSave(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -715,7 +729,7 @@ func (d *Dashboard) brandingSave(w http.ResponseWriter, r *http.Request, s *sess
 }
 
 func (d *Dashboard) logoGet(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -746,7 +760,7 @@ func (d *Dashboard) logoGet(w http.ResponseWriter, r *http.Request, s *session) 
 }
 
 func (d *Dashboard) providersSave(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -840,7 +854,7 @@ func settingErr(err error) (string, bool) {
 }
 
 func (d *Dashboard) appSettingSet(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -857,7 +871,7 @@ func (d *Dashboard) appSettingSet(w http.ResponseWriter, r *http.Request, s *ses
 }
 
 func (d *Dashboard) appSettingReset(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}
@@ -874,7 +888,7 @@ func (d *Dashboard) appSettingReset(w http.ResponseWriter, r *http.Request, s *s
 }
 
 func (d *Dashboard) endpointDelete(w http.ResponseWriter, r *http.Request, s *session) {
-	app, ok := d.loadApp(w, r)
+	app, ok := d.loadApp(w, r, s)
 	if !ok {
 		return
 	}

@@ -86,7 +86,7 @@ func newSubFixture(t *testing.T, db *store.DB) *fixture {
 		t.Fatal(err)
 	}
 	f.liveKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.ID, "live")
-	f.testKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.ID, "test")
+	f.testKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, f.app.TwinID, "test")
 	f.otherKey, _, _ = svc.CreateAPIKey(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, other.ID, "live")
 	box, _ := secrets.NewBox(bytes.Repeat([]byte{7}, 32))
 	base, _ := url.Parse("https://pay.example.com")

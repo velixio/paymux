@@ -48,7 +48,7 @@ func TestAccountClientsReportFailedCallsAndSecrets(t *testing.T) {
 			if err := store.SeedOrg(ctx, tx, "Paymux", clk.t); err != nil {
 				return err
 			}
-			return store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", CreatedAt: clk.t})
+			return store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", Mode: "test", CreatedAt: clk.t})
 		}); err != nil {
 			t.Fatal(err)
 		}

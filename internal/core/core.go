@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/velixio/paymux/internal/iprep"
+	"strings"
 	"time"
 
 	"github.com/velixio/paymux/internal/events"
@@ -72,7 +73,16 @@ func mapStoreErr(err error, what string) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return newErr(ErrNotFound, "%s not found", what)
 	}
+	if errors.Is(err, store.ErrModeMismatch) {
+		return newErr(ErrInvalid, "%s", modeMismatchText(err))
+	}
 	return err
+}
+
+// modeMismatchText explains a store.ErrModeMismatch to the caller.
+func modeMismatchText(err error) string {
+	return strings.TrimPrefix(err.Error(), store.ErrModeMismatch.Error()+": ") +
+		"; live and test are separate apps, so use the app of that mode (its twin)"
 }
 
 // Scope is the tenant a call acts for: an app in one mode (derived from the

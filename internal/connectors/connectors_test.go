@@ -66,7 +66,10 @@ func newEnv(t *testing.T, db *store.DB) *env {
 		if err := store.SeedOrg(ctx, tx, "Paymux", clk.t); err != nil {
 			return err
 		}
-		return store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", CreatedAt: clk.t})
+		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "A", Slug: "a", Mode: "test", TwinID: "app_live", CreatedAt: clk.t}); err != nil {
+			return err
+		}
+		return store.InsertApp(ctx, tx, store.App{ID: "app_live", OrgID: store.DefaultOrgID, Name: "A live", Slug: "a-live", Mode: "live", TwinID: "app_1", CreatedAt: clk.t})
 	})
 	if err != nil {
 		t.Fatal(err)
