@@ -112,6 +112,7 @@ var defs = []Def{
 	{"review_vpn", `true`, orgApp, isBool},
 	{"review_ip_mismatch", `true`, orgApp, isBool},
 	{"review_address_mismatch", `true`, orgApp, isBool},
+	{"review_country_mismatch", `true`, orgApp, isBool},
 	// Held payments (authorized, not captured) still in review near the time
 	// the provider acts on them: hold_deadline_action says what Paymux does,
 	// hold_deadline_hours how long before that time.
