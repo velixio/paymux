@@ -31,10 +31,11 @@ func TestPaymentNextExhaustive(t *testing.T) {
 		{ra, eRA, Ignore, ra, false, ""}, {ra, eProc, Apply, pr, false, ""}, {ra, eSucc, Apply, su, false, ""},
 		{ra, eMis, Apply, nr, false, ReasonAmountMismatch}, {ra, eFail, Apply, fa, false, ""},
 		{ra, eExp, Apply, ex, false, ""}, {ra, eCan, Apply, ca, false, ""},
-		// processing: cannot cancel or expire while the provider is working
+		// processing: cannot cancel; expires only when the expiry job, past the
+		// poller's window, sends EvExpired
 		{pr, eRA, Ignore, pr, false, ""}, {pr, eProc, Ignore, pr, false, ""}, {pr, eSucc, Apply, su, false, ""},
 		{pr, eMis, Apply, nr, false, ReasonAmountMismatch}, {pr, eFail, Apply, fa, false, ""},
-		{pr, eExp, Ignore, pr, false, ""}, {pr, eCan, Reject, pr, false, ""},
+		{pr, eExp, Apply, ex, false, ""}, {pr, eCan, Reject, pr, false, ""},
 		// failed: only a late success moves it
 		{fa, eRA, Ignore, fa, false, ""}, {fa, eProc, Ignore, fa, false, ""}, {fa, eSucc, Apply, su, true, ""},
 		{fa, eMis, Apply, nr, true, ReasonAmountMismatch}, {fa, eFail, Ignore, fa, false, ""},

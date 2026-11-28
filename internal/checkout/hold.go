@@ -39,11 +39,15 @@ func (s *Service) registerHold(q *jobs.Queue) error {
 // canceled payments are released holds, not declined cards. Its authorized
 // payments are decided by Paymux only on an account set to hold every payment
 // (hold_all): a payment the provider held on its own rules (a merchant's
-// review rule at Whop) is left to the merchant there.
+// review rule at Whop) is left to the merchant there, as is one with no
+// capture deadline.
 func holdSnapshot(live connectors.Live, snap connector.PaymentSnapshot) core.Snapshot {
 	out := ToSnapshot(snap)
 	if _, ok := live.Connector.(connector.Capturer); ok {
-		out.Holdable = live.Account.HoldAll
+		// A hold has a time the provider acts on its own (CaptureBy). An
+		// authorized payment without one is no hold (a Whop crypto payment
+		// waiting for its coins): Paymux does not capture it.
+		out.Holdable = live.Account.HoldAll && snap.CaptureBy > 0
 		out.CaptureBy = snap.CaptureBy
 		out.Voided = snap.Status == connector.PaymentCanceled
 	}

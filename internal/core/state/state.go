@@ -136,11 +136,11 @@ func PaymentNext(from PaymentStatus, ev PaymentEvent) PaymentOutcome {
 		case EvFailed:
 			return apply(PaymentFailed)
 		case EvExpired:
-			// A payment the provider is already working on is settled by
-			// the poller, not by the clock.
-			if from != PaymentProcessing {
-				return apply(PaymentExpired)
-			}
+			// A payment the provider is working on is settled by the poller;
+			// the expiry job sends EvExpired for a processing one only once
+			// the poller's window is over and the provider, asked once more,
+			// still has not finished it. A late success is still accepted.
+			return apply(PaymentExpired)
 		}
 	case PaymentFailed, PaymentExpired:
 		switch ev {
