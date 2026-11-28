@@ -517,6 +517,19 @@ Fixed on the way:
   documentation with fakes. The sandbox key lacks the `payment:dispute:read`
   scope, so no live dispute call succeeded: add that scope (and the write scope
   for evidence) to the Whop key to verify.
+- [ ] **Holding payments** (`hold.go`): written from Whop's OpenAPI spec
+  (x-api-version-date 2026-11-25), fakes only. To verify on the sandbox: a
+  `review` rule (`SetHold`, one rule marked `metadata.paymux=hold`, condition
+  `amount_in_usd gte 0`) authorizes a card payment without capture
+  (`status authorized`, `substatus requires_capture`, `auto_capture_at` 48 hours
+  on); `Capture` and `Void` (`POST /payments/{id}/capture` answers a
+  payment_status object, so the payment is read again; a void may stay
+  authorized until `payment.canceled`); the real `payment.authorized` and
+  `payment.canceled` payloads; whether the pinned `Api-Version-Date`
+  (2026-10-29-8) serves these endpoints; the key scopes they need; the default
+  status filter of `GET /payment_rules` (the connector asks per status). Whop
+  applies one rule action per payment (allow, block, review, enforce_3ds), so
+  the account's `enforce_3ds` rules are skipped for held payments.
 
 ## Cashfree
 
