@@ -1,6 +1,7 @@
 package checkout_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -18,7 +19,19 @@ import (
 
 func eachHold(t *testing.T, fn func(t *testing.T, e *env)) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		fn(t, newEnvWith(t, db, fakeconn.RegisterHold("hold"), true))
+		e := newEnvWith(t, db, fakeconn.RegisterHold("hold"), true)
+		// Paymux decides held payments only on accounts set to hold them all.
+		if err := db.Write(context.Background(), func(tx store.Tx) error {
+			for _, id := range []string{e.pa1, e.pa2} {
+				if err := store.SetProviderAccountHold(context.Background(), tx, id, true, time.Now()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		fn(t, e)
 	})
 }
 
@@ -303,7 +316,18 @@ func TestHoldDriftRaisesAnAlertOnce(t *testing.T) {
 			}
 			return n
 		}
-		// Paymux wants no holding (the default) and the provider holds: drift.
+		// Start from the default: Paymux wants no holding on either account.
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			for _, id := range []string{e.pa1, e.pa2} {
+				if err := store.SetProviderAccountHold(ctx, tx, id, false, time.Now()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Paymux wants no holding and the provider holds: drift.
 		e.fake.Holds(func(h *fakeconn.HoldState) { h.Hold = connector.HoldState{On: true, Detail: "rule_9"} })
 		for range 2 {
 			if err := e.flow.CheckHoldDrift(ctx); err != nil {
@@ -339,6 +363,30 @@ func TestHoldDriftRaisesAnAlertOnce(t *testing.T) {
 		})
 		if !wanted {
 			t.Error("hold_all not recorded")
+		}
+	})
+}
+
+// An account not set to hold every payment leaves a payment the provider held
+// on its own rules (a merchant's review rule at Whop) to the merchant there.
+func TestHoldOnlyDecidedWhenTheAccountHoldsAll(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			for _, id := range []string{e.pa1, e.pa2} {
+				if err := store.SetProviderAccountHold(ctx, tx, id, false, time.Now()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, st := e.authorizedPayment("pay_own_rule", e.clk.Now().Add(48*time.Hour))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want none", c, v)
 		}
 	})
 }
