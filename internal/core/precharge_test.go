@@ -56,6 +56,9 @@ func (e *env) tryCheckout(p store.Payment) (store.Attempt, string) {
 	}
 	for _, f := range []string{core.FlagBlockedVPN, core.FlagBlockedCountry, core.FlagBlockedFraudLink, core.FlagBlockedIPLimit, core.FlagBlockedIPDeclines, core.FlagBlockedEmailLimit} {
 		if got.HasFlag(f) {
+			if reason := core.BlockedReason(err); reason != core.BlockReason(f) {
+				e.t.Fatalf("block %s gave reason %q, want %q", f, reason, core.BlockReason(f))
+			}
 			return store.Attempt{}, f
 		}
 	}
@@ -223,4 +226,15 @@ func TestTestModeIsNeverRefused(t *testing.T) {
 			t.Fatalf("test mode: %q", flag)
 		}
 	})
+}
+
+func TestBlockReasonsTellTheBuyerWhyExceptForFraud(t *testing.T) {
+	for flag, want := range map[string]string{
+		core.FlagBlockedVPN: "vpn", core.FlagBlockedCountry: "country", core.FlagBlockedIPLimit: "too_many_attempts",
+		core.FlagBlockedIPDeclines: "too_many_declines", core.FlagBlockedEmailLimit: "email_limit", core.FlagBlockedFraudLink: "",
+	} {
+		if got := core.BlockReason(flag); got != want {
+			t.Errorf("BlockReason(%s) = %q, want %q", flag, got, want)
+		}
+	}
 }

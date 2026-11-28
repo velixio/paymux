@@ -140,6 +140,18 @@ func TestAPIError(t *testing.T) {
 	}
 }
 
+func TestAPIErrorCarriesBlockReason(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"type":"payment_blocked","message":"refused","reason":"too_many_declines","payment_id":"pay_1"}}`))
+	})
+	_, err := client.Payments.Get(context.Background(), "pay_1")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Type != "payment_blocked" || apiErr.Reason != "too_many_declines" {
+		t.Fatalf("error = %+v", err)
+	}
+}
+
 func TestBaseURLSafety(t *testing.T) {
 	if _, err := New("key", WithBaseURL("http://payments.example.com")); err == nil {
 		t.Fatal("non-loopback HTTP accepted")
