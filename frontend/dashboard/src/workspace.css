@@ -1156,6 +1156,8 @@ main.dash:has(#paymux-react-root) {
   transform: translateX(-50%);
   z-index: 2;
   min-width: 170px;
+  width: max-content;
+  max-width: calc(100% - 16px);
   padding: 8px 10px;
   background: var(--popover);
   color: var(--popover-foreground);
@@ -1170,6 +1172,10 @@ main.dash:has(#paymux-react-root) {
   grid-template-columns: 1fr auto;
   gap: 2px 12px;
   margin: 6px 0 0;
+}
+.react-content .revenue-tooltip dt,
+.react-content .revenue-tooltip dd {
+  white-space: nowrap;
 }
 .react-content .revenue-tooltip dd {
   margin: 0;
