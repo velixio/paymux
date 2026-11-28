@@ -93,6 +93,7 @@ func (s *Service) SubscriptionReturn(ctx context.Context, accountID, providerRef
 type Service struct {
 	o       Options
 	returns *fetchGate
+	drift   holdDrift
 }
 
 // returnFetchEvery is how often the returns of one attempt may ask the
@@ -140,7 +141,12 @@ func New(o Options) *Service {
 	if o.Routing == nil {
 		o.Routing = NewRouting(o.Breaker)
 	}
-	return &Service{o: o, returns: &fetchGate{last: map[string]time.Time{}}}
+	svc := &Service{o: o, returns: &fetchGate{last: map[string]time.Time{}}}
+	svc.drift.seen = map[string]string{}
+	if o.Core != nil {
+		o.Core.SetHoldSettler(svc)
+	}
+	return svc
 }
 
 // Started is a checkout that was created at a provider.
@@ -443,7 +449,7 @@ func (s *Service) SyncAttemptLatest(ctx context.Context, attemptID string) (core
 		p, perr := s.o.Core.GetPaymentByID(ctx, a.PaymentID)
 		return core.ApplyResult{Payment: p, Attempt: a}, perr
 	}
-	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, ToSnapshot(snap))
+	res, err := s.applySnapshot(ctx, live, a, snap)
 	if err == nil {
 		s.fetchRiskOnReceipt(ctx, live, res, ref, snap)
 	}
@@ -499,7 +505,7 @@ func (s *Service) syncAttempt(ctx context.Context, attemptID string, hint connec
 		p, perr := s.o.Core.GetPaymentByID(ctx, a.PaymentID)
 		return core.ApplyResult{Payment: p, Attempt: a}, perr
 	}
-	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, ToSnapshot(snap))
+	res, err := s.applySnapshot(ctx, live, a, snap)
 	if err == nil {
 		s.fetchRiskOnReceipt(ctx, live, res, ref, snap)
 	}

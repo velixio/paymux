@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	_ "github.com/velixio/paymux/connectors/cashfree"
+	_ "github.com/velixio/paymux/connectors/paddle"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
 	_ "github.com/velixio/paymux/connectors/remote"
@@ -71,6 +72,7 @@ var columns = []column{
 	{connector.CapMandateManager, "Mandates (merchant-triggered)", "`MandateManager`: Paymux debits a mandate (UPI AutoPay, card, e-mandate) on each renewal."},
 	{connector.CapOAuth, "Connect (OAuth)", "`OAuthConnector`: the dashboard's Connect button authorises the account with the provider, so no grant code is pasted by hand."},
 	{connector.CapWebhookConfig, "Configure webhook", "`WebhookConfigurator`: Paymux can register its inbound URL and required events with the provider."},
+	{connector.CapCapture, "Hold and capture", "`Capturer`: a payment can be held as an authorization, then captured or voided on Paymux's word."},
 }
 
 const remoteName = "remote"

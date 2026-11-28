@@ -9,6 +9,20 @@
 // over-refund, honours Idempotency-Key), refund objects (rf_...), memberships and
 // renewal plans. TODO(spec): the shape of a failed payment (a declined card
 // created no payment object), and the dispute calls (see disputes.go).
+//
+// Holding payments for Paymux's decision (hold.go) is written from Whop's
+// OpenAPI spec (api.whop.com/api/v1/openapi.json, x-api-version-date
+// 2026-11-25) and is NOT sandbox-verified yet. From the spec: POST
+// /payments/{id}/capture (answers a payment_status object, so the payment is
+// read again) and /void (answers the payment, possibly still authorized until
+// payment.canceled follows), the payment fields status "authorized", substatus
+// "requires_capture", auto_capture_at and capture_expires_at, the webhooks
+// payment.authorized and payment.canceled, and /payment_rules with its
+// activate and deactivate calls. Not yet seen live: the real payload of those
+// webhooks, whether the pinned Api-Version-Date (2026-10-29-8, older than the
+// spec) already serves these endpoints, the API key scopes they need, the
+// default status filter of GET /payment_rules, and a rule's effect on a real
+// card payment.
 package whop
 
 import (
@@ -57,7 +71,7 @@ var info = connector.Info{
 	ReportsPaymentRisk: true,
 	// Checkout is the purchase page on whop.com.
 	CheckoutHosts: &connector.CheckoutHosts{Redirect: []string{"https://whop.com"}},
-	Capabilities:  []connector.Capability{connector.CapRefund, connector.CapSubscriptionManager, connector.CapDisputeRead, connector.CapDisputeRespond, connector.CapWebhookConfig},
+	Capabilities:  []connector.Capability{connector.CapRefund, connector.CapSubscriptionManager, connector.CapDisputeRead, connector.CapDisputeRespond, connector.CapWebhookConfig, connector.CapCapture},
 	WebhookEvents: whopWebhookEvents,
 	ConfigSchema:  json.RawMessage(configSchema),
 	// Two-decimal currencies only; Whop settles in the organisation currency,
@@ -307,6 +321,10 @@ type paymentEntity struct {
 	} `json:"payment_method"`
 	CreatedAt      string `json:"created_at"`
 	FailureMessage string `json:"failure_message"`
+	// A held card authorization (hold.go): when Whop captures it on its own,
+	// and when the authorization lapses.
+	AutoCaptureAt    string `json:"auto_capture_at"`
+	CaptureExpiresAt string `json:"capture_expires_at"`
 	// The risk review, decoded field by field in risk().
 	RiskScore          json.RawMessage `json:"risk_score"`
 	IPAddress          json.RawMessage `json:"ip_address"`
@@ -351,12 +369,20 @@ func (r *refundEntity) UnmarshalJSON(b []byte) error {
 }
 
 func mapPaymentStatus(status, substatus string) connector.PaymentStatus {
+	// A held card payment (a "review" payment rule): status authorized, finer
+	// status requires_capture. Checked first so a stray substatus cannot hide it.
+	if strings.EqualFold(status, "authorized") || strings.EqualFold(substatus, "requires_capture") {
+		return connector.PaymentAuthorized
+	}
 	s := strings.ToLower(firstNonEmpty(substatus, status))
 	switch s {
 	case "succeeded", "paid", "refunded", "partially_refunded", "auto_refunded", "resolution_won":
 		return connector.PaymentSucceeded
-	case "failed", "uncollectible", "void", "canceled", "cancelled":
+	case "failed", "uncollectible":
 		return connector.PaymentFailed
+	case "void", "canceled", "cancelled":
+		// Voided or written off: a released hold ends here.
+		return connector.PaymentCanceled
 	case "draft":
 		return connector.PaymentRequiresAction
 	default: // "pending", "open", unknown
@@ -414,10 +440,16 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 			threeDS = connector.ThreeDSPassed
 		}
 	}
+	status := mapPaymentStatus(p.Status, p.Substatus)
+	var captureBy int64
+	if status == connector.PaymentAuthorized {
+		captureBy = parseTime(firstNonEmpty(p.AutoCaptureAt, p.CaptureExpiresAt))
+	}
 	return connector.PaymentSnapshot{
+		CaptureBy:   captureBy,
 		ThreeDS:     threeDS,
 		ProviderRef: p.Metadata["ref"], ProviderOrderID: p.CheckoutConfig, ProviderPaymentID: p.ID,
-		Status: mapPaymentStatus(p.Status, p.Substatus), RawStatus: firstNonEmpty(p.Substatus, p.Status),
+		Status: status, RawStatus: firstNonEmpty(p.Substatus, p.Status),
 		Amount: amt, Currency: cur, Method: p.PaymentMethod, MethodDetails: details, Risk: risk, AmountRefunded: ref,
 		ErrorMessage: p.FailureMessage, CreatedAt: parseTime(p.CreatedAt),
 	}, nil
@@ -562,7 +594,7 @@ func (w *whop) ParseWebhook(_ context.Context, req connector.WebhookRequest) ([]
 				mid = p.Membership.ID
 			}
 			st := "active"
-			if s.Status == connector.PaymentFailed {
+			if s.Status == connector.PaymentFailed || s.Status == connector.PaymentCanceled {
 				st = "past_due"
 			}
 			n.Kind = connector.NotifySubscription
@@ -666,6 +698,10 @@ func (w *whop) FetchPayment(ctx context.Context, ref connector.PaymentRef) (conn
 func rank(p paymentEntity) int {
 	switch mapPaymentStatus(p.Status, p.Substatus) {
 	case connector.PaymentSucceeded:
+		return 5
+	case connector.PaymentAuthorized:
+		// Held for Paymux's decision: the buyer has paid as far as they can,
+		// so it beats a pending, abandoned or failed try of the same checkout.
 		return 4
 	case connector.PaymentProcessing:
 		return 3

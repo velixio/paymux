@@ -122,6 +122,7 @@ func (d *Dashboard) routesPages() {
 	m.HandleFunc("GET "+prefix+"/payments/{id}", d.authed(authz.PaymentRead, d.paymentPage))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/sync", d.authed(authz.PaymentCancel, d.paymentSyncSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/approve", d.authed(authz.PaymentCancel, d.paymentApproveSubmit))
+	m.HandleFunc("POST "+prefix+"/payments/{id}/reject", d.authed(authz.PaymentCancel, d.paymentRejectSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/customer-block", d.authed(authz.PaymentCancel, d.paymentCustomerBlockSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/fraud", d.authed(authz.PaymentCancel, d.paymentFraudSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/allow", d.authed(authz.PaymentCancel, d.paymentAllowSubmit))
