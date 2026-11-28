@@ -205,14 +205,21 @@ func nonNilSlice(s []string) []string {
 // authorized attempt created after openSince (unix ms) is open: the provider is
 // working on it. A pending attempt, or a created one with a provider reference,
 // is open until its finish_by; without one, while created after openSince.
+// A processing payment is returned only when no attempt created after
+// openSince is still created, pending or authorized: the poller's window is
+// over and the provider never finished it.
 func ListExpirablePayments(ctx context.Context, q Queryer, now time.Time, openSince int64, limit int) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT p.id FROM payments p
-		WHERE p.status IN ('created','requires_action') AND p.expires_at < ?
-		AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.payment_id = p.id AND a.created_at > ?
-			AND (a.status = 'authorized'
-				OR ((a.status = 'pending' OR (a.status = 'created' AND (a.provider_order_id IS NOT NULL OR a.provider_payment_id IS NOT NULL)))
-					AND (a.finish_by IS NULL OR a.finish_by > ?))))
-		ORDER BY p.expires_at, p.id LIMIT ?`, ms(now), openSince, ms(now), limit)
+		WHERE p.expires_at < ? AND (
+			(p.status IN ('created','requires_action')
+			AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.payment_id = p.id AND a.created_at > ?
+				AND (a.status = 'authorized'
+					OR ((a.status = 'pending' OR (a.status = 'created' AND (a.provider_order_id IS NOT NULL OR a.provider_payment_id IS NOT NULL)))
+						AND (a.finish_by IS NULL OR a.finish_by > ?)))))
+			OR (p.status = 'processing'
+			AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.payment_id = p.id AND a.created_at > ?
+				AND a.status IN ('created','pending','authorized'))))
+		ORDER BY p.expires_at, p.id LIMIT ?`, ms(now), openSince, ms(now), openSince, limit)
 	if err != nil {
 		return nil, err
 	}
