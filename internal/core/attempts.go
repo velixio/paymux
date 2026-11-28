@@ -47,7 +47,8 @@ func (s *Service) CreateAttempt(ctx context.Context, paymentID, providerAccountI
 		}
 		if block := s.prechargeCheck(ctx, p); block.Flag != "" {
 			s.recordPrechargeBlock(ctx, p.ID, block)
-			return store.Attempt{}, newErr(ErrBlocked, "fraud protection refused this payment before any charge (%s)", block.Flag)
+			return store.Attempt{}, &Error{Kind: ErrBlocked, Reason: BlockReason(block.Flag),
+				Message: fmt.Sprintf("fraud protection refused this payment before any charge (%s)", block.Flag)}
 		}
 	}
 	var a store.Attempt

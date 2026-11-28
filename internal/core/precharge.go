@@ -220,3 +220,22 @@ func (s *Service) AllowCheckout(ctx context.Context, actor audit.Actor, paymentI
 	})
 	return changed, err
 }
+
+// BlockReason is what an app may tell the buyer about a pre-charge block with
+// flag: vpn, country, too_many_attempts, too_many_declines or email_limit.
+// A fraud link has none, so a fraudster learns nothing from the refusal.
+func BlockReason(flag string) string {
+	switch flag {
+	case FlagBlockedVPN:
+		return "vpn"
+	case FlagBlockedCountry:
+		return "country"
+	case FlagBlockedIPLimit:
+		return "too_many_attempts"
+	case FlagBlockedIPDeclines:
+		return "too_many_declines"
+	case FlagBlockedEmailLimit:
+		return "email_limit"
+	}
+	return ""
+}
