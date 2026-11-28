@@ -30,11 +30,16 @@ func TestWebhookEndpointModeFromDashboard(t *testing.T) {
 			}
 		}
 		e.setMode(admin, "test")
-		if r, _ := e.post(admin, page+"/endpoints", url.Values{"url": {"https://hooks.example.com/t"}, "mode": {"test"}, "csrf": {tok}}); r.StatusCode != 200 {
+		testPage := "/dashboard/apps/" + app.TwinID // a test endpoint belongs to the test app
+		if r, _ := e.post(admin, testPage+"/endpoints", url.Values{"url": {"https://hooks.example.com/t"}, "mode": {"test"}, "csrf": {tok}}); r.StatusCode != 200 {
 			t.Fatalf("test endpoint: %d", r.StatusCode)
 		}
 		got := map[string]string{}
 		eps, _ := e.out.ListEndpoints(ctx, app.ID)
+		testEps, _ := e.out.ListEndpoints(ctx, app.TwinID)
+		for _, ep := range testEps {
+			got[ep.URL] = ep.Mode
+		}
 		for _, ep := range eps {
 			got[ep.URL] = ep.Mode
 		}
@@ -47,7 +52,7 @@ func TestWebhookEndpointModeFromDashboard(t *testing.T) {
 				t.Errorf("%s mode = %q, want %q", u, got[u], m)
 			}
 		}
-		body := e.pageOK(admin, page+"?tab=webhooks")
+		body := e.pageOK(admin, testPage+"?tab=webhooks")
 		has(t, body, "<th>Mode</th>", ">test<", `name="mode"`)
 		lacks(t, body, ">live<")
 	})

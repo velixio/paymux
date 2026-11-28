@@ -196,7 +196,7 @@ func (s *Service) CreateAccount(ctx context.Context, actor audit.Actor, sc core.
 		}
 		if in.AppID != "" {
 			if err := store.LinkAppProviderAccount(ctx, tx, in.AppID, pa.ID); err != nil {
-				return err
+				return modeErr(err)
 			}
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: sc.OrgID, Actor: actor, Action: "provider_account.create", Target: pa.ID,
@@ -431,7 +431,7 @@ func (s *Service) LinkApp(ctx context.Context, actor audit.Actor, sc core.OrgSco
 			return notFound(err, "app")
 		}
 		if err := store.LinkAppProviderAccount(ctx, tx, appID, accountID); err != nil {
-			return err
+			return modeErr(err)
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: sc.OrgID, Actor: actor, Action: "provider_account.link", Target: accountID,
 			After: map[string]string{"app_id": appID}})
@@ -1020,4 +1020,13 @@ func (v *verifier) Verify(headers http.Header, body []byte) (string, error) {
 		return eventID, inbound.ErrUnsigned
 	}
 	return "", verr
+}
+
+// modeErr turns a store.ErrModeMismatch (an account linked to an app of the
+// other mode) into an invalid-input error; other errors pass unchanged.
+func modeErr(err error) error {
+	if errors.Is(err, store.ErrModeMismatch) {
+		return core.NewError(core.ErrInvalid, "%s; live and test are separate apps, so link the account to the app of its mode", strings.TrimPrefix(err.Error(), store.ErrModeMismatch.Error()+": "))
+	}
+	return err
 }

@@ -63,9 +63,13 @@ func newEnv(t *testing.T, db *store.DB, allowPrivate bool) *env {
 			return err
 		}
 		for _, id := range []string{"app_1", "app_2"} {
-			if err := store.InsertApp(ctx, tx, store.App{ID: id, OrgID: "org_1", Name: id, Slug: id, CreatedAt: clk.t}); err != nil {
+			if err := store.InsertApp(ctx, tx, store.App{ID: id, OrgID: "org_1", Name: id, Slug: id, Mode: "test", CreatedAt: clk.t}); err != nil {
 				return err
 			}
+		}
+		// The live twin of app_1: live endpoints belong to it.
+		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1_live", OrgID: "org_1", Name: "app_1 live", Slug: "app_1-live", Mode: "live", TwinID: "app_1", CreatedAt: clk.t}); err != nil {
+			return err
 		}
 		return nil
 	})
@@ -480,7 +484,7 @@ func TestResendEventReachesEndpointsAddedLater(t *testing.T) {
 		if err := e.svc.DisableEndpoint(ctx, disabledID); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := e.svc.CreateEndpoint(ctx, outbound.CreateEndpointInput{OrgID: "org_1", AppID: "app_1", URL: live.srv.URL, Mode: "live"}); err != nil {
+		if _, _, err := e.svc.CreateEndpoint(ctx, outbound.CreateEndpointInput{OrgID: "org_1", AppID: "app_1_live", URL: live.srv.URL, Mode: "live"}); err != nil {
 			t.Fatal(err)
 		}
 

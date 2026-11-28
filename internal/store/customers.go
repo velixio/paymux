@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -179,6 +180,9 @@ func UpdateProviderAccount(ctx context.Context, tx Tx, pa ProviderAccount, now t
 
 // LinkAppProviderAccount lets an app use a provider account. Repeats are no-ops.
 func LinkAppProviderAccount(ctx context.Context, tx Tx, appID, providerAccountID string) error {
+	if err := requireAccountAppMode(ctx, tx, appID, providerAccountID); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO app_provider_accounts (app_id, provider_account_id) VALUES (?, ?)
 		ON CONFLICT (app_id, provider_account_id) DO NOTHING`, appID, providerAccountID)
 	return err
@@ -245,4 +249,17 @@ func SetProviderAccountHold(ctx context.Context, tx Tx, id string, on bool, now 
 		return ErrNotFound
 	}
 	return nil
+}
+
+// requireAccountAppMode returns ErrModeMismatch when provider account
+// accountID and app appID both exist and are of different modes.
+func requireAccountAppMode(ctx context.Context, q Queryer, appID, accountID string) error {
+	var mode string
+	if err := q.QueryRowContext(ctx, "SELECT mode FROM provider_accounts WHERE id = ?", accountID).Scan(&mode); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	return requireAppMode(ctx, q, appID, mode)
 }

@@ -42,7 +42,7 @@ func TestProviderActionCheckoutStaysOnTheMerchantBackend(t *testing.T) {
 		conns := connectors.New(connectors.Options{DB: db, Box: box, BaseURL: base, Now: clock})
 		routing := checkout.NewRouting(nil).WithSettings(set)
 		svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: jobs.New(db, jobs.Options{Clock: clock}), Router: routing, Now: clock})
-		app, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Shop", Slug: "shop", DefaultReturnURL: "https://shop.example.com/order"})
+		app, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Mode: "test", Name: "Shop", Slug: "shop", DefaultReturnURL: "https://shop.example.com/order"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestProviderActionCheckoutStaysOnTheMerchantBackend(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		other, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Other", Slug: "other"})
+		other, err := svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Mode: "test", Name: "Other", Slug: "other"})
 		if err != nil {
 			t.Fatal(err)
 		}

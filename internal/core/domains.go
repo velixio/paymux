@@ -93,7 +93,14 @@ func (s *Service) LookupHost(ctx context.Context, host string) (domains.Domain, 
 	if err != nil {
 		return domains.Domain{}, false, err
 	}
-	return domains.Domain{AppID: d.AppID, Status: d.Status, TXTVerified: !d.TXTVerifiedAt.IsZero()}, true, nil
+	out := domains.Domain{AppID: d.AppID, Status: d.Status, TXTVerified: !d.TXTVerifiedAt.IsZero()}
+	var app store.App
+	if err := s.db.Read(ctx, func(q store.Querier) (err error) { app, err = store.GetApp(ctx, q, d.AppID); return }); err == nil {
+		out.TwinID = app.TwinID
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return domains.Domain{}, false, err
+	}
+	return out, true, nil
 }
 
 // VerifyDomainToken reports whether token is the activation token of host. It

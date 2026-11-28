@@ -146,7 +146,7 @@ func (d *Dashboard) subscriptionsPage(w http.ResponseWriter, r *http.Request, s 
 		if err != nil {
 			return err
 		}
-		if apps, err = store.ListApps(ctx, q, org); err != nil {
+		if apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); err != nil {
 			return err
 		}
 		if rows, err = store.SearchSubscriptions(ctx, q, store.SubFilter{AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q}, after, d.o.PageSize+1); err != nil {

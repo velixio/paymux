@@ -40,20 +40,24 @@ func run(ctx context.Context, dataDir string) error {
 		return err
 	}
 	return db.Write(ctx, func(tx store.Tx) error {
-		apps, err := store.ListApps(ctx, tx, store.DefaultOrgID)
+		apps, err := store.ListAppsInMode(ctx, tx, store.DefaultOrgID, "live")
 		if err != nil {
 			return err
 		}
 		if len(apps) == 0 {
 			return fmt.Errorf("no app: run \"paymux app create\" first")
 		}
-		app := apps[0]
+		app := apps[0] // the live app; test-mode rows go on its test twin
 		now := time.Now().UTC()
 		n := 0
 		add := func(at time.Time, mode, cur string, amount, refund int64) error {
 			n++
 			id := fmt.Sprintf("pay_e2e_%03d", n)
-			p := store.Payment{ID: id, OrgID: store.DefaultOrgID, AppID: app.ID, Mode: mode, Kind: "one_time", Amount: amount, AmountReceived: amount,
+			appID := app.ID
+			if mode == "test" {
+				appID = app.TwinID
+			}
+			p := store.Payment{ID: id, OrgID: store.DefaultOrgID, AppID: appID, Mode: mode, Kind: "one_time", Amount: amount, AmountReceived: amount,
 				Currency: cur, Status: "succeeded", OrderRef: fmt.Sprintf("ORD-%03d", n), Metadata: map[string]string{}, ClientSecretHash: "h",
 				ExpiresAt: at.Add(time.Hour), Version: 1, Flags: []string{}, CreatedAt: at, UpdatedAt: at}
 			if err := store.InsertPayment(ctx, tx, p); err != nil {

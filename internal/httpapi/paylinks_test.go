@@ -31,14 +31,14 @@ func newLinkFixture(t *testing.T, db *store.DB, withLinks bool) *fixture {
 	f := &fixture{t: t, db: db, svc: svc}
 	var err error
 	sc := core.OrgScope{OrgID: store.DefaultOrgID}
-	if f.app, err = svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Name: "One", Slug: "one"}); err != nil {
+	if f.app, err = svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "One", Slug: "one"}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Name: "Two", Slug: "two"})
+	other, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "Two", Slug: "two"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.liveKey, _, _ = svc.CreateAPIKey(ctx, audit.System, sc, f.app.ID, "live")
+	f.liveKey, _, _ = svc.CreateAPIKey(ctx, audit.System, sc, f.app.TwinID, "live")
 	f.testKey, _, _ = svc.CreateAPIKey(ctx, audit.System, sc, f.app.ID, "test")
 	f.otherKey, _, _ = svc.CreateAPIKey(ctx, audit.System, sc, other.ID, "test")
 	box, _ := secrets.NewBox(bytes.Repeat([]byte{7}, 32))

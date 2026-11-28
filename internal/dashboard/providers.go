@@ -296,9 +296,12 @@ func checks(all, on []string) []checkOpt {
 	return out
 }
 
-func (d *Dashboard) appChoices(r *http.Request, org string) ([]store.App, error) {
+func (d *Dashboard) appChoices(r *http.Request, s *session, org string) ([]store.App, error) {
 	var apps []store.App
-	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) { apps, err = store.ListApps(r.Context(), q, org); return })
+	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
+		apps, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s))
+		return
+	})
 	return apps, err
 }
 
@@ -308,7 +311,7 @@ func (d *Dashboard) renderNewProvider(w http.ResponseWriter, r *http.Request, s 
 		d.fail(w, err)
 		return
 	}
-	apps, err := d.appChoices(r, org)
+	apps, err := d.appChoices(r, s, org)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -418,7 +421,7 @@ func (d *Dashboard) renderProvider(w http.ResponseWriter, r *http.Request, s *se
 	if !ok {
 		return
 	}
-	apps, err := d.appChoices(r, scope.OrgID)
+	apps, err := d.appChoices(r, s, scope.OrgID)
 	if err != nil {
 		d.fail(w, err)
 		return

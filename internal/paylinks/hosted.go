@@ -126,7 +126,7 @@ func (h *Hosted) result(c *pageCtx, status int, appName, titleKey, msgKey string
 func (h *Hosted) load(w http.ResponseWriter, r *http.Request) (store.PaymentLink, *pageCtx, string, bool) {
 	l, err := h.o.Service.bySlug(r.Context(), r.PathValue("slug"))
 	if err == nil {
-		if hostApp, onCustom := domains.AppFrom(r.Context()); onCustom && hostApp != l.AppID {
+		if !domains.ServesApp(r.Context(), l.AppID) {
 			err = newErr(ErrNotFound, "payment link not found")
 		}
 	}

@@ -17,7 +17,7 @@ func TestAccountRecordsWhetherTheLiveConnectorIsMerchantOfRecord(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		create := func(name string) store.ProviderAccount {
 			pa, err := e.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{Connector: e.fake.Name, Name: name, Mode: "live",
-				Config: json.RawMessage(fakeconn.ValidConfig), AppID: "app_1"})
+				Config: json.RawMessage(fakeconn.ValidConfig), AppID: "app_live"})
 			if err != nil {
 				t.Fatal(err)
 			}
