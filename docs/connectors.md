@@ -139,7 +139,7 @@ The dashboard's **Test** button asks the connector whether the account's
 credentials work. A connector that does not implement `ConnectionTester` is asked
 `FetchPayment` for a payment that cannot exist, and `ErrNotFound` counts as
 "accepted". That only works if the connector can look a payment up by Paymux's
-reference alone and makes a request to do it. Stripe, Zoho and Whop cannot
+reference alone and makes a request to do it. Stripe, Zoho, Whop and Paddle cannot
 (they need their own ids), so they would fail before any request and the button
 would say "Could not tell". Implement
 
@@ -221,7 +221,7 @@ Paymux must respect:
   allowed, redirect only) through `CheckoutHoster`; `Self` is not part of the
   JSON form, so a remote connector cannot claim it. `connectortest.Run` and
   `connectortest.CheckAllowed` check a connector's checkout against its hosts.
-* `MerchantOfRecord`: true when the provider sells to the customer (Whop). No
+* `MerchantOfRecord`: true when the provider sells to the customer (Whop, Paddle). No
   GST invoice is issued for its payments.
 * `SubscriptionModes`: `provider_managed` (the provider bills and retries) and/or
   `merchant_triggered` (Paymux schedules each debit on a mandate).

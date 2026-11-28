@@ -1,0 +1,28 @@
+{
+  "event_id": "evt_01hv8wptq8987qeep44cyrewp9",
+  "event_type": "transaction.completed",
+  "occurred_at": "2026-10-17T11:59:30.123456Z",
+  "notification_id": "ntf_01hv8wptqm2vgkwsxkr9dmh0yq",
+  "data": {
+    "id": "txn_01hv8wptq8987qeep44cyrewp9",
+    "status": "completed",
+    "currency_code": "USD",
+    "origin": "api",
+    "subscription_id": null,
+    "custom_data": {"ref": "pay_ref_01", "pay": "pay_01", "att": "att_01", "app": "app_01"},
+    "created_at": "2026-10-17T11:55:00.000000Z",
+    "details": {
+      "totals": {"subtotal": "413", "tax": "86", "total": "499", "grand_total": "499", "fee": "40", "earnings": "373", "currency_code": "USD"},
+      "line_items": [{"id": "txnitm_01hv8wptq8987qeep44cyrewp9", "totals": {"total": "499"}}]
+    },
+    "payments": [{
+      "payment_attempt_id": "3f1a0c2e-6c3b-4d3a-9d5b-0f7a2a9b8c11",
+      "amount": "499",
+      "status": "captured",
+      "error_code": null,
+      "created_at": "2026-10-17T11:59:20.000000Z",
+      "captured_at": "2026-10-17T11:59:29.000000Z",
+      "method_details": {"type": "card", "card": {"type": "visa", "last4": "4242", "expiry_month": 1, "expiry_year": 2030, "cardholder_name": "A Buyer"}}
+    }]
+  }
+}
