@@ -31,7 +31,7 @@
 {{if .CanTagFraud}}<form method="post" action="/dashboard/payments/{{.ID}}/fraud" class="inline">{{template "pt_csrf" $.CSRF}}{{if .Fraud}}<input type="hidden" name="fraud" value="0"><button class="pt-ghost" type="submit">{{template "pt_i" "flag"}}Remove fraud tag</button>{{else}}<input type="hidden" name="fraud" value="1"><button class="pt-ghost" type="submit" title="Tags the payment as fraud, to find it with the Fraud filter. It does not refund or block anything.">{{template "pt_i" "flag"}}Tag as fraud</button>{{end}}</form>{{end}}
 {{if .CanSync}}<form method="post" action="/dashboard/payments/{{.ID}}/sync" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Sync from provider: fetches every attempt again">{{template "pt_i" "refresh"}}Sync</button></form>{{end}}
 {{if .CanReplay}}<form method="post" action="/dashboard/payments/{{.ID}}/webhook" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Sends the current status as a new event">{{template "pt_i" "send"}}Send status webhook</button></form>{{end}}
-{{if $.CanLogs}}<a class="pt-ghost" href="/dashboard/logs?payment_id={{.ID}}">{{template "pt_i" "list"}}Logs</a>{{end}}
+{{if $.CanLogs}}<a class="pt-ghost" href="/dashboard/logs?payment_id={{.ID}}" aria-label="Logs for this payment" title="Logs for this payment">{{template "pt_i" "list"}}Logs</a>{{end}}
 </div>
 </header>
 {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}

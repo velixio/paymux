@@ -358,7 +358,8 @@ func TestPaymentDetailShowsTimeline(t *testing.T) {
 			"att_ok", "captured", "pay_RZP_OK", "order_OK", "upi", "Razorpay main",
 			// every provider-side payment on the shared order
 			"pay_RZP_FAILED", "BAD_REQUEST_ERROR", "Payment failed",
-			"100.00 INR",
+			// ledger
+			"Charge", "100.00 INR",
 			// refunds
 			"Refund ref_old", "15.00 INR", "goodwill", "by your app (API)",
 			// events and deliveries
