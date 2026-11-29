@@ -63,8 +63,10 @@ var (
 
 // Parse reads FBIL's response: rows with processRunDate, subProdName
 // ("INR / 100 JPY") and rate. Rates quoted per 100 or per 10000 units are
-// scaled to one unit. Rows it does not understand are an error, because a
-// silently skipped row is a missing tax rate.
+// scaled to one unit. A row of another product shape is skipped with a
+// warning; a row of the expected shape with a bad date or rate is an error,
+// because a silently skipped rate is a missing tax rate. A response without
+// any usable row is an error.
 func Parse(body []byte) ([]Rate, error) {
 	var rows []struct {
 		Date string      `json:"processRunDate"`
@@ -86,7 +88,8 @@ func Parse(body []byte) ([]Rate, error) {
 		}
 		m := prodName.FindStringSubmatch(r.Prod)
 		if m == nil {
-			return nil, fmt.Errorf("fxref: unexpected product %q", r.Prod)
+			slog.Warn("fxref: skipping a row of an unknown product", "product", r.Prod)
+			continue
 		}
 		units, _ := strconv.Atoi(m[1])
 		if units < 1 || units > 1_000_000 {
@@ -102,6 +105,9 @@ func Parse(body []byte) ([]Rate, error) {
 			return nil, fmt.Errorf("fxref: rate %q of %s is out of range", r.Rate, r.Prod)
 		}
 		out = append(out, Rate{Date: date, Currency: m[2], INRPerUnit: s})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("fxref: no usable rows")
 	}
 	return out, nil
 }
@@ -239,22 +245,27 @@ func (s *Service) Fetch(ctx context.Context) error {
 }
 
 func (s *Service) store(ctx context.Context, r Rate) error {
+	var old store.FXRate
+	err := s.o.DB.Read(ctx, func(q store.Querier) (err error) {
+		old, err = store.GetFXRate(ctx, q, store.DefaultOrgID, r.Currency, r.Date)
+		return
+	})
+	switch {
+	case err == nil && old.Rate == r.INRPerUnit && old.Source == SourceFBIL:
+		return nil // already stored: no write, no audit entry, nothing to clear
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return err
+	}
 	return s.o.Invoices.SetFXRate(ctx, audit.System, r.Currency, r.Date, r.INRPerUnit, SourceFBIL)
 }
 
-// RateFor returns the rate of date (IST, YYYY-MM-DD) and the date it was
-// published for: the rate of that day, else the latest earlier one (a day
-// without publication). ok is false when there is no rate on or before date.
-func (s *Service) RateFor(ctx context.Context, currency, date string) (rate, rateDate string, ok bool) {
-	var r store.FXRate
-	err := s.o.DB.Read(ctx, func(q store.Querier) (err error) {
-		r, err = store.FXRateOnOrBefore(ctx, q, store.DefaultOrgID, currency, date)
-		return
-	})
-	if err != nil {
-		return "", "", false
-	}
-	return r.Rate, r.Date, true
+// RateFor returns the rate that applies to date (IST, YYYY-MM-DD) and the date
+// it was published for, by the same holiday rule invoices use (invoice
+// resolveFX): the rate of that day, else the last earlier one when it is at
+// most 7 days old and a later rate exists. ok is false when none applies;
+// database errors are returned.
+func (s *Service) RateFor(ctx context.Context, currency, date string) (rate, rateDate string, ok bool, err error) {
+	return s.o.Invoices.RateFor(ctx, currency, date)
 }
 
 // ImportResult counts what ImportCSV did.

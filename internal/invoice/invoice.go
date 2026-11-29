@@ -448,7 +448,7 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 
 	fx, fxSource := "", ""
 	if cur != "INR" {
-		r, src, ok, err := resolveFX(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
+		r, _, src, ok, err := resolveFX(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
 		switch {
 		case err != nil:
 			return nil, err

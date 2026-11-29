@@ -165,26 +165,84 @@ func TestJobSchedule(t *testing.T) {
 	})
 }
 
-func TestRateForFallsBackToLastEarlier(t *testing.T) {
+func TestRateForFollowsTheHolidayRule(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		w := newWorld(t, db, time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC))
 		if err := w.svc.Fetch(ctx); err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range []struct {
+		cases := []struct {
 			date, rate, rateDate string
 			ok                   bool
 		}{
 			{"2026-11-20", "92.9699", "2026-11-20", true},
-			{"2026-11-22", "92.9699", "2026-11-20", true}, // Sunday
-			{"2026-11-18", "", "", false},                 // before every stored rate
-		} {
-			rate, rd, ok := w.svc.RateFor(ctx, "USD", c.date)
-			if rate != c.rate || rd != c.rateDate || ok != c.ok {
-				t.Errorf("RateFor(%s) = %q %q %v", c.date, rate, rd, ok)
+			{"2026-11-22", "", "", false}, // Sunday: nothing later is published yet
+			{"2026-11-18", "", "", false}, // before every stored rate
+		}
+		for _, c := range cases {
+			rate, rd, ok, err := w.svc.RateFor(ctx, "USD", c.date)
+			if err != nil || rate != c.rate || rd != c.rateDate || ok != c.ok {
+				t.Errorf("RateFor(%s) = %q %q %v %v", c.date, rate, rd, ok, err)
 			}
 		}
+		if err := w.inv.SetFXRate(ctx, audit.System, "USD", "2026-11-23", "93.1000", SourceFBIL); err != nil {
+			t.Fatal(err)
+		}
+		if rate, rd, ok, err := w.svc.RateFor(ctx, "USD", "2026-11-22"); err != nil || !ok || rate != "92.9699" || rd != "2026-11-20" {
+			t.Errorf("Sunday after Monday's rate: %q %q %v %v", rate, rd, ok, err)
+		}
+		// More than 7 days after the last rate is a gap in the history, not a holiday.
+		if err := w.inv.SetFXRate(ctx, audit.System, "USD", "2026-12-10", "94.0000", SourceFBIL); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, ok, err := w.svc.RateFor(ctx, "USD", "2026-12-05"); err != nil || ok {
+			t.Errorf("12-05 resolved from 11-23: %v %v", ok, err)
+		}
 	})
+}
+
+func TestFetchSkipsRatesAlreadyStored(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newWorld(t, db, time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC))
+		count := func() int {
+			var rows []store.AuditRow
+			if err := db.Read(ctx, func(q store.Querier) (err error) {
+				rows, err = store.ListAudit(ctx, q, store.DefaultOrgID, "fx_rate.set", 1000)
+				return
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return len(rows)
+		}
+		if err := w.svc.Fetch(ctx); err != nil {
+			t.Fatal(err)
+		}
+		first := count()
+		if first == 0 {
+			t.Fatal("nothing stored")
+		}
+		if err := w.svc.Fetch(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := count(); got != first {
+			t.Errorf("audit entries %d after a repeat, want %d", got, first)
+		}
+	})
+}
+
+func TestParseSkipsUnknownProducts(t *testing.T) {
+	body := `[{"processRunDate":"2026-11-20 00:00:00","subProdName":"SDR basket","rate":1.5},
+		{"processRunDate":"2026-11-20 00:00:00","subProdName":"INR / 1 USD","rate":92.9699}]`
+	rs, err := Parse([]byte(body))
+	if err != nil || len(rs) != 1 || rs[0].Currency != "USD" {
+		t.Fatalf("%v %v", rs, err)
+	}
+	if _, err := Parse([]byte(`[{"processRunDate":"2026-11-20 00:00:00","subProdName":"SDR basket","rate":1.5}]`)); err == nil {
+		t.Error("a response with no usable row must be an error")
+	}
+	if _, err := Parse([]byte(`[]`)); err == nil {
+		t.Error("an empty response must be an error")
+	}
 }
 
 func TestImportCSV(t *testing.T) {
