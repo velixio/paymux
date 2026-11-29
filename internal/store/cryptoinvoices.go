@@ -29,6 +29,15 @@ func NoteCryptoInvoice(ctx context.Context, tx Tx, inv CryptoInvoice, now time.T
 	return err
 }
 
+// SetCryptoInvoiceStatus takes status for an invoice already recorded,
+// leaving when it was shown untouched: the payment moved without the buyer
+// looking. An invoice never recorded is left unrecorded.
+func SetCryptoInvoiceStatus(ctx context.Context, tx Tx, providerAccountID, invoiceID, status string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE crypto_invoices SET status = ? WHERE provider_account_id = ? AND invoice_id = ?`,
+		status, providerAccountID, invoiceID)
+	return err
+}
+
 // CryptoInvoices lists the crypto invoices issued for payment paymentID, first issued first.
 func CryptoInvoices(ctx context.Context, q Queryer, paymentID string) ([]CryptoInvoice, error) {
 	rows, err := q.QueryContext(ctx, `SELECT provider_account_id, invoice_id, payment_id, attempt_id, currency, network,

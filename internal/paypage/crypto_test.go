@@ -177,6 +177,38 @@ func TestCryptoPagePicksACoinShowsTheAddressAndReturnsWhenPaid(t *testing.T) {
 	})
 }
 
+// A payment that moves while the buyer is away (seen on chain, then paid)
+// moves its invoice in the history too, without marking it shown again.
+func TestCryptoInvoiceStatusFollowsThePaymentWithoutThePage(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		path, ref, pa, payID := cryptoEnv(t, e)
+		if post := e.do("POST", path, "", url.Values{"coin": {"BTC_BTC"}}); post.status != 303 {
+			t.Fatalf("choose: %d %s", post.status, post.body)
+		}
+		e.do("GET", path, "", nil)
+		before, err := e.core.CryptoInvoices(ctx, payID)
+		if err != nil || len(before) != 1 || before[0].Status != connector.CryptoPending {
+			t.Fatalf("invoice before: %+v %v", before, err)
+		}
+		var a store.Attempt
+		if err := e.db.Read(ctx, func(q store.Querier) (err error) {
+			a, err = store.FindAttempt(ctx, q, pa, ref, "", "")
+			return
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.clk.Add(time.Hour)
+		setFakeCryptoStatus(ref, connector.CryptoPaid)
+		if _, err := e.flow.SyncAttempt(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		after, err := e.core.CryptoInvoices(ctx, payID)
+		if err != nil || len(after) != 1 || after[0].Status != connector.CryptoPaid || !after[0].LastSeen.Equal(before[0].LastSeen) {
+			t.Fatalf("invoice after the payment moved: %+v %v", after, err)
+		}
+	})
+}
+
 func TestCryptoPageIsOnlyForCryptoConnectors(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		pa := simEnv(t, e)
