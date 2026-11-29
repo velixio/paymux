@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -198,5 +199,93 @@ func TestRegisterBlankINRWhilePending(t *testing.T) {
 		rows[0].is(t, map[string]string{"gross": "50.00", "inr_rate": "pending", "inr_rate_date": "", "inr_gross": "", "fee_amount": "1.50",
 			"fee_inr": "", "net": "48.50", "net_inr": "", "refunds_inr": ""})
 		rows[1].is(t, map[string]string{"ist_date": "total", "inr_gross": "", "fee_inr": "", "net_inr": ""})
+	})
+}
+
+func TestRegisterLaterRefundOnItsOwnMonth(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.setNow(day(3))
+		p, _ := e.pay(118000, "INR", intraB2C, "pa_1")
+		e.setNow(time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC))
+		e.refund(p, 30000)
+		cn := e.creditNotes(p.ID)[0]
+
+		oct := register(t, e, "2026-10")
+		oct[0].is(t, map[string]string{"gross": "1180.00", "refunds": "0.00", "refunds_inr": "0.00", "credit_notes": ""})
+		nov := register(t, e, "2026-11")
+		if len(nov) != 2 {
+			t.Fatalf("november rows = %v", nov)
+		}
+		nov[0].is(t, map[string]string{"ist_date": "2026-11-05", "invoice_number": e.invoices(p.ID)[0].Number, "payment_id": p.ID, "provider": "fake",
+			"method": "upi", "buyer_country": "IN", "supply_type": "b2c", "currency": "INR", "gross": "", "usd_gross": "", "inr_gross": "", "fee_amount": "",
+			"net": "", "net_inr": "", "refunds": "300.00", "refunds_inr": "300.00", "credit_notes": cn.Number})
+		nov[1].is(t, map[string]string{"ist_date": "total", "currency": "INR", "gross": "0.00", "inr_gross": "0.00", "net": "0.00", "fee_amount": "0.00",
+			"gst_on_fees": "0.00", "refunds": "300.00", "refunds_inr": "300.00"})
+	})
+}
+
+func TestRegisterDisputeCreditNoteCountsAsRefund(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.setNow(day(3))
+		p, _ := e.pay(118000, "INR", intraB2C, "pa_1")
+		e.setNow(day(15))
+		e.refund(p, 30000)
+		c := e.creditNotes(p.ID)[0]
+		c.ID, c.Number, c.Seq, c.RefundID, c.DisputeID, c.Total, c.IssuedAt = "cn_dispute", "CN/2627/000099", 99, "", "dp_1", 50000, day(20)
+		err := db.Write(ctx, func(tx store.Tx) error { return store.InsertCreditNote(ctx, tx, c) })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rows := register(t, e, "2026-10")
+		rows[0].is(t, map[string]string{"refunds": "800.00", "refunds_inr": "800.00", "credit_notes": "CN/2627/000001 CN/2627/000099"})
+	})
+}
+
+func TestRegisterHolidayRateDate(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.addAccount("pa_whop", "whop")
+		e.setNow(day(9))
+		e.setFX("USD", "2026-10-09", "83.2500")
+		p, _ := e.pay(5000, "USD", usBuyer, "pa_whop")
+		err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE invoices SET fx_source = ? WHERE payment_id = ?", "fbil:2026-10-07", p.ID)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		register(t, e, "2026-10")[0].is(t, map[string]string{"inr_rate": "83.2500", "inr_rate_date": "2026-10-07"})
+	})
+}
+
+func TestRegisterINRPaymentWithUSDFee(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.addAccount("pa_whop", "whop")
+		e.setNow(day(9))
+		e.setFX("USD", "2026-10-09", "83.2500")
+		_, a := e.pay(118000, "INR", intraB2C, "pa_whop")
+		e.setFees(a, fee(a, "processing_fee", "Processing", "USD", 200))
+		register(t, e, "2026-10")[0].is(t, map[string]string{"inr_rate": "1", "fee_currency": "USD", "fee_amount": "2.00", "fee_inr": "166.50",
+			"net": "1013.50", "net_inr": "1013.50"})
+	})
+}
+
+func TestRegisterTotalsMixedFeeCurrencies(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.addAccount("pa_whop", "whop")
+		e.setNow(day(9))
+		e.setFX("USD", "2026-10-09", "83.2500")
+		_, a := e.pay(118000, "INR", intraB2C, "pa_whop")
+		e.setFees(a, fee(a, "a", "A", "USD", 200), fee(a, "b", "B", "INR", 5000))
+		rows := register(t, e, "2026-10")
+		// fee_currency and fee_amount are blank; fee_inr still adds the lines up.
+		rows[2].is(t, map[string]string{"ist_date": "total", "fee_currency": "", "fee_amount": "", "fee_inr": "216.50", "gst_on_fees": "0.00",
+			"net": "963.50", "net_inr": "963.50"})
 	})
 }

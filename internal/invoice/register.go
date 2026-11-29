@@ -18,9 +18,10 @@ var registerColumns = []string{"ist_date", "invoice_number", "payment_id", "prov
 // regPayment is a paid payment with what the register lists of it.
 type regPayment struct {
 	store.RegisterPayment
-	inv  *store.Invoice
-	cns  []store.CreditNote
-	fees []store.PaymentFee
+	inv     *store.Invoice
+	cns     []store.CreditNote
+	fees    []store.PaymentFee
+	refunds []store.Refund
 }
 
 type regRate struct {
@@ -47,7 +48,7 @@ func (s *regSum) add(v int64, known bool) {
 }
 
 func (s regSum) str(cur string) string {
-	if s.n == 0 || s.gone {
+	if s.gone {
 		return ""
 	}
 	return minorStr(s.v, cur)
@@ -84,28 +85,63 @@ func feeSupplier(connector string) string {
 // rate of the same date, rounded to cents. A totals INR cell is blank while
 // any of its payments is pending.
 func (s *Service) accountantRegister(ctx context.Context, ent store.TaxEntity, from, to time.Time) (csvTable, error) {
-	var pays []regPayment
+	var pays, refundOnly []regPayment
 	err := s.db.Read(ctx, func(q store.Querier) error {
 		rps, err := store.RegisterPayments(ctx, q, ent.ID, from, to)
 		if err != nil {
 			return err
 		}
+		paid := map[string]bool{}
 		for _, rp := range rps {
+			paid[rp.PaymentID] = true
+		}
+		// Payments paid in another month that had a refund or credit note this month.
+		ids, err := store.RefundPaymentsInRange(ctx, q, ent.ID, from, to)
+		if err != nil {
+			return err
+		}
+		var later []string
+		for _, id := range ids {
+			if !paid[id] {
+				paid[id] = true
+				later = append(later, id)
+			}
+		}
+		more, err := store.RegisterPaymentsByID(ctx, q, ent.ID, later)
+		if err != nil {
+			return err
+		}
+		load := func(rp store.RegisterPayment) (regPayment, error) {
 			p := regPayment{RegisterPayment: rp}
 			invs, err := store.InvoicesForPayment(ctx, q, rp.PaymentID)
 			if err != nil {
-				return err
+				return p, err
 			}
 			if len(invs) > 0 {
 				p.inv = &invs[0]
 			}
 			if p.cns, err = store.CreditNotesForPayment(ctx, q, rp.PaymentID); err != nil {
-				return err
+				return p, err
 			}
 			if p.fees, err = store.ListPaymentFeeLines(ctx, q, rp.PaymentID); err != nil {
+				return p, err
+			}
+			p.refunds, err = store.ListRefunds(ctx, q, rp.PaymentID)
+			return p, err
+		}
+		for _, rp := range rps {
+			p, err := load(rp)
+			if err != nil {
 				return err
 			}
 			pays = append(pays, p)
+		}
+		for _, rp := range more {
+			p, err := load(rp)
+			if err != nil {
+				return err
+			}
+			refundOnly = append(refundOnly, p)
 		}
 		return nil
 	})
@@ -129,12 +165,35 @@ func (s *Service) accountantRegister(ctx context.Context, ent store.TaxEntity, f
 		return rates[k], nil
 	}
 	totals := map[string]*regTotal{}
+	type group struct {
+		date, payment string
+		rows          [][]string
+	}
+	var groups []group
 	for _, p := range pays {
-		rows, err := registerRows(p, rateOn, totals)
+		rows, err := registerRows(p, p.eventsIn(from, to), rateOn, totals)
 		if err != nil {
 			return csvTable{}, err
 		}
-		for _, r := range rows {
+		groups = append(groups, group{istDate(p.PaidAt), p.PaymentID, rows})
+	}
+	for _, p := range refundOnly {
+		for _, ev := range p.eventsIn(from, to) {
+			row, err := refundRow(p, ev, rateOn, totals)
+			if err != nil {
+				return csvTable{}, err
+			}
+			groups = append(groups, group{istDate(ev.at), p.PaymentID, [][]string{row}})
+		}
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		if groups[i].date != groups[j].date {
+			return groups[i].date < groups[j].date
+		}
+		return groups[i].payment < groups[j].payment
+	})
+	for _, g := range groups {
+		for _, r := range g.rows {
 			t.add(r...)
 		}
 	}
@@ -164,7 +223,125 @@ func registerRate(p regPayment, date string, rateOn func(cur, date string) (regR
 	return rateOn(p.Currency, date)
 }
 
-func registerRows(p regPayment, rateOn func(cur, date string) (regRate, error), totals map[string]*regTotal) ([][]string, error) {
+// regEvent is a refund or a credit note without one (a lost dispute) of a
+// payment, dated by its credit note when it has one, else by the refund.
+type regEvent struct {
+	at     time.Time
+	amount int64
+	cn     string
+}
+
+// eventsIn lists the payment's refund events dated in [from, to).
+func (p regPayment) eventsIn(from, to time.Time) []regEvent {
+	var out []regEvent
+	add := func(e regEvent) {
+		if !e.at.Before(from) && e.at.Before(to) {
+			out = append(out, e)
+		}
+	}
+	used := map[string]bool{}
+	for _, r := range p.refunds {
+		if r.Status != "succeeded" {
+			continue
+		}
+		e := regEvent{at: r.UpdatedAt, amount: r.Amount}
+		for _, c := range p.cns {
+			if c.RefundID == r.ID {
+				e.at, e.cn = c.IssuedAt, c.Number
+				used[c.ID] = true
+				break
+			}
+		}
+		add(e)
+	}
+	for _, c := range p.cns {
+		if !used[c.ID] {
+			add(regEvent{at: c.IssuedAt, amount: c.Total, cn: c.Number})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
+	return out
+}
+
+// eventINR converts a refund event to paise: at the invoice's rate when it has
+// one (as the sales register converts its credit notes), else at the rate of
+// the refund's IST date.
+func eventINR(p regPayment, ev regEvent, rateOn func(cur, date string) (regRate, error)) (int64, regRate, bool, error) {
+	r, err := registerRate(p, istDate(ev.at), rateOn)
+	if err != nil || (p.Currency != "INR" && !r.ok) {
+		return 0, r, false, err
+	}
+	v, err := ToINR(ev.amount, p.Currency, r.rate)
+	return v, r, err == nil, err
+}
+
+func (t *regTotal) addRefunds(p regPayment, evs []regEvent, rateOn func(cur, date string) (regRate, error)) (amount int64, inr int64, inrOK bool, cns []string, last regRate, err error) {
+	inrOK = true
+	for _, ev := range evs {
+		v, r, ok, e := eventINR(p, ev, rateOn)
+		if e != nil {
+			return 0, 0, false, nil, last, e
+		}
+		amount += ev.amount
+		inr += v
+		inrOK = inrOK && ok
+		last = r
+		if ev.cn != "" {
+			cns = append(cns, ev.cn)
+		}
+	}
+	if len(evs) > 0 {
+		t.refunds.add(amount, true)
+		t.refundsINR.add(inr, inrOK)
+	}
+	return
+}
+
+func (p regPayment) identity(date string) []string {
+	var invNo, supply string
+	country := p.Country
+	if p.inv != nil {
+		invNo, supply = p.inv.Number, p.inv.SupplyType
+		var rcp Recipient
+		if err := json.Unmarshal(p.inv.Recipient, &rcp); err == nil && rcp.Country != "" {
+			country = rcp.Country
+		}
+	}
+	return []string{date, invNo, p.PaymentID, p.Connector, p.Method, country, supply, p.Currency}
+}
+
+func (p regPayment) total(totals map[string]*regTotal) *regTotal {
+	t := totals[p.Currency]
+	if t == nil {
+		t = &regTotal{cur: p.Currency, feeCur: map[string]bool{}, gstCur: map[string]bool{}}
+		totals[p.Currency] = t
+	}
+	return t
+}
+
+// refundRow is the row a refund event adds to the register of the month it was
+// issued in, when the payment itself was paid in another month: the payment's
+// identity, the refund columns, and nothing in the amount columns, so the
+// totals count the refund and not the payment again.
+func refundRow(p regPayment, ev regEvent, rateOn func(cur, date string) (regRate, error), totals map[string]*regTotal) ([]string, error) {
+	_, _, _, _, rate, err := p.total(totals).addRefunds(p, []regEvent{ev}, rateOn)
+	if err != nil {
+		return nil, err
+	}
+	v, _, ok, err := eventINR(p, ev, rateOn)
+	if err != nil {
+		return nil, err
+	}
+	rateCell, rateDate := "pending", ""
+	if rate.ok {
+		rateCell, rateDate = rate.rate, rate.date
+	}
+	row := p.identity(istDate(ev.at))
+	row = append(row, "", "", rateCell, rateDate, "", "", "", "", "", "", "", "", "", minorStr(ev.amount, p.Currency), rupees(v, ok), ev.cn, "", "")
+	return row, nil
+}
+
+func registerRows(p regPayment, evs []regEvent, rateOn func(cur, date string) (regRate, error), totals map[string]*regTotal) ([][]string, error) {
 	cur, date := p.Currency, istDate(p.PaidAt)
 	gross := p.Amount
 	if p.AmountReceived > 0 {
@@ -176,6 +353,9 @@ func registerRows(p regPayment, rateOn func(cur, date string) (regRate, error), 
 	}
 	// inr converts an amount of any currency to paise at the payment's date.
 	inr := func(minor int64, c string) (int64, bool, error) {
+		if c == "INR" {
+			return minor, true, nil // paise need no rate
+		}
 		r := rate
 		if c != cur {
 			var err error
@@ -231,11 +411,7 @@ func registerRows(p regPayment, rateOn func(cur, date string) (regRate, error), 
 		gst = p.FeeTax
 	}
 
-	tot := totals[cur]
-	if tot == nil {
-		tot = &regTotal{cur: cur, feeCur: map[string]bool{}, gstCur: map[string]bool{}}
-		totals[cur] = tot
-	}
+	tot := p.total(totals)
 	netKnown, netINRKnown := true, grossOK
 	net, netINR := gross, grossINR
 	var feeCells [][]string // fee_supplier .. gst_on_fees, per row
@@ -287,31 +463,19 @@ func registerRows(p regPayment, rateOn func(cur, date string) (regRate, error), 
 		feeCells = [][]string{{"", "", "", "", "", ""}}
 	}
 
-	refundsINR, refundsOK, err := inr(p.AmountRefunded, cur)
+	refunds, refundsINR, refundsOK, cns, _, err := tot.addRefunds(p, evs, rateOn)
 	if err != nil {
 		return nil, err
+	}
+	if len(evs) == 0 {
+		refundsOK = rate.ok // nothing refunded: 0.00, in INR too unless the rate is still pending
 	}
 	tot.gross.add(gross, true)
 	tot.usd.add(usd, usdOK)
 	tot.inrGross.add(grossINR, grossOK)
 	tot.net.add(net, netKnown)
 	tot.netINR.add(netINR, netINRKnown)
-	tot.refunds.add(p.AmountRefunded, true)
-	tot.refundsINR.add(refundsINR, refundsOK)
 
-	var invNo, supply, country string
-	country = p.Country
-	if p.inv != nil {
-		invNo, supply = p.inv.Number, p.inv.SupplyType
-		var rcp Recipient
-		if err := json.Unmarshal(p.inv.Recipient, &rcp); err == nil && rcp.Country != "" {
-			country = rcp.Country
-		}
-	}
-	var cns []string
-	for _, c := range p.cns {
-		cns = append(cns, c.Number)
-	}
 	rateCell, rateDate := "pending", ""
 	if rate.ok {
 		rateCell, rateDate = rate.rate, rate.date
@@ -326,15 +490,14 @@ func registerRows(p regPayment, rateOn func(cur, date string) (regRate, error), 
 	}
 	var out [][]string
 	for _, fc := range feeCells {
-		row := []string{date, invNo, p.PaymentID, p.Connector, p.Method, country, supply, cur, minorStr(gross, cur), usdCell, rateCell, rateDate,
-			rupees(grossINR, grossOK)}
+		row := append(p.identity(date), minorStr(gross, cur), usdCell, rateCell, rateDate, rupees(grossINR, grossOK))
 		row = append(row, fc[:5]...)
 		gstCell := fc[5]
 		if fc[0] == "" {
 			gstCell = ""
 		}
 		row = append(row, gstCell)
-		row = append(row, optional(net, cur, netKnown), rupees(netINR, netINRKnown), minorStr(p.AmountRefunded, cur), rupees(refundsINR, refundsOK),
+		row = append(row, optional(net, cur, netKnown), rupees(netINR, netINRKnown), minorStr(refunds, cur), rupees(refundsINR, refundsOK),
 			strings.Join(cns, " "), p.SettlementID, settledOn)
 		out = append(out, row)
 	}
@@ -382,12 +545,14 @@ func (t *regTotal) row() []string {
 		return ""
 	}
 	fc, gc := one(t.feeCur), one(t.gstCur)
+	// With no fee lines the totals are 0.00; with fees in several currencies the
+	// fee_amount and fee_currency cells are blank (fee_inr still adds them up).
 	feeAmt, gst := "", ""
-	if fc != "" {
-		feeAmt = t.fee.str(fc)
+	if fc != "" || len(t.feeCur) == 0 {
+		feeAmt = t.fee.str(firstNonEmpty(fc, t.cur))
 	}
-	if gc != "" {
-		gst = t.gst.str(gc)
+	if gc != "" || len(t.gstCur) == 0 {
+		gst = t.gst.str(firstNonEmpty(gc, t.cur))
 	}
 	return []string{"total", "", "", "", "", "", "", t.cur, t.gross.str(t.cur), t.usd.str("USD"), "", "", t.inrGross.str("INR"), "", "", fc,
 		feeAmt, t.feeINR.str("INR"), gst, t.net.str(t.cur), t.netINR.str("INR"), t.refunds.str(t.cur), t.refundsINR.str("INR"), "", "", ""}
