@@ -11,33 +11,29 @@ async function openFailedPayment(page: Page) {
   await expect(page.locator(".payment-timeline")).toBeVisible();
 }
 
-test("one page with no inner tabs, tiles and all events", async ({ page }) => {
+test("one page with no inner tabs: header chips, steps and all events", async ({ page }) => {
   await openFailedPayment(page);
   const root = page.locator(".payment-timeline");
   await expect(page.getByRole("tablist", { name: "Sections" })).toHaveCount(0);
 
-  const tiles = root.locator(".pt-tile");
-  await expect(tiles).toHaveCount(5);
-  await expect(tiles.filter({ hasText: "Last failure" })).toContainText(
-    "3D Secure failed",
-  );
-  await expect(tiles.filter({ hasText: "Tries" })).toContainText("2 failed");
-  await expect(tiles.filter({ hasText: "Risk" })).toContainText("62 Medium");
+  // The header says what paid and how risky it looked.
+  await expect(root.locator(".pt-hchip").filter({ hasText: "Risk" })).toContainText("62 Medium");
 
-  // Provider text and badges on the try.
+  // Each failed try is a short step, with the provider's words under it.
+  await expect(root.locator(".pt-k-try .pt-title").filter({ hasText: "3D Secure failed" })).toHaveCount(1);
   await expect(root).toContainText("Your card has insufficient funds");
   await expect(root).toContainText("S CUSTOMER");
-  // The Risk panel shows ticks and crosses, and leaves the score to the tile.
+  // The Risk panel shows ticks and crosses, and leaves the score to the header.
   const risk = root.locator(".pt-risk");
   await expect(risk).toContainText("No match");
   await expect(risk).not.toContainText("62");
 
   // A try's own details open in place.
-  await root.getByText("Provider IDs and logs").first().click();
+  await root.locator(".pt-k-try .pt-more > summary").first().click();
   await expect(root.getByText("ch_e2e_declined")).toBeVisible();
 
   // Ledger rows join the list only when asked for.
-  const ledger = root.locator(".pt-ledger").first();
+  const ledger = root.locator(".pt-k-ledger").first();
   await expect(ledger).toBeHidden();
   await root.getByText("All events").click();
   await expect(ledger).toBeVisible();
@@ -48,12 +44,13 @@ test("a webhook lists its endpoints, and redelivers to all of them", async ({
 }) => {
   await openFailedPayment(page);
   const root = page.locator(".payment-timeline");
-  await expect(root.locator(".pt-tile").filter({ hasText: "Webhooks" })).toContainText("1 failing");
-  const webhook = root.locator(".pt-hook");
+  // A failing endpoint raises a banner that points at the Webhooks panel.
+  await expect(root.locator(".pt-alert").filter({ hasText: "webhook" })).toHaveCount(1);
+  const webhook = root.locator(".pt-hook").filter({ hasText: "crm.example.com" });
+  await webhook.locator("summary").click();
   await expect(webhook).toContainText("api.example.com");
   await expect(webhook).toContainText("200");
   await expect(webhook).toContainText("500");
-  await expect(webhook).toContainText("crm.example.com");
   await expect(webhook).toContainText("Not sent");
   await expect(webhook.getByRole("button", { name: "Retry" })).toHaveCount(1);
 
@@ -95,8 +92,8 @@ test("a provider that sends little shows no false crosses", async ({ page }) => 
   await openFailedPayment(page);
   await page.goto("/dashboard/payments/pay_e2e_sparse");
   const root = page.locator(".payment-timeline");
-  await expect(root.locator(".pt-tile").filter({ hasText: "Last failure" })).toContainText("No reason given");
-  await expect(root.locator(".pt-tile").filter({ hasText: "Risk" })).toContainText("Not provided");
+  await expect(root.locator(".pt-k-try .pt-title").first()).toHaveText("Payment failed");
+  await expect(root.locator(".pt-hchip").filter({ hasText: "Risk" })).toContainText("Not provided");
   await expect(root.locator(".pt-risk")).toHaveCount(0);
 
   await page.goto("/dashboard/payments/pay_e2e_untried");
@@ -109,7 +106,7 @@ test("on a phone the side panels sit below the timeline, with no sideways scroll
   await page.setViewportSize({ width: 390, height: 844 });
   await openFailedPayment(page);
   const timeline = await page.locator(".pt-main").boundingBox();
-  const side = await page.locator(".pt-side").boundingBox();
+  const side = await page.locator(".pt-side").first().boundingBox();
   expect(side!.y).toBeGreaterThanOrEqual(timeline!.y + timeline!.height - 1);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

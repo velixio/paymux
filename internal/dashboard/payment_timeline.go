@@ -577,11 +577,6 @@ func buildTimeline(in timelineData) []timelineItem {
 		items = append(items, in.eventItem(ev))
 	}
 	for _, l := range in.Ledger {
-		// The Captured and Refund rows already say what a charge or refund
-		// entry would.
-		if l.Kind == "charge" || l.Kind == "refund" {
-			continue
-		}
 		items = append(items, timelineItem{Kind: "ledger", At: in.FmtTime(l.OccurredAt), Title: humanWords(l.Kind), Meta: fmtMoney(l.Amount, l.Currency), Tone: toneNone, System: true, when: l.OccurredAt})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].when.Before(items[j].when) })
