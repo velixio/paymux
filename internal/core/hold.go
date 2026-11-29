@@ -189,14 +189,6 @@ func heldAttempt(attempts []store.Attempt) (a store.Attempt, captured bool) {
 	return a, false
 }
 
-// settleHold captures (or, with void, releases) the authorization of held
-// payment id at its provider, when an attempt of it is still authorized. It is
-// a no-op for any other payment.
-func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
-	_, _, err := s.settleHoldAt(ctx, id, void, NoGuard)
-	return err
-}
-
 // AnyVersion is the expected version that matches every payment.
 const AnyVersion int64 = -1
 
@@ -243,8 +235,10 @@ func (g ReviewGuard) after(acted bool, version int64) ReviewGuard {
 	return g
 }
 
-// settleHoldAt is settleHold refusing, before the provider is asked, a
-// payment the guard refuses. acted reports whether the provider was asked;
+// settleHoldAt captures (or, with void, releases) the authorization of held
+// payment id at its provider, when an attempt of it is still authorized; it is
+// a no-op for any other payment. It first refuses a payment the guard refuses,
+// before the provider is asked. acted reports whether the provider was asked;
 // version is the payment's version after the provider's snapshot (0: unknown).
 func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, g ReviewGuard) (acted bool, version int64, err error) {
 	var p store.Payment
