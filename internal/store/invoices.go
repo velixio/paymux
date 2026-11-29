@@ -349,3 +349,12 @@ func DocumentSends(ctx context.Context, q Queryer, kind, docID string) ([]Docume
 	}
 	return out, rows.Err()
 }
+
+// PaymentTaxEntityID returns the tax entity the payment's app invoices under;
+// ErrNotFound when the payment or its app's tax profile does not exist.
+func PaymentTaxEntityID(ctx context.Context, q Queryer, paymentID string) (string, error) {
+	var id string
+	err := q.QueryRowContext(ctx, `SELECT t.tax_entity_id FROM payments p JOIN app_tax_profiles t ON t.app_id = p.app_id
+		WHERE p.id = ?`, paymentID).Scan(&id)
+	return id, notFound(err)
+}

@@ -96,6 +96,9 @@ func (s *Service) ReissueInvoice(ctx context.Context, actor audit.Actor, invoice
 		if err != nil {
 			return err
 		}
+		if ni == nil {
+			return invalid("the buyer's country is unknown: nothing to reissue")
+		}
 		res = ReissueResult{CreditNote: *cn, Invoice: *ni}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: inv.OrgID, Actor: actor, Action: "invoice.reissue", Target: inv.ID,
 			After: map[string]string{"credit_note_id": cn.ID, "credit_note_number": cn.Number, "invoice_id": ni.ID, "invoice_number": ni.Number,

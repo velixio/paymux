@@ -347,14 +347,21 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	if ent.LUTNumber != "" {
 		sup.LUT = &tax.LUT{Number: ent.LUTNumber, ValidFrom: ent.LUTValidFrom, ValidTo: ent.LUTValidTo}
 	}
-	rcp := tax.Recipient{GSTIN: c.Billing.GSTIN, StateCode: c.Billing.StateCode, Country: c.Billing.Country}
+	// The buyer's country is the billing one, else the payment's. With neither,
+	// the buyer is not assumed Indian: nothing is issued (and no number is
+	// consumed), and an alert lists the payment in the month's exceptions.
+	country := strings.ToUpper(strings.TrimSpace(firstNonEmpty(c.Billing.Country, p.Country)))
+	if country == "" {
+		return nil, s.alertNoCountry(ctx, tx, p)
+	}
+	rcp := tax.Recipient{GSTIN: c.Billing.GSTIN, StateCode: c.Billing.StateCode, Country: country}
 	flags := slices.Clone(extraFlags)
 	cls, err := tax.Classify(sup, rcp, issued, cur != "INR")
 	if err != nil {
 		// Bad billing data must not stop a paid order from being invoiced:
 		// treat the recipient as unregistered with an unknown State, which
 		// the classifier defaults to the supplier State, and flag it.
-		rcp = tax.Recipient{Country: c.Billing.Country}
+		rcp = tax.Recipient{Country: country}
 		if cls, err = tax.Classify(sup, rcp, issued, cur != "INR"); err != nil {
 			return nil, err
 		}

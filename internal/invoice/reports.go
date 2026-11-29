@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,6 +170,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		invs    []store.Invoice
 		cns     []store.CreditNote
 		flagged []store.RefundFlag
+		noCtry  []store.Alert
 		fees    []store.SettlementFees
 		origin  = map[string]store.Invoice{}
 	)
@@ -196,6 +198,9 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 			}
 		}
 		if flagged, err = store.RefundFlagsInRange(ctx, q, ent.ID, from, to); err != nil {
+			return err
+		}
+		if noCtry, err = s.noCountryAlerts(ctx, q, ent, from, to); err != nil {
 			return err
 		}
 		fees, err = store.SettlementFeesForEntity(ctx, q, ent.ID, from, to)
@@ -245,7 +250,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		}),
 		sacSummary(invDocs, cnDocs),
 		documentsSheet(invs, cns),
-		exceptionsSheet(invDocs, flagged, istDate),
+		exceptionsSheet(invDocs, flagged, noCtry, istDate),
 		settlementsSheet(fees),
 		itcSheet(ent, fees),
 	}
@@ -501,7 +506,34 @@ func documentsSheet(invs []store.Invoice, cns []store.CreditNote) csvTable {
 	return t
 }
 
-func exceptionsSheet(invs []doc, flagged []store.RefundFlag, date func(time.Time) string) csvTable {
+// noCountryAlerts returns the open tax.no_country alerts raised in [from, to)
+// for payments of the apps that invoice under ent.
+func (s *Service) noCountryAlerts(ctx context.Context, q store.Querier, ent store.TaxEntity, from, to time.Time) ([]store.Alert, error) {
+	all, err := store.ListAlerts(ctx, q, store.AlertFilter{OrgID: ent.OrgID, State: "open", Kind: AlertNoCountry, Limit: 100000})
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Alert
+	for _, a := range all {
+		if a.RaisedAt.Before(from) || !a.RaisedAt.Before(to) || a.Refs["payment"] == "" {
+			continue
+		}
+		entityID, err := store.PaymentTaxEntityID(ctx, q, a.Refs["payment"])
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if entityID == ent.ID {
+			out = append(out, a)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].RaisedAt.Before(out[j].RaisedAt) })
+	return out, nil
+}
+
+func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.Alert, date func(time.Time) string) csvTable {
 	t := csvTable{name: "exceptions.csv"}
 	t.add("flag", "document", "date")
 	for _, d := range invs {
@@ -511,6 +543,9 @@ func exceptionsSheet(invs []doc, flagged []store.RefundFlag, date func(time.Time
 	}
 	for _, f := range flagged {
 		t.add(f.Flag, "refund:"+f.RefundID, date(f.CreatedAt))
+	}
+	for _, a := range noCountry {
+		t.add("no_country", "payment:"+a.Refs["payment"], date(a.RaisedAt))
 	}
 	return t
 }

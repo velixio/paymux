@@ -35,7 +35,7 @@ func gstin(t testing.TB, prefix14 string) string {
 var (
 	intraB2C = &core.CustomerInput{Name: "Asha", Email: "asha@example.com", Billing: store.Billing{StateCode: "27", Country: "IN", Line1: "5 FC Road", City: "Pune", PostalCode: "411004"}}
 	interB2C = &core.CustomerInput{Name: "Ravi", Email: "ravi@example.com", Billing: store.Billing{StateCode: "29", Country: "IN"}}
-	noState  = &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}
+	noState  = &core.CustomerInput{Name: "Nina", Email: "nina@example.com", Billing: store.Billing{Country: "IN"}} // India, State not given
 	noEmail  = &core.CustomerInput{Name: "Nobody", Billing: store.Billing{StateCode: "27", Country: "IN"}}
 	usBuyer  = &core.CustomerInput{Name: "Bob", Email: "bob@example.com", Billing: store.Billing{Country: "US", Line1: "1 Main St", City: "Austin"}}
 )
