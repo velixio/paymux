@@ -45,11 +45,12 @@ func (s *Service) NoteCheckoutIP(ctx context.Context, paymentID, ip string) erro
 	return nil
 }
 
-// CheckoutIPMasked reports whether an IP that opened payment paymentID's
-// checkout is a VPN, proxy or Tor exit, so the checkout can ask the card
-// network for a 3D Secure challenge. It looks an IP up when the cache has
-// nothing fresh; what cannot be read or looked up counts as not masked.
-func (s *Service) CheckoutIPMasked(ctx context.Context, paymentID string) bool {
+// CheckoutNeeds3DS reports whether payment paymentID's checkout should ask
+// the card network for a 3D Secure challenge: an IP that opened it is a VPN,
+// proxy or Tor exit, or is in another country than billingCountry, the
+// billing address the app sent (empty: not compared). It looks an IP up when
+// the cache has nothing fresh; what cannot be read or looked up asks nothing.
+func (s *Service) CheckoutNeeds3DS(ctx context.Context, paymentID, billingCountry string) bool {
 	if s.ipLookup == nil {
 		return false
 	}
@@ -61,8 +62,13 @@ func (s *Service) CheckoutIPMasked(ctx context.Context, paymentID string) bool {
 		slog.Warn("core: checkout IPs could not be read; no 3DS challenge asked", "payment", paymentID, "err", err)
 		return false
 	}
+	billing := strings.ToUpper(strings.TrimSpace(billingCountry))
 	for _, c := range ips {
-		if info, ok := s.ipInfo(ctx, c.IP); ok && info.Masked() {
+		info, ok := s.ipInfo(ctx, c.IP)
+		if !ok {
+			continue
+		}
+		if info.Masked() || (billing != "" && info.Country != "" && !strings.EqualFold(info.Country, billing)) {
 			return true
 		}
 	}
