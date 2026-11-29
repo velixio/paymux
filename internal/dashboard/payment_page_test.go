@@ -13,9 +13,9 @@ func TestPaymentPageShowsTimelineNoHeadingsForTabs(t *testing.T) {
 		e := newEnv(t, db)
 		f := e.detailFixture()
 		body := e.pageOK(e.roleClient("viewer"), "/dashboard/payments/"+f.pay.ID)
-		has(t, body, `class="payment-timeline"`, "Last failure", "Tries", "Risk", "Webhooks", "Received",
-			"Checkout started", "Provider IDs and logs", "All events", "Asha Rao", "10 Market Road")
-		lacks(t, body, "<h3")
+		has(t, body, `class="payment-timeline"`, "Paid with", "Risk", "Webhooks", "Money",
+			"Checkout started", "IDs and logs", "All events", "Asha Rao", "10 Market Road")
+		lacks(t, body, "pt-tile")
 	})
 }
 
@@ -89,7 +89,7 @@ func TestPaymentPageSparse(t *testing.T) {
 		p := e.seedPayment("pay_s", app.ID, "live", "failed", "ORD-S", 100, e.clk.Now())
 		e.seedAttempt(store.Attempt{ID: "att_s", Mode: "live", PaymentID: p.ID, ProviderAccountID: "pa_x", ProviderRef: "pr_s", Status: "failed", Method: "card", FailureCode: "failed"})
 		body := e.pageOK(e.roleClient("viewer"), "/dashboard/payments/"+p.ID)
-		has(t, body, "No reason given", "Not provided", "Payment failed", "1 failed", ">Card<")
+		has(t, body, "No reason given", "Not provided", "Payment failed", ">Card<")
 		lacks(t, body, `pt-risk"`, "3D Secure", "No match")
 	})
 }
@@ -100,7 +100,7 @@ func TestPaymentPageNoTries(t *testing.T) {
 		app := e.seedApp("alpha")
 		p := e.seedPayment("pay_n", app.ID, "live", "requires_payment_method", "ORD-N", 100, e.clk.Now())
 		body := e.pageOK(e.roleClient("viewer"), "/dashboard/payments/"+p.ID)
-		has(t, body, "The customer hasn't tried to pay yet.", "None yet", "Not provided")
+		has(t, body, "The customer hasn't tried to pay yet.", "Not tried yet", "Not provided")
 		lacks(t, body, "✕")
 	})
 }

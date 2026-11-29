@@ -211,6 +211,9 @@ func (d *Dashboard) fmtTimeShort(t time.Time) string {
 
 // fmtMoney renders minor units as "100.00 INR".
 func fmtMoney(minor int64, currency string) string {
+	if minor < 0 {
+		return "-" + fmtMoney(-minor, currency)
+	}
 	s, err := money.FormatDecimal(minor, currency)
 	if err != nil {
 		return fmt.Sprintf("%d %s", minor, currency)

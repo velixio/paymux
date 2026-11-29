@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -52,7 +54,7 @@ type tagOption struct{ Value, Label string }
 // payTags are the flags the payments list filters on, fraud first.
 var payTags = []tagOption{
 	{core.FlagFraud, "Fraud"}, {core.FlagRiskBlocked, "Blocked before charge"}, {core.FlagCardTesting, "Card testing"}, {core.FlagDeclinedCards, "Declined cards"},
-	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"}, {core.FlagCountryMismatch, "IP country mismatch"},
+	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagRefundHistory, "Refund history"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"}, {core.FlagCountryMismatch, "IP country mismatch"},
 	{core.FlagHeld, "Held"}, {core.FlagRejected, "Rejected"}, {"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
 }
 
@@ -60,6 +62,8 @@ type customerDetail struct {
 	ExternalRef, Name, Email, Phone                                      string
 	LegalName, GSTIN, Line1, Line2, City, StateCode, PostalCode, Country string
 	HasBilling                                                           bool
+	// Address is the billing address in at most two lines.
+	Address []string
 	// Blocked says why the customer is blocked from paying, "" when not.
 	Blocked, BlockedAt string
 	// CanBlock shows the block or unblock button, which posts to PaymentID.
@@ -104,7 +108,54 @@ type payDetail struct {
 	// the ones a dispute can be simulated on.
 	SimAttempts []attemptOpt
 	CanSimulate bool
+	// Money is the breakdown of what came in and what the provider kept.
+	Money moneyView
+	// Alerts are what needs a look first: a review, a block, a failure,
+	// failing webhooks.
+	Alerts []alertView
+	// Webhooks are the events sent to the app's endpoints.
+	Webhooks []webhookRow
+	// CustomerFlag is the customer's billing country flag, titled by name.
+	CustomerFlag, CustomerFlagTitle string
+	// Others are the customer's other payments, newest first. OthersHref
+	// lists them all when there are more than shown.
+	Others     []otherPayment
+	OthersHref string
 }
+
+// moneyView is the payment's money: Fee, FeeTax and Net are "" while
+// unknown; FeeNote says where the fee comes from, or why there is none.
+type moneyView struct {
+	Amount, Received, Refunded, Fee, FeeTax, Net, FeeNote string
+	ShowReceived, ShowRefunded                            bool
+	// FeeGroups, when the provider itemizes its fees, replace Fee and FeeTax:
+	// processing, refund and dispute fees, each with its lines. Net is then
+	// what the payment left in the account: received less refunds and fees.
+	FeeGroups   []feeGroup
+	NetNegative bool
+}
+
+// feeGroup is the provider's fees of one kind on the payment.
+type feeGroup struct {
+	Label, Total string
+	Lines        []feeRow
+}
+
+type feeRow struct{ Label, Amount, Title string }
+
+// feeGroupLabels orders and names the kinds of itemized fees.
+var feeGroupLabels = []struct{ kind, label string }{
+	{"payment", "Processing fees"}, {"refund", "Refund fees"}, {"dispute", "Dispute fees"}, {"other", "Other fees"},
+}
+
+// alertView is a banner at the top of the page. Kind places its buttons.
+type alertView struct{ Kind, Tone, Title, Text string }
+
+// otherPayment is a line of the customer's other payments.
+type otherPayment struct{ ID, Amount, Status, StatusClass, At string }
+
+// otherPaymentsShown is how many of the customer's other payments the page lists.
+const otherPaymentsShown = 6
 
 // parseDay parses YYYY-MM-DD in the dashboard's time zone.
 func (d *Dashboard) parseDay(s string) (time.Time, error) {
@@ -385,6 +436,10 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		dels             []store.DeliveryListRow
 		accounts         []store.ProviderAccountInfo
 		cust             store.Customer
+		fees             []store.AttemptFee
+		feeLines         []store.PaymentFee
+		auditRows        []store.AuditRow
+		others           []store.Payment
 	)
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) {
 		if p, err = store.GetPayment(ctx, q, id); err != nil {
@@ -414,8 +469,20 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		if accounts, err = store.ListProviderAccounts(ctx, q, p.OrgID, p.Mode); err != nil {
 			return err
 		}
+		if fees, err = store.ListAttemptFees(ctx, q, id); err != nil {
+			return err
+		}
+		if feeLines, err = store.ListPaymentFeeLines(ctx, q, id); err != nil {
+			return err
+		}
+		if auditRows, err = store.SearchAudit(ctx, q, store.AuditFilter{OrgID: p.OrgID, Target: p.ID}, 100); err != nil {
+			return err
+		}
 		if p.CustomerID != "" {
 			if cust, err = store.GetCustomer(ctx, q, p.CustomerID); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if others, err = store.ListCustomerPayments(ctx, q, p.OrgID, p.Mode, p.CustomerID, p.ID, otherPaymentsShown+1); err != nil {
 				return err
 			}
 		}
@@ -450,7 +517,11 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			City: cust.Billing.City, StateCode: cust.Billing.StateCode, PostalCode: cust.Billing.PostalCode, Country: cust.Billing.Country,
 			Blocked: blockReasonLabel(cust), BlockedAt: blockedAt(d, cust),
 			HasBilling: cust.Billing.Line1 != "" || cust.Billing.Line2 != "" || cust.Billing.City != "" || cust.Billing.StateCode != "" ||
-				cust.Billing.PostalCode != "" || cust.Billing.Country != ""}
+				cust.Billing.PostalCode != "" || cust.Billing.Country != "",
+			Address: addressLines(cust.Billing)}
+		if strings.EqualFold(strings.TrimSpace(det.Customer.LegalName), strings.TrimSpace(det.Customer.Name)) {
+			det.Customer.LegalName = ""
+		}
 	}
 	activeRefunds := map[string]int64{}
 	for _, rf := range refunds {
@@ -505,9 +576,32 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			}
 		}
 	}
+	var users map[string]string
+	if s.can(authz.AuditRead) {
+		if users, err = d.userEmails(ctx); err != nil {
+			d.fail(w, err)
+			return
+		}
+	}
+	det.Money = d.paymentMoney(p, fees, feeLines, provider)
+	if det.Customer != nil {
+		det.CustomerFlag, det.CustomerFlagTitle = countryFlag(cust.Billing.Country)
+	}
+	for i, o := range others {
+		if i == otherPaymentsShown {
+			det.OthersHref = "/dashboard/payments?q=" + url.QueryEscape(cust.Email)
+			if cust.Email == "" {
+				det.OthersHref = ""
+			}
+			break
+		}
+		label, class := paymentDisplayStatus(o, d.o.Now())
+		det.Others = append(det.Others, otherPayment{ID: o.ID, Amount: fmtMoney(o.Amount, o.Currency), Status: label, StatusClass: class, At: d.fmtTimeShort(o.CreatedAt)})
+	}
 	timeline := timelineData{Payment: p, Attempts: attempts, Tries: providerAttempts, Ledger: ledger, Refunds: refunds,
-		Events: events, Deliveries: dels, Targets: targets, Provider: provider, FmtTime: d.fmtTimeShort}
-	det.Glance, det.Timeline = buildGlance(timeline), buildTimeline(timeline)
+		Events: events, Deliveries: dels, Targets: targets, Provider: provider, Audit: auditRows, Users: users, FmtTime: d.fmtTimeStep}
+	det.Glance, det.Timeline, det.Webhooks = buildGlance(timeline), buildTimeline(timeline), buildWebhooks(timeline)
+	det.Alerts = paymentAlerts(p, events, det.Glance)
 	det.RiskPanel, det.NoTries = buildRiskPanel(timeline), noTries(timeline)
 	if det.RiskPanel != nil {
 		_, account := latestRisk(timeline)
@@ -575,6 +669,12 @@ func (d *Dashboard) paymentSyncSubmit(w http.ResponseWriter, r *http.Request, s 
 			d.o.Logger.Warn("dashboard: payment provider sync failed", "payment", p.ID, "attempt", attempt.ID, "err", err)
 			d.renderPayment(w, r, s, http.StatusBadGateway, "The latest status could not be fetched from the provider. Try again shortly.", "")
 			return
+		}
+	}
+	if d.o.Fees != nil {
+		if err := d.o.Fees.SyncPayment(ctx, p.ID); err != nil {
+			// The status is current; the fees are read again by the next fee sync.
+			d.o.Logger.Warn("dashboard: payment fee sync failed", "payment", p.ID, "err", err)
 		}
 	}
 	if err := d.record(ctx, r, s, "payment.sync", p.ID, nil, map[string]any{"attempts": len(attempts)}); err != nil {
@@ -1124,4 +1224,184 @@ func addressNote(c store.Customer, riskJSON string) string {
 		return ""
 	}
 	return "Order billed to " + strings.ToUpper(strings.TrimSpace(c.Billing.Country))
+}
+
+// fmtTimeStep is the time of a step on the payment timeline, to the second.
+func (d *Dashboard) fmtTimeStep(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.In(d.location()).Format("Jan 2, 15:04:05")
+}
+
+// userEmails names the dashboard's users by ID.
+func (d *Dashboard) userEmails(ctx context.Context) (map[string]string, error) {
+	users, err := d.o.DB.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(users))
+	for _, u := range users {
+		out[u.ID] = u.Email
+	}
+	return out, nil
+}
+
+// paymentMoney is the money panel. The fee is the settlement's where one
+// lists the attempt, else what the provider reported with the payment. A fee
+// in another currency than the payment's is left out rather than added up.
+func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines []store.PaymentFee, provider map[string]string) moneyView {
+	m := moneyView{Amount: fmtMoney(p.Amount, p.Currency), Received: fmtMoney(p.AmountReceived, p.Currency), Refunded: fmtMoney(p.AmountRefunded, p.Currency),
+		ShowReceived: p.AmountReceived != p.Amount, ShowRefunded: p.AmountRefunded > 0}
+	if groups, total, cur, ok := itemizedFees(p, lines); ok {
+		m.FeeGroups = groups
+		m.FeeNote = "Itemized by " + cmp.Or(d.feeReporter(fees, lines, provider), "the provider")
+		if cur == p.Currency {
+			net := p.AmountReceived - p.AmountRefunded - total
+			m.Net, m.NetNegative = fmtMoney(net, p.Currency), net < 0
+		} else {
+			// Fees in another currency than the payment: no net without a rate.
+			m.FeeNote += ", in " + cur
+		}
+		return m
+	}
+	var fee, tax, net int64
+	var settled time.Time
+	found, netKnown, allSettled := false, true, true
+	var reporter string
+	for _, f := range fees {
+		if f.Currency != "" && !strings.EqualFold(f.Currency, p.Currency) {
+			continue
+		}
+		found = true
+		fee, tax, net = fee+f.Fee, tax+f.FeeTax, net+f.Net
+		netKnown = netKnown && f.NetKnown
+		if f.SettlementID == "" {
+			allSettled, reporter = false, provider[f.ProviderAccountID]
+		} else if f.SettledAt.After(settled) {
+			settled = f.SettledAt
+		}
+	}
+	switch {
+	case !found && p.AmountReceived > 0:
+		m.FeeNote = "Fee not reported yet"
+	case !found:
+	case allSettled:
+		m.FeeNote = "Settled " + d.fmtTimeShort(settled)
+	default:
+		m.FeeNote = "Reported by " + cmp.Or(reporter, "the provider") + ", not yet settled"
+	}
+	if found {
+		m.Fee = fmtMoney(fee, p.Currency)
+		if tax > 0 {
+			m.FeeTax = fmtMoney(tax, p.Currency)
+		}
+		if netKnown {
+			m.Net = fmtMoney(net, p.Currency)
+		}
+	}
+	return m
+}
+
+// feeReporter names the provider account behind a payment's fee lines.
+func (d *Dashboard) feeReporter(fees []store.AttemptFee, lines []store.PaymentFee, provider map[string]string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	for _, f := range fees {
+		if f.AttemptID == lines[0].AttemptID {
+			return provider[f.ProviderAccountID]
+		}
+	}
+	if len(provider) == 1 {
+		for _, n := range provider {
+			return n
+		}
+	}
+	return ""
+}
+
+// itemizedFees groups a payment's fee lines by kind and returns their total
+// and currency: the payment's when any line is in it, else the one the
+// provider books its fees in (Whop's are in USD whatever the buyer paid).
+// ok is false when there are none.
+func itemizedFees(p store.Payment, lines []store.PaymentFee) (groups []feeGroup, total int64, cur string, ok bool) {
+	for _, l := range lines {
+		if strings.EqualFold(l.Currency, p.Currency) {
+			cur = p.Currency
+			break
+		}
+		if cur == "" && l.Amount != 0 {
+			cur = strings.ToUpper(l.Currency)
+		}
+	}
+	sums := map[string]int64{}
+	rows := map[string][]feeRow{}
+	for _, l := range lines {
+		if !strings.EqualFold(l.Currency, cur) || l.Amount == 0 {
+			continue
+		}
+		kind := l.Kind
+		if !slices.ContainsFunc(feeGroupLabels, func(g struct{ kind, label string }) bool { return g.kind == kind }) {
+			kind = "other"
+		}
+		sums[kind] += l.Amount
+		total += l.Amount
+		rows[kind] = append(rows[kind], feeRow{Label: l.Label, Amount: fmtMoney(-l.Amount, cur), Title: l.Code})
+		ok = true
+	}
+	for _, g := range feeGroupLabels {
+		if len(rows[g.kind]) == 0 {
+			continue
+		}
+		groups = append(groups, feeGroup{Label: g.label, Total: fmtMoney(-sums[g.kind], cur), Lines: rows[g.kind]})
+	}
+	return groups, total, cur, ok
+}
+
+// paymentAlerts are the banners above the page: what needs a look first.
+func paymentAlerts(p store.Payment, events []store.EventRow, g glanceView) []alertView {
+	var out []alertView
+	lastReason := func(typ string) string {
+		for i := len(events) - 1; i >= 0; i-- {
+			if events[i].Type == typ {
+				return reviewWhy(eventReason(events[i].Data))
+			}
+		}
+		return ""
+	}
+	switch {
+	case p.Status == string(state.PaymentNeedsReview):
+		out = append(out, alertView{Kind: "review", Tone: toneWarn, Title: "Under review", Text: lastReason("payment.needs_review")})
+	case core.Blocked(p):
+		out = append(out, alertView{Kind: "blocked", Tone: toneFail, Title: "Blocked before charge", Text: lastReason("payment.risk_blocked")})
+	case p.Status == string(state.PaymentFailed):
+		out = append(out, alertView{Kind: "failed", Tone: toneFail, Title: "Payment failed", Text: g.LastFailure})
+	}
+	if g.WebhooksFailing > 0 {
+		out = append(out, alertView{Kind: "webhooks", Tone: toneFail, Title: g.Webhooks + " webhook deliveries", Text: "your app missed the latest change"})
+	}
+	return out
+}
+
+// addressLines is a billing address as at most two lines: the street, then the
+// city, state, postal code and country.
+func addressLines(b store.Billing) []string {
+	join := func(sep string, parts ...string) string {
+		var kept []string
+		for _, p := range parts {
+			if p = strings.TrimSpace(p); p != "" {
+				kept = append(kept, p)
+			}
+		}
+		return strings.Join(kept, sep)
+	}
+	var out []string
+	if street := join(", ", b.Line1, b.Line2); street != "" {
+		out = append(out, street)
+	}
+	if place := join(", ", b.City, join(" ", b.StateCode, b.PostalCode), b.Country); place != "" {
+		out = append(out, place)
+	}
+	return out
 }

@@ -582,3 +582,57 @@ func ListObjectEvents(ctx context.Context, q Queryer, orgID, objectType, objectI
 	}
 	return out, rows.Err()
 }
+
+// AttemptFee is what a provider kept of one attempt: its fee, the tax on the
+// fee, and the net it pays out. A settled attempt has the settlement's exact
+// figures; an unsettled one the fee its provider reported with the payment,
+// with no tax and, unless the provider stated it, no net (NetKnown false).
+type AttemptFee struct {
+	AttemptID, ProviderAccountID, Currency, SettlementID string
+	Fee, FeeTax, Net                                     int64
+	NetKnown                                             bool
+	SettledAt                                            time.Time
+}
+
+// ListAttemptFees returns the fees known for a payment's attempts, oldest
+// attempt first. An attempt with no fee known yet is left out.
+func ListAttemptFees(ctx context.Context, q Queryer, paymentID string) ([]AttemptFee, error) {
+	rows, err := q.QueryContext(ctx, `SELECT a.id, a.provider_account_id, COALESCE(a.currency_received,''), COALESCE(a.settlement_id,''),
+		a.fee, COALESCE(a.fee_tax,0), a.net, s.settled_at FROM payment_attempts a LEFT JOIN settlements s ON s.id = a.settlement_id
+		WHERE a.payment_id = ? AND a.fee IS NOT NULL ORDER BY a.created_at, a.id`, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AttemptFee
+	for rows.Next() {
+		var f AttemptFee
+		var net, settled sql.NullInt64
+		if err := rows.Scan(&f.AttemptID, &f.ProviderAccountID, &f.Currency, &f.SettlementID, &f.Fee, &f.FeeTax, &net, &settled); err != nil {
+			return nil, err
+		}
+		f.Net, f.NetKnown, f.SettledAt = net.Int64, net.Valid, fromNullMS(settled)
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// ListCustomerPayments returns up to limit payments of a customer in one org
+// and mode, newest first, leaving out the payment exceptID.
+func ListCustomerPayments(ctx context.Context, q Queryer, orgID, mode, customerID, exceptID string, limit int) ([]Payment, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+paymentCols+` FROM payments WHERE customer_id = ? AND org_id = ? AND mode = ? AND id <> ?
+		ORDER BY created_at DESC, id DESC LIMIT ?`, customerID, orgID, mode, exceptID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

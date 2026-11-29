@@ -173,3 +173,17 @@ func SettlementsInRange(ctx context.Context, q Queryer, orgID string, from, to t
 	}
 	return out, rows.Err()
 }
+
+// SetAttemptProviderFee records the fee a provider reported with an
+// attempt's payment, and the net when it stated one (net 0 leaves it
+// unknown). An attempt a settlement has reached keeps the settlement's
+// figures, and the tax on the fee stays unknown.
+func SetAttemptProviderFee(ctx context.Context, tx Tx, attemptID string, fee, net int64) error {
+	var n any
+	if net > 0 {
+		n = net
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET fee = ?, net = ? WHERE id = ? AND settlement_id IS NULL",
+		fee, n, attemptID)
+	return err
+}

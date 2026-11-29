@@ -103,6 +103,11 @@ type Options struct {
 	PaymentSync interface {
 		SyncAttemptLatest(context.Context, string) (core.ApplyResult, error)
 	}
+	// Fees reads a payment's itemized provider fees again (*fees.Service).
+	// Optional.
+	Fees interface {
+		SyncPayment(ctx context.Context, paymentID string) error
+	}
 	// Holds turns holding of every payment on or off at a provider account
 	// whose connector can (connector.HoldManager) and reads its state
 	// (*checkout.Service). Optional.

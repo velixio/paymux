@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -107,7 +108,7 @@ func TestTimelineOrderAndKinds(t *testing.T) {
 	}
 	in.Targets = map[string][]outbound.ResendTarget{"ev_1": {{EndpointID: "ep_1", URL: "https://hooks.example.com/x", Status: "delivered", LastStatus: 200}}}
 	items := buildTimeline(in)
-	want := []string{"created", "checkout", "try", "ledger", "webhook", "refund", "event"}
+	want := []string{"created", "checkout", "try", "ledger", "event", "refund", "event"}
 	got := kinds(items)
 	if len(got) != len(want) {
 		t.Fatalf("kinds = %v, want %v", got, want)
@@ -117,11 +118,18 @@ func TestTimelineOrderAndKinds(t *testing.T) {
 			t.Fatalf("kinds = %v, want %v", got, want)
 		}
 	}
+	// payment.failed is a step and sent a webhook; payment.updated is neither.
 	for _, it := range items {
-		wantSystem := it.Kind == "ledger" || it.Kind == "event"
+		wantSystem := it.Kind == "ledger" || it.Title == "payment.updated"
 		if it.System != wantSystem {
-			t.Errorf("%s: System = %v", it.Kind, it.System)
+			t.Errorf("%s %s: System = %v", it.Kind, it.Title, it.System)
 		}
+	}
+	if failed := items[4]; failed.Title != "Failed" {
+		t.Errorf("payment.failed row = %+v", failed)
+	}
+	if hooks := buildWebhooks(in); len(hooks) != 1 || hooks[0].EventType != "payment.failed" {
+		t.Errorf("webhooks = %+v", hooks)
 	}
 }
 
@@ -136,7 +144,7 @@ func TestFailedAttemptWithoutTryStillShows(t *testing.T) {
 			try = &items[i]
 		}
 	}
-	if try == nil || try.Title != "Provider rejected the amount" || try.Tone != "fail" || try.Try.FailureCode != "checkout_error" {
+	if try == nil || try.Title != "Payment failed" || try.Try.Reason != "Provider rejected the amount" || try.Tone != "fail" || try.Try.FailureCode != "checkout_error" {
 		t.Fatalf("items = %+v", items)
 	}
 	if g := buildGlance(in); g.LastFailure != "Provider rejected the amount" || g.Tries != "1 failed" {
@@ -152,7 +160,7 @@ func TestPaidAttemptWithoutTryStillShows(t *testing.T) {
 		t.Fatal("noTries = true")
 	}
 	items := buildTimeline(in)
-	if last := items[len(items)-1]; last.Kind != "try" || last.Title != "Paid" {
+	if last := items[len(items)-1]; last.Kind != "try" || last.Title != "Captured" {
 		t.Fatalf("items = %+v", items)
 	}
 	if g := buildGlance(in); g.Tries != "1 paid" {
@@ -169,7 +177,7 @@ func TestRawProviderStatusesReadAsTheirMeaning(t *testing.T) {
 		{ProviderPaymentID: "p2", AttemptID: "att_1", Status: "expired/unpaid", CreatedAt: tlAt(1), RiskDetails: `{"cvv_check":"match"}`},
 	}
 	items := buildTimeline(in)
-	if items[1].Title != "Payment failed" || items[2].Title != "Paid" || items[2].Tone != "pass" {
+	if items[1].Title != "Payment failed" || items[2].Title != "Captured" || items[2].Tone != "pass" {
 		t.Fatalf("items = %+v", items)
 	}
 	if g := buildGlance(in); g.Tries != "1 failed, 1 paid" || g.TriesTone != "pass" || g.RiskText != "Not scored" {
@@ -290,10 +298,8 @@ func TestFailureCodeFailedIsHidden(t *testing.T) {
 
 func webhookGroupOf(t *testing.T, in timelineData) *webhookGroup {
 	t.Helper()
-	for _, it := range buildTimeline(in) {
-		if it.Kind == "webhook" {
-			return it.Webhook
-		}
+	if hooks := buildWebhooks(in); len(hooks) > 0 {
+		return hooks[0].webhookGroup
 	}
 	t.Fatal("no webhook item")
 	return nil
@@ -494,5 +500,22 @@ func TestQueuedDeliveryToGoneEndpointIsNotSending(t *testing.T) {
 	in.Deliveries = []store.DeliveryListRow{{DeliveryID: "d1", EventID: "ev_1", EndpointID: "gone", EndpointURL: "https://a.example.com", Status: "pending"}}
 	if g := buildGlance(in); g.Webhooks != "None" {
 		t.Errorf("webhooks = %q", g.Webhooks)
+	}
+}
+
+func TestDeclineRunsCollapse(t *testing.T) {
+	var items []timelineItem
+	items = append(items, timelineItem{Kind: "created", Title: "Created"})
+	for i, card := range []string{"Visa •••• 1", "Visa •••• 2", "Visa •••• 2", "Visa •••• 3"} {
+		items = append(items, timelineItem{Kind: "try", Title: "Declined", Tone: toneFail, At: fmt.Sprint(i), Try: &tryRow{Card: card}})
+	}
+	items = append(items, timelineItem{Kind: "try", Title: "Captured", Tone: tonePass, Try: &tryRow{}},
+		timelineItem{Kind: "try", Title: "Declined", Tone: toneFail, Try: &tryRow{}})
+	got := collapseDeclines(items)
+	if len(got) != 4 || got[1].Kind != "declines" || got[1].Title != "3 cards declined" || len(got[1].Group) != 4 || got[1].Meta != "last 3" {
+		t.Fatalf("collapsed = %+v", got)
+	}
+	if got[3].Kind != "try" {
+		t.Errorf("a lone decline stays a row: %+v", got[3])
 	}
 }

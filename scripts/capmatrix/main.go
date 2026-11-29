@@ -73,6 +73,7 @@ var columns = []column{
 	{connector.CapOAuth, "Connect (OAuth)", "`OAuthConnector`: the dashboard's Connect button authorises the account with the provider, so no grant code is pasted by hand."},
 	{connector.CapWebhookConfig, "Configure webhook", "`WebhookConfigurator`: Paymux can register its inbound URL and required events with the provider."},
 	{connector.CapCapture, "Hold and capture", "`Capturer`: a payment can be held as an authorization, then captured or voided on Paymux's word."},
+	{connector.CapFees, "Fee lines", "`FeeLister`: every fee charged for a payment, refund and dispute fees included, from the provider's own books."},
 }
 
 const remoteName = "remote"

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/core/state"
@@ -22,12 +23,15 @@ const (
 	FlagCardTesting     = "card_testing"
 	FlagDeclinedCards   = "declined_cards"
 	FlagCustomerBlocked = "customer_blocked"
+	// FlagRefundHistory is a review reason: a success by a customer (or email
+	// address) with review_after_refunds earlier refunded or disputed payments.
+	FlagRefundHistory = "refund_history"
 )
 
 // reviewReasons are the needs_review reasons an operator may approve: the
 // money arrived in full (or, held, is authorized), only the buyer or the
 // capture is in doubt.
-var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagVPN, FlagIPMismatch, FlagAddressMismatch, FlagCountryMismatch, FlagCaptureRefused}
+var reviewReasons = []string{FlagCardTesting, FlagDeclinedCards, FlagCustomerBlocked, FlagRefundHistory, FlagVPN, FlagIPMismatch, FlagAddressMismatch, FlagCountryMismatch, FlagCaptureRefused}
 
 // BlockReasonDeclinedCards is the customer block reason set by the
 // customer_decline_limit rule. An operator's block has the reason "operator".
@@ -143,6 +147,9 @@ func (s *Service) reviewReason(ctx context.Context, tx store.Tx, p store.Payment
 			return FlagDeclinedCards, nil
 		}
 	}
+	if reason, err := s.refundReason(ctx, tx, p, c); reason != "" || err != nil {
+		return reason, err
+	}
 	// Crypto has no chargeback, and many genuine crypto buyers use a VPN or
 	// proxy: the IP rules (VPN, IP mismatch, country) are for cards.
 	if snap.Method != "crypto" {
@@ -154,6 +161,21 @@ func (s *Service) reviewReason(ctx context.Context, tx store.Tx, p store.Payment
 		}
 	}
 	return s.addressReason(ctx, tx, p, c, snap)
+}
+
+// refundReason sends a success to review when its customer, or any customer
+// with their email address, already has review_after_refunds refunded or
+// disputed payments.
+func (s *Service) refundReason(ctx context.Context, tx store.Tx, p store.Payment, c store.Customer) (string, error) {
+	limit, err := s.intPolicy(ctx, tx, p.AppID, "review_after_refunds")
+	if err != nil || limit <= 0 {
+		return "", err
+	}
+	n, err := store.RefundedOrDisputed(ctx, tx, p.OrgID, p.CustomerID, strings.TrimSpace(c.Email), p.ID)
+	if err != nil || n < limit {
+		return "", err
+	}
+	return FlagRefundHistory, nil
 }
 
 // guardDeclines applies the card-testing limits after a declined try on p:

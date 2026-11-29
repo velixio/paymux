@@ -10,35 +10,59 @@
 </dl>{{end}}
 {{define "net_row"}}<li><span class="net-ip{{with .IPTone}} net-ip-{{.}}{{end}}">{{.IP}}</span>{{if .Flag}} <span class="risk-flag" aria-hidden="true">{{.Flag}}</span>{{end}}{{range .Tags}} <span class="risk-tag{{if .Warn}} risk-tag-warn{{end}}" title="{{.Title}}">{{.Label}}</span>{{end}}
 {{if or .Place .Org .Seen}}<br><span class="net-meta">{{.Place}}{{if and .Place .Org}} · {{end}}{{.Org}}{{if and .Seen (or .Place .Org)}} · {{end}}{{.Seen}}</span>{{end}}</li>{{end}}
+{{define "pt_i"}}<svg class="pt-i" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{if eq . "receipt"}}<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8H8M16 12H8M13 16H8"/>{{else if eq . "cart"}}<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>{{else if eq . "undo"}}<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>{{else if eq . "book"}}<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>{{else if eq . "lock"}}<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>{{else if eq . "check"}}<path d="M20 6 9 17l-5-5"/>{{else if eq . "x"}}<path d="M18 6 6 18M6 6l12 12"/>{{else if eq . "card"}}<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>{{else if eq . "eye"}}<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>{{else if eq . "user-check"}}<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>{{else if eq . "user"}}<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>{{else if eq . "flag"}}<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>{{else if eq . "ban"}}<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>{{else if eq . "refresh"}}<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>{{else if eq . "send"}}<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>{{else if eq . "list"}}<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>{{else if eq . "clock"}}<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>{{else if eq . "wallet"}}<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>{{else if eq . "shield"}}<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>{{else if eq . "zap"}}<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>{{else if eq . "alert"}}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>{{else if eq . "info"}}<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>{{else if eq . "coins"}}<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>{{else if eq . "beaker"}}<path d="M4.5 3h15M6 3v16a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3M6 14h12"/>{{else if eq . "dot"}}<circle cx="12" cy="12" r="3" fill="currentColor"/>{{end}}</svg>{{end}}
+{{define "pt_csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 {{define "content"}}{{template "dash_open" .}}
 {{with .Pay}}
 <p><a href="/dashboard/payments">&larr; Payments</a></p>
-<h1 class="pt-heading">{{.ID}} <span class="status status-{{.StatusClass}}">{{.Status}}</span>{{if .Fraud}} <span class="risk-tag risk-tag-bad">Fraud</span>{{end}} <span class="mode mode-{{.Mode}}">{{.Mode}}</span> <span class="pt-amount">{{.Amount}}</span></h1>
+<section class="payment-timeline">
+<header class="pt-head">
+<div class="pt-head-main">
+<h1 class="pt-heading"><span class="pt-amount">{{.Amount}}</span> <span class="status status-{{.StatusClass}}">{{.Status}}</span>{{if .Fraud}} <span class="risk-tag risk-tag-bad">Fraud</span>{{end}}{{if .Held}} <span class="risk-tag risk-tag-bad" title="The card is authorized but not charged until Paymux captures it">Held{{if .HeldBy}} until {{.HeldBy}}{{end}}</span>{{end}} <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+<p class="pt-id"><code>{{.ID}}</code>{{if .OrderRef}} · <code>{{.OrderRef}}</code>{{end}} · {{.App}} · {{.Created}}</p>
+<p class="pt-chips">
+<span class="pt-hchip" title="Paid with">{{template "pt_i" "card"}}{{with .Glance.PaidWith}}{{.}}{{else}}Not tried yet{{end}}{{with .Glance.PaidWithNote}} <small>{{.}}</small>{{end}}</span>
+{{with .Customer}}<span class="pt-hchip" title="{{.Email}}">{{if $.Pay.CustomerFlag}}<span class="pt-country" aria-label="{{$.Pay.CustomerFlagTitle}}">{{$.Pay.CustomerFlag}}</span>{{else}}{{template "pt_i" "user"}}{{end}}{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}</span>{{end}}
+<span class="pt-hchip pt-risk-{{.Glance.RiskTone}}" title="Risk score">{{template "pt_i" "shield"}}Risk {{.Glance.RiskText}}</span>
+</p>
+</div>
+<div class="pt-toolbar">
+{{if .CanRefund}}<button type="button" class="btn pt-action" command="show-modal" commandfor="refund-{{.ID}}" aria-haspopup="dialog">{{template "pt_i" "undo"}}Refund</button>{{end}}
+{{if .CanTagFraud}}<form method="post" action="/dashboard/payments/{{.ID}}/fraud" class="inline">{{template "pt_csrf" $.CSRF}}{{if .Fraud}}<input type="hidden" name="fraud" value="0"><button class="pt-ghost" type="submit">{{template "pt_i" "flag"}}Remove fraud tag</button>{{else}}<input type="hidden" name="fraud" value="1"><button class="pt-ghost" type="submit" title="Tags the payment as fraud, to find it with the Fraud filter. It does not refund or block anything.">{{template "pt_i" "flag"}}Tag as fraud</button>{{end}}</form>{{end}}
+{{if .CanSync}}<form method="post" action="/dashboard/payments/{{.ID}}/sync" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Sync from provider: fetches every attempt again">{{template "pt_i" "refresh"}}Sync</button></form>{{end}}
+{{if .CanReplay}}<form method="post" action="/dashboard/payments/{{.ID}}/webhook" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Sends the current status as a new event">{{template "pt_i" "send"}}Send status webhook</button></form>{{end}}
+{{if $.CanLogs}}<a class="pt-ghost" href="/dashboard/logs?payment_id={{.ID}}">{{template "pt_i" "list"}}Logs</a>{{end}}
+</div>
+</header>
 {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
 {{with $.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-<section class="payment-timeline">
-<dl class="pt-tiles">
-{{with .Glance}}
-<div class="pt-tile pt-tile-wide{{if eq .LastFailureTone "fail"}} pt-tile-alert{{end}}"><dt>Last failure</dt><dd>{{if .LastFailure}}{{.LastFailure}}{{else}}None{{end}}</dd></div>
-<div class="pt-tile"><dt>Tries</dt><dd class="pt-tone-{{.TriesTone}}">{{template "pt_mark" .TriesTone}}{{.Tries}}</dd></div>
-<div class="pt-tile"><dt>Risk</dt><dd class="pt-risk-tile pt-risk-{{.RiskTone}}">{{.RiskText}}</dd></div>
-<div class="pt-tile"><dt>Webhooks</dt><dd class="pt-tone-{{.WebhooksTone}}">{{template "pt_mark" .WebhooksTone}}{{.Webhooks}}</dd></div>
-<div class="pt-tile"><dt>Received</dt><dd>{{.Received}}</dd></div>
-{{end}}
-</dl>
+{{range .Alerts}}<div class="pt-alert pt-alert-{{.Tone}}" role="status">
+<p class="pt-alert-text">{{if eq .Kind "webhooks"}}{{template "pt_i" "zap"}}{{else if eq .Kind "review"}}{{template "pt_i" "eye"}}{{else}}{{template "pt_i" "alert"}}{{end}}<strong>{{.Title}}</strong>{{with .Text}}<span>{{.}}</span>{{end}}</p>
+<div class="pt-alert-actions">
+{{if eq .Kind "review"}}{{if $.Pay.CanApprove}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/approve" class="inline">{{template "pt_csrf" $.CSRF}}<button class="btn pt-action" type="submit" title="{{if $.Pay.Held}}Captures the held money, marks the payment succeeded and notifies your app.{{else}}Marks the payment succeeded and notifies your app. Refund it instead if the buyer is not genuine.{{end}}">{{template "pt_i" "check"}}{{if $.Pay.Held}}Approve and capture{{else}}Approve payment{{end}}</button></form>{{end}}
+{{if $.Pay.CanReject}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/reject" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Releases the hold at the provider so the buyer is never charged, and cancels the payment.">{{template "pt_i" "x"}}Reject and void</button></form>{{end}}{{end}}
+{{if and (eq .Kind "blocked") $.Pay.CanAllow}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/allow" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Fraud protection refused this payment before any charge. Allow it only if you know the buyer is genuine.">Allow checkout</button></form>{{end}}
+{{if eq .Kind "webhooks"}}<a class="pt-ghost" href="#pt-webhooks">See webhooks</a>{{end}}
+</div>
+</div>{{end}}
 <div class="pt-columns">
+<div class="pt-mainc">
 <div class="pt-panel pt-main">
-<h2>Timeline</h2>
+<h2>{{template "pt_i" "clock"}}Timeline</h2>
 <ol class="pt-list">
-{{range .Timeline}}<li class="pt-item pt-{{.Kind}}{{if .System}} pt-system{{end}}">
-<div class="pt-row"><span class="pt-dot pt-dot-{{.Tone}}" aria-hidden="true"></span><span class="pt-title{{if eq .Tone "fail"}} pt-tone-fail{{end}}">{{.Title}}</span><span class="pt-when">{{if .Meta}}{{.Meta}} · {{end}}{{.At}}</span></div>
-{{with .Try}}<div class="pt-card">
-{{if or .Card .Bank .Name}}<p class="pt-instrument">{{if .Card}}<span class="pt-card-name">{{.Card}}</span>{{end}}{{if .Bank}}<span>{{.Bank}}</span>{{end}}{{if .Name}}<span>{{.Name}}</span>{{end}}</p>{{end}}
-{{if or .ThreeDS .Declined .FailureCode}}<p class="pt-chips">{{if .ThreeDS}}<span class="pt-chip pt-chip-{{.ThreeDSTone}}">{{template "pt_mark" .ThreeDSTone}}{{.ThreeDS}}</span>{{end}}{{if .Declined}}<span class="pt-chip pt-chip-fail">{{template "pt_mark" "fail"}}Declined</span>{{end}}{{if .FailureCode}}<code>{{.FailureCode}}</code>{{end}}</p>{{end}}
-<details class="pt-more"><summary>Provider IDs and logs</summary>
+{{range .Timeline}}<li class="pt-item pt-k-{{.Kind}}{{if .System}} pt-system{{end}}">
+<span class="pt-dot pt-dot-{{.Tone}}">{{template "pt_i" .Icon}}</span>
+<div class="pt-step">
+<span class="pt-title{{if eq .Tone "fail"}} pt-tone-fail{{end}}"{{with .Refund}} title="Refund {{.ID}}"{{end}}>{{.Title}}</span>
+{{if or .Try .Meta .By}}<span class="pt-line">
+{{- with .Try}}{{if .Card}}<span class="pt-card-name">{{.Card}}</span>{{end}}{{if .Bank}}<span>{{.Bank}}</span>{{end}}{{if .Name}}<span>{{.Name}}</span>{{end}}{{if .ThreeDS}}<span class="pt-tone-{{.ThreeDSTone}}">{{.ThreeDS}}</span>{{end}}{{if .FailureCode}}<code>{{.FailureCode}}</code>{{end}}{{end}}
+{{- with .Meta}}<span>{{.}}</span>{{end}}
+{{- with .By}}<span class="pt-by">by {{.}}</span>{{end}}
+{{- with .Refund}}{{if $.CanLogs}}<a href="/dashboard/logs?id={{.ID}}">logs</a>{{end}}{{end}}</span>{{end}}
+{{with .Try}}<details class="pt-more"><summary title="IDs and logs">{{template "pt_i" "info"}}<span class="pt-sr">IDs and logs</span></summary>
 <dl class="pt-facts">
 <dt>Provider</dt><dd>{{.Provider}}</dd>
-<dt>Status</dt><dd>{{.Status}}{{if .Duplicate}} <span class="flag">duplicate</span>{{end}}</dd>
+<dt>Status</dt><dd>{{.Status}}{{if .Duplicate}} <span class="flag">duplicate</span>{{end}}{{if .Declined}} <span class="flag">declined</span>{{end}}</dd>
 {{if .MethodMeta}}<dt>Method</dt><dd>{{.Method}} · {{.MethodMeta}}</dd>{{else if .Method}}<dt>Method</dt><dd>{{.Method}}</dd>{{end}}
 <dt>Attempt</dt><dd>{{.AttemptID}}</dd>
 {{if .ProviderRef}}<dt>Reference</dt><dd>{{.ProviderRef}}</dd>{{end}}
@@ -46,83 +70,92 @@
 {{if .PaymentID}}<dt>Payment</dt><dd>{{.PaymentID}}</dd>{{end}}
 {{if .TryID}}<dt>Try</dt><dd>{{.TryID}}</dd>{{end}}
 </dl>
-{{with .Risk}}{{if or .Checks .Location .IPAddress .AuthorizationCode}}{{template "pt_risk_rows" .}}{{end}}{{end}}
 {{if $.CanLogs}}<p><a href="/dashboard/logs?id={{.AttemptID}}">Logs for this attempt</a></p>{{end}}
-</details>
-</div>{{end}}
-{{with .Refund}}<div class="pt-card"><p class="pt-instrument">{{if .Reason}}<span>{{.Reason}}</span>{{end}}<span>{{.InitiatedBy}}{{if .Actor}} ({{.Actor}}){{end}}</span><span>{{.ID}}</span></p>{{if $.CanLogs}}<p><a href="/dashboard/logs?id={{.ID}}">Logs for this refund</a></p>{{end}}</div>{{end}}
-{{with .Webhook}}<details class="pt-card pt-hook"{{if .Failing}} open{{end}}>
-<summary><span class="pt-event">{{.EventType}}</span> <span class="pt-when">{{.Summary}}</span></summary>
-{{if and $.Pay.CanReplay .SendCount}}<form class="inline pt-redeliver" method="post" action="/dashboard/payments/{{$.Pay.ID}}/webhooks/replay"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="event_id" value="{{.EventID}}"><button class="btn" type="submit">Redeliver to all ({{.SendCount}})</button></form>{{end}}
-<ul class="pt-targets">
-{{range .Targets}}<li><span class="pt-endpoint">{{.Endpoint}}{{if .New}} <span class="flag">New</span>{{end}}</span>
-<span class="pt-target-result"><span class="pt-chip pt-chip-{{.Tone}}"{{if .Error}} title="{{.Error}}"{{end}}>{{template "pt_mark" .Tone}}{{.Result}}</span>{{if .NextTry}} <span class="pt-when">next try {{.NextTry}}</span>{{end}}
-{{if and .CanRetry $.Pay.CanReplay}}<form class="inline" method="post" action="/dashboard/deliveries/{{.DeliveryID}}/replay" ><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$.Path}}"><button class="pt-action" type="submit">Retry</button></form>{{end}}</span></li>{{end}}
-</ul>
 </details>{{end}}
+{{with .Group}}<details class="pt-more pt-group"><summary title="Show each try">{{template "pt_i" "list"}}<span class="pt-sr">Show each try</span></summary>
+<ul class="pt-sublist">{{range .}}<li><span class="pt-card-name">{{.Try.Card}}</span><span>{{.Try.ThreeDS}}</span><span class="pt-sub-reason" title="{{.Try.Reason}}">{{.Try.Reason}}</span><span class="pt-sub-when" title="{{.Try.PaymentID}}">{{.At}}</span></li>{{end}}</ul>
+</details>{{end}}
+<span class="pt-when">{{.At}}</span>
+{{with .Try}}{{with .Reason}}<p class="pt-reason">{{.}}</p>{{end}}{{end}}
+</div>
 </li>{{end}}
 </ol>
 {{if .NoTries}}<p class="pt-empty">The customer hasn't tried to pay yet.</p>{{end}}
 <details class="pt-all"><summary>All events</summary></details>
 </div>
+</div>
 <div class="pt-side">
+<div class="pt-panel pt-money">
+<h2>{{template "pt_i" "wallet"}}Money</h2>
+<dl class="pt-receipt">
+<div><dt>Amount</dt><dd>{{.Money.Amount}}</dd></div>
+{{if .Money.ShowReceived}}<div><dt>Received</dt><dd>{{.Money.Received}}</dd></div>{{end}}
+{{if .Money.FeeGroups}}{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>-{{.Money.Refunded}}</dd></div>{{end}}
+{{range .Money.FeeGroups}}<details class="pt-feegroup"><summary><dt>{{.Label}}</dt><dd>{{.Total}}</dd></summary>
+{{range .Lines}}<div class="pt-feeline" title="{{.Title}}"><dt>{{.Label}}</dt><dd>{{.Amount}}</dd></div>{{end}}
+</details>
+{{end}}{{if .Money.Net}}<div class="pt-receipt-total{{if .Money.NetNegative}} pt-neg{{end}}"><dt>Net</dt><dd>{{.Money.Net}}</dd></div>{{end}}
+{{else}}{{if .Money.Fee}}<div><dt>Provider fee</dt><dd>-{{.Money.Fee}}</dd></div>{{end}}
+{{with .Money.FeeTax}}<div><dt>Tax on fee</dt><dd>-{{.}}</dd></div>{{end}}
+{{with .Money.Net}}<div class="pt-receipt-total"><dt>Net</dt><dd>{{.}}</dd></div>{{end}}
+{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>-{{.Money.Refunded}}</dd></div>{{end}}
+{{end}}</dl>
+{{with .Money.FeeNote}}<p class="pt-note">{{.}}</p>{{end}}
+{{if or .Description .Flags}}<dl class="pt-facts pt-meta-facts">
+{{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
+{{if .Flags}}<dt>Flags</dt><dd>{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</dd>{{end}}
+</dl>{{end}}
+</div>
 {{with .Customer}}<div class="pt-panel pt-customer">
-<h2>Customer</h2>
+<h2>{{template "pt_i" "user"}}Customer</h2>
 {{if .Name}}<p class="pt-customer-name">{{.Name}}</p>{{end}}
-{{if .Email}}<p>{{.Email}}</p>{{end}}
-{{if .Phone}}<p>{{.Phone}}</p>{{end}}
-{{if .HasBilling}}<p>{{if .Line1}}{{.Line1}}{{end}}{{if .Line2}}{{if .Line1}}<br>{{end}}{{.Line2}}{{end}}{{if .City}}<br>{{.City}}{{end}}{{if .StateCode}}{{if .City}}, {{end}}{{.StateCode}}{{end}}{{if .PostalCode}} {{.PostalCode}}{{end}}{{if .Country}}<br>{{.Country}}{{end}}</p>{{end}}
+{{if or .Email .Phone}}<p>{{.Email}}{{if and .Email .Phone}} · {{end}}{{.Phone}}</p>{{end}}
+{{with .Address}}<p class="pt-address">{{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}</p>{{end}}
 {{if or .ExternalRef .LegalName .GSTIN}}<dl class="pt-facts">
 {{if .ExternalRef}}<dt>Your ref</dt><dd>{{.ExternalRef}}</dd>{{end}}
 {{if .LegalName}}<dt>Legal name</dt><dd>{{.LegalName}}</dd>{{end}}
 {{if .GSTIN}}<dt>GSTIN</dt><dd>{{.GSTIN}}</dd>{{end}}
 </dl>{{end}}
 {{if .Blocked}}<p class="flag">Blocked from paying: {{.Blocked}}{{if .BlockedAt}}, {{.BlockedAt}}{{end}}</p>{{end}}
-{{if .CanBlock}}<form method="post" action="/dashboard/payments/{{.PaymentID}}/customer-block" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if .Blocked}}<input type="hidden" name="blocked" value="0"><button class="btn" type="submit">Unblock customer</button>{{else}}<input type="hidden" name="blocked" value="1"><button class="btn" type="submit" title="They cannot start a payment, and a payment of theirs that succeeds goes to review">Block customer</button>{{end}}</form>{{end}}
+{{with $.Pay.Others}}<h3 class="pt-subhead">Other payments</h3>
+<ul class="pt-others-list">{{range .}}<li><a href="/dashboard/payments/{{.ID}}">{{.ID}}</a><span class="status status-{{.StatusClass}}">{{.Status}}</span><span class="pt-others-amount">{{.Amount}}</span><span class="pt-when">{{.At}}</span></li>{{end}}</ul>
+{{with $.Pay.OthersHref}}<p class="pt-note"><a href="{{.}}">All of their payments</a></p>{{end}}{{end}}
+{{if .CanBlock}}<form method="post" action="/dashboard/payments/{{.PaymentID}}/customer-block" class="pt-block">{{template "pt_csrf" $.CSRF}}{{if .Blocked}}<input type="hidden" name="blocked" value="0"><button class="pt-ghost" type="submit">Unblock customer</button>{{else}}<input type="hidden" name="blocked" value="1"><button class="pt-ghost pt-danger" type="submit" title="They cannot start a payment, and a payment of theirs that succeeds goes to review">Block customer</button>{{end}}</form>{{end}}
 </div>{{end}}
-{{with .Network}}<div class="pt-panel pt-network">
-<h2>Checkout IPs</h2>
-<p class="risk-source">Where the buyer was seen at checkout</p>
+</div>
+<div class="pt-side pt-side2">
+{{with .Webhooks}}<div class="pt-panel pt-webhooks" id="pt-webhooks">
+<h2>{{template "pt_i" "zap"}}Webhooks</h2>
+<ul class="pt-hooks">
+{{range .}}<li><details class="pt-hook">
+<summary><span class="pt-hook-mark pt-tone-{{.Tone}}">{{template "pt_mark" .Tone}}</span><span class="pt-event">{{.EventType}}</span><span class="pt-hook-sum pt-tone-{{.Tone}}" title="{{.At}}">{{.Summary}}</span></summary>
+<ul class="pt-targets">
+{{range .Targets}}<li><span class="pt-endpoint">{{.Endpoint}}{{if .New}} <span class="flag">New</span>{{end}}</span>
+<span class="pt-target-result"><span class="pt-chip pt-chip-{{.Tone}}"{{if .Error}} title="{{.Error}}"{{end}}>{{template "pt_mark" .Tone}}{{.Result}}</span>{{if .NextTry}} <span class="pt-when">next try {{.NextTry}}</span>{{end}}
+{{if and .CanRetry $.Pay.CanReplay}}<form class="inline" method="post" action="/dashboard/deliveries/{{.DeliveryID}}/replay" >{{template "pt_csrf" $.CSRF}}<input type="hidden" name="next" value="{{$.Path}}"><button class="pt-ghost" type="submit">Retry</button></form>{{end}}</span></li>{{end}}
+</ul>
+{{if and $.Pay.CanReplay .SendCount}}<form class="inline pt-redeliver" method="post" action="/dashboard/payments/{{$.Pay.ID}}/webhooks/replay">{{template "pt_csrf" $.CSRF}}<input type="hidden" name="event_id" value="{{.EventID}}"><button class="pt-ghost" type="submit">Redeliver to all ({{.SendCount}})</button></form>{{end}}
+</details></li>{{end}}
+</ul>
+</div>{{end}}
+{{if or .RiskPanel .Network}}<div class="pt-panel pt-risk">
+<h2>{{template "pt_i" "shield"}}Risk</h2>
+{{with .RiskPanel}}{{if or .Tags .Flag}}<p class="risk-tags">{{template "risk_tags" .}}</p>{{end}}
+{{template "pt_risk_rows" .}}
+{{if .Provider}}<p class="pt-note">Reported by {{.Provider}}</p>{{end}}{{end}}
+{{with .Network}}<h3 class="pt-subhead">Checkout IPs</h3>
 <ul class="net-list">{{range .Rows}}{{template "net_row" .}}{{end}}</ul>
-{{with .Paid}}<p class="risk-source">Paid from, as the provider saw it</p>
-<ul class="net-list">{{template "net_row" .}}</ul>{{end}}
+{{with .Paid}}<h3 class="pt-subhead">Paid from</h3>
+<ul class="net-list">{{template "net_row" .}}</ul>{{end}}{{end}}
 </div>{{end}}
 {{with .CryptoInvoices}}<div class="pt-panel pt-crypto">
-<h2>Crypto addresses</h2>
-<p class="risk-source">Every address the buyer was shown, first issued first</p>
+<h2>{{template "pt_i" "coins"}}Crypto addresses</h2>
+<p class="pt-note">Every address the buyer was shown, first issued first</p>
 <div class="table-scroll"><table class="crypto-invoices"><thead><tr><th>Coin</th><th>Address</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead><tbody>
 {{range .}}<tr><td>{{.Coin}}{{if .Network}} <span class="muted">{{.Network}}</span>{{end}}</td><td><code title="Invoice {{.InvoiceID}}">{{.Address}}</code></td><td>{{.Amount}}</td><td>{{.Status}}</td><td title="Last shown {{.LastShown}}{{if .Expires}}; expires {{.Expires}}{{end}}">{{.Issued}}</td></tr>
 {{end}}</tbody></table></div>
 </div>{{end}}
-{{with .RiskPanel}}<div class="pt-panel pt-risk">
-<h2>Risk</h2>
-{{if or .Tags .Flag}}<p class="risk-tags">{{template "risk_tags" .}}</p>{{end}}
-{{template "pt_risk_rows" .}}
-{{if .Provider}}<p class="risk-source">Reported by {{.Provider}}</p>{{end}}
-</div>{{end}}
-<div class="pt-panel">
-<h2>Payment</h2>
-<dl class="pt-facts">
-<dt>App</dt><dd>{{.App}}</dd>
-<dt>Refunded</dt><dd>{{.Refunded}}</dd>
-{{if .OrderRef}}<dt>Order</dt><dd>{{.OrderRef}}</dd>{{end}}
-{{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
-<dt>Created</dt><dd>{{.Created}}</dd>
-{{if .Held}}<dt>Held</dt><dd><span class="risk-tag risk-tag-bad" title="The card is authorized but not charged until Paymux captures it">Held</span>{{if .HeldBy}} the provider captures or drops it on its own at {{.HeldBy}}{{end}}</dd>{{end}}
-{{if .Flags}}<dt>Flags</dt><dd>{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</dd>{{end}}
-</dl>
-</div>
-<div class="pt-actions">
-{{if .CanApprove}}<form method="post" action="/dashboard/payments/{{.ID}}/approve" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="pt-action" type="submit" title="{{if .Held}}Captures the held money, marks the payment succeeded and notifies your app.{{else}}Marks the payment succeeded and notifies your app. Refund it instead if the buyer is not genuine.{{end}}">{{if .Held}}Approve and capture{{else}}Approve payment{{end}}</button></form>{{end}}
-{{if .CanReject}}<form method="post" action="/dashboard/payments/{{.ID}}/reject" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn" type="submit" title="Releases the hold at the provider so the buyer is never charged, and cancels the payment.">Reject and void</button></form>{{end}}
-{{if .CanAllow}}<form method="post" action="/dashboard/payments/{{.ID}}/allow" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn" type="submit" title="Fraud protection refused this payment before any charge. Allow it only if you know the buyer is genuine.">Allow checkout</button></form>{{end}}
-{{if .CanTagFraud}}<form method="post" action="/dashboard/payments/{{.ID}}/fraud" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if .Fraud}}<input type="hidden" name="fraud" value="0"><button class="btn" type="submit">Remove fraud tag</button>{{else}}<input type="hidden" name="fraud" value="1"><button class="btn" type="submit" title="Tags the payment as fraud, to find it with the Fraud filter. It does not refund or block anything.">Tag as fraud</button>{{end}}</form>{{end}}
-{{if .CanSync}}<form method="post" action="/dashboard/payments/{{.ID}}/sync" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn" type="submit">Sync from provider</button></form>{{end}}
-{{if .CanRefund}}<button type="button" class="pt-action" command="show-modal" commandfor="refund-{{.ID}}" aria-haspopup="dialog">Refund</button>{{end}}
-{{if .CanReplay}}<form method="post" action="/dashboard/payments/{{.ID}}/webhook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="pt-action" type="submit" title="Sends the current status as a new event">Send status webhook</button></form>{{end}}
-{{if $.CanLogs}}<a href="/dashboard/logs?payment_id={{.ID}}">Logs for this payment</a>{{end}}
-</div>
-{{if .CanSimulate}}<details class="pt-panel pt-more"><summary>Test tools</summary>
+{{if .CanSimulate}}<details class="pt-panel pt-more"><summary>{{template "pt_i" "beaker"}}Test tools</summary>
 <form method="post" action="/dashboard/payments/{{.ID}}/simulate-dispute" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <h4>Simulator</h4>

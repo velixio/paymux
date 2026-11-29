@@ -98,6 +98,8 @@ func reasonText(reason string) string {
 		return "a sign of card testing"
 	case FlagCustomerBlocked:
 		return "a blocked customer"
+	case FlagRefundHistory:
+		return "a customer with refunded or disputed payments"
 	case FlagVPN:
 		return "a VPN, proxy or Tor IP"
 	case FlagIPMismatch:

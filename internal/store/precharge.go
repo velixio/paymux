@@ -73,3 +73,21 @@ func FraudLinked(ctx context.Context, q Queryer, orgID, ip, email string) (strin
 	}
 	return "", nil
 }
+
+// RefundedOrDisputed counts the other payments of org orgID, by customer
+// customerID or by any customer with email (compared without case), that
+// were refunded or disputed.
+func RefundedOrDisputed(ctx context.Context, q Queryer, orgID, customerID, email, exceptPaymentID string) (int, error) {
+	if customerID == "" && email == "" {
+		return 0, nil
+	}
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM payments p
+		WHERE p.org_id = ? AND p.id <> ?
+		AND (p.customer_id = ? OR (? <> '' AND p.customer_id IN (SELECT c.id FROM customers c WHERE c.org_id = ? AND LOWER(c.email) = LOWER(?))))
+		AND (p.amount_refunded > 0
+			OR EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = p.id AND r.status <> 'failed')
+			OR EXISTS (SELECT 1 FROM disputes d WHERE d.payment_id = p.id))`,
+		orgID, exceptPaymentID, customerID, email, orgID, email).Scan(&n)
+	return n, err
+}

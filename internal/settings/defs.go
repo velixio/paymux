@@ -109,6 +109,9 @@ var defs = []Def{
 	{"card_decline_limit", `5`, orgApp, intRange(0, 30)},
 	{"review_after_declined_cards", `3`, orgApp, intRange(0, 30)},
 	{"customer_decline_limit", `10`, orgApp, intRange(0, 100)},
+	// Refund abuse: earlier refunded or disputed payments of the customer, or
+	// of their email address, before a success goes to review. 0 turns it off.
+	{"review_after_refunds", `0`, orgApp, intRange(0, 20)},
 	{"review_vpn", `true`, orgApp, isBool},
 	{"review_ip_mismatch", `true`, orgApp, isBool},
 	{"review_address_mismatch", `true`, orgApp, isBool},

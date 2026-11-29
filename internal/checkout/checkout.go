@@ -346,11 +346,12 @@ func (s *Service) failAttempt(ctx context.Context, a store.Attempt, cause error)
 // authorized, and canceled and expired become failed.
 func ToSnapshot(s connector.PaymentSnapshot) core.Snapshot {
 	out := core.Snapshot{Amount: s.Amount, Currency: strings.ToUpper(s.Currency), Method: s.Method,
-		MethodDetails:     s.MethodDetails,
-		Risk:              s.Risk,
-		TryID:             s.TryID,
-		RawStatus:         s.RawStatus,
-		ThreeDS:           s.ThreeDS,
+		MethodDetails: s.MethodDetails,
+		Risk:          s.Risk,
+		TryID:         s.TryID,
+		RawStatus:     s.RawStatus,
+		ThreeDS:       s.ThreeDS,
+		Fee:           s.Fee, Net: s.Net,
 		ProviderPaymentID: s.ProviderPaymentID, ProviderOrderID: s.ProviderOrderID, FailureCode: s.ErrorCode, FailureMessage: s.ErrorMessage}
 	if s.CreatedAt > 0 {
 		out.ProviderCreatedAt = time.UnixMilli(s.CreatedAt)
