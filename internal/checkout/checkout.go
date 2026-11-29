@@ -314,7 +314,8 @@ func (s *Service) createCheckout(ctx context.Context, pa store.ProviderAccount, 
 	res, err := live.Connector.CreateCheckout(cctx, connector.CheckoutRequest{
 		PaymentID: p.ID, AttemptID: att.ID, AppID: p.AppID, ProviderRef: att.ProviderRef, Amount: p.Amount,
 		Currency: p.Currency, Description: p.Description, Metadata: p.Metadata,
-		Customer: connector.Customer{Name: c.Name, Email: c.Email, Phone: c.Phone},
+		Customer:   connector.Customer{Name: c.Name, Email: c.Email, Phone: c.Phone},
+		Require3DS: s.o.Core.CheckoutIPMasked(ctx, p.ID),
 	})
 	if err != nil {
 		return connector.CheckoutResult{}, err

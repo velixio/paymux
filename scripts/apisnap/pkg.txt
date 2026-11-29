@@ -184,6 +184,7 @@ type CheckoutRequest struct {
 	Description string            `json:"description,omitempty"`
 	Customer    Customer          `json:"customer"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
+	Require3DS  bool              `json:"require_3ds,omitempty"`
 }
 
 type CheckoutResult struct {

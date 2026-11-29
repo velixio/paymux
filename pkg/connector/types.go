@@ -186,6 +186,10 @@ type CheckoutRequest struct {
 	Description string            `json:"description,omitempty"`
 	Customer    Customer          `json:"customer"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
+	// Require3DS asks for a 3D Secure challenge before the card is charged:
+	// the buyer opened the checkout from a VPN, proxy or Tor IP. A connector
+	// that cannot ask for one ignores it.
+	Require3DS bool `json:"require_3ds,omitempty"`
 }
 
 // NextActionKind says how the pay page continues.

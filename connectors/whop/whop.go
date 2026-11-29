@@ -501,6 +501,11 @@ func (w *whop) CreateCheckout(ctx context.Context, req connector.CheckoutRequest
 		},
 		"metadata": map[string]string{"pay": req.PaymentID, "att": req.AttemptID, "app": req.AppID, "ref": req.ProviderRef},
 	}
+	if req.Require3DS {
+		// A payment-mode checkout takes its 3DS policy from the variant;
+		// the top-level three_ds_level applies only in setup mode.
+		in["variant"].(map[string]any)["three_ds_level"] = "mandate_challenge"
+	}
 	w.setProduct(in["variant"].(map[string]any))
 	w.setRedirect(in, req.ProviderRef)
 	var out struct {
