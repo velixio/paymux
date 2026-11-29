@@ -155,8 +155,8 @@ func (d doc) b2cl() bool { return d.inrOK && tax.IsB2CL(d.class(), d.inr.Total, 
 
 // Reports builds the monthly GST report CSVs of a tax entity: sales register,
 // B2B, B2CL, B2CS, EXP, CDNR, CDNUR, SAC summary, documents issued and
-// exceptions, then the settlement report and the provider fee input-tax-credit
-// register. month is YYYY-MM in IST. Foreign-currency documents count in INR
+// exceptions, then the settlement report, the provider fee input-tax-credit
+// register and the accountant register. month is YYYY-MM in IST. Foreign-currency documents count in INR
 // at their invoice's FX rate; those still fx_pending appear with blank INR
 // values and in the exceptions sheet.
 func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (ReportSet, error) {
@@ -236,6 +236,10 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		return docs[i].number < docs[j].number
 	})
 
+	register, err := s.accountantRegister(ctx, ent, from, to)
+	if err != nil {
+		return ReportSet{}, err
+	}
 	tables := []csvTable{
 		salesRegister(docs),
 		b2bSheet(invDocs),
@@ -252,6 +256,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		exceptionsSheet(invDocs, flagged, noCtry, istDate),
 		settlementsSheet(fees),
 		itcSheet(ent, fees),
+		register,
 	}
 	set := ReportSet{Entity: ent, Month: month}
 	for _, t := range tables {
