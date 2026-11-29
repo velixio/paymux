@@ -50,7 +50,7 @@ func (s *Service) bookVerification(ctx context.Context, tx store.Tx, sub store.S
 	}
 	p, a, err := s.core.CreateRenewalPayment(ctx, tx, core.RenewalInput{Kind: "mandate_setup", OrgID: sub.OrgID, AppID: sub.AppID,
 		Mode: sub.Mode, SubscriptionID: sub.ID, CustomerID: sub.CustomerID, Description: "Mandate verification", ReturnURL: sub.ReturnURL,
-		Metadata: sub.Metadata, Amount: setup.Amount, Currency: firstNonEmpty(setup.Currency, sub.Currency), ProviderAccountID: sub.ProviderAccountID})
+		Metadata: sub.Metadata, Amount: setup.Amount, Currency: firstNonEmpty(setup.Currency, sub.Currency), ProviderAccountID: sub.ProviderAccountID, Country: sub.Country})
 	if err != nil {
 		return err
 	}

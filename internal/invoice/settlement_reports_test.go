@@ -69,8 +69,8 @@ func TestSettlementAndITCReports(t *testing.T) {
 			files[f.Name] = string(f.CSV)
 			order = append(order, f.Name)
 		}
-		if n := len(order); n < 2 || order[n-2] != "settlements.csv" || order[n-1] != "itc_fees.csv" {
-			t.Fatalf("the new sheets are appended after the existing ones: %v", order)
+		if n := len(order); n < 3 || order[n-3] != "settlements.csv" || order[n-2] != "itc_fees.csv" || order[n-1] != "accountant_register.csv" {
+			t.Fatalf("the new sheets are appended after the existing ones, the accountant register last: %v", order)
 		}
 		wantSettlements := strings.Join([]string{
 			"settlement_id,provider,account,utr,status,settled_date,currency,amount,fees,fee_gst,payments,payment_fees,payment_fee_gst,fee_mismatch",

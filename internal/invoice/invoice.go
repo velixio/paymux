@@ -233,29 +233,126 @@ func (s *Service) OnPaymentSucceeded(ctx context.Context, tx store.Tx, p store.P
 // is merchant of record, the attempt is a duplicate, or the payment is a
 // mandate setup. It is idempotent per payment.
 func (s *Service) IssueForPayment(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer) (*store.Invoice, error) {
-	if a.Duplicate || p.Kind == "mandate_setup" {
-		return nil, nil
+	inv, _, err := s.issueForPayment(ctx, tx, p, a, c, s.now().UTC(), false)
+	return inv, err
+}
+
+// Why issueForPayment returned no new invoice. The empty string means it
+// issued one.
+const (
+	reasonDuplicate       = "duplicate_attempt"
+	reasonMandateSetup    = "mandate_setup"
+	reasonNotInvoiced     = "not_invoiced"
+	reasonMerchantOfRec   = "merchant_of_record"
+	reasonAlreadyInvoiced = "already_invoiced"
+	reasonNoCountry       = "no_country"
+	reasonAfterSeries     = "after_series"
+)
+
+// issueForPayment is the one path by which a payment gets its invoice, live
+// (issued = now) and backfilled (issued = when the payment was paid). With a
+// reason it returns no new invoice: the existing one for reasonAlreadyInvoiced,
+// else nil. A backfill differs from live issuance in two ways only: it ignores
+// the app's issue_invoices switch (it runs while live issuance is off), and an
+// invoice dated before the latest one of its series is refused
+// (reasonAfterSeries) instead of issued out of date order. Every other gate
+// is the same.
+func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
+	issued time.Time, backfill bool) (inv *store.Invoice, reason string, err error) {
+	if a.Duplicate {
+		return nil, reasonDuplicate, nil
+	}
+	if p.Kind == "mandate_setup" {
+		return nil, reasonMandateSetup, nil
 	}
 	prof, err := store.GetAppTaxProfile(ctx, tx, p.AppID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !prof.IssueInvoices) {
-		return nil, nil
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !prof.IssueInvoices && !backfill) {
+		return nil, reasonNotInvoiced, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	pa, err := store.GetProviderAccount(ctx, tx, a.ProviderAccountID)
 	if err != nil {
-		return nil, fmt.Errorf("invoice: provider account of attempt %s: %w", a.ID, err)
+		return nil, "", fmt.Errorf("invoice: provider account of attempt %s: %w", a.ID, err)
 	}
-	if pa.MerchantOfRecord || s.isMoR(pa.Connector) {
-		return nil, nil
+	if !pa.NotMerchantOfRecord && (pa.MerchantOfRecord || s.isMoR(pa.Connector)) {
+		return nil, reasonMerchantOfRec, nil
 	}
 	if existing, err := store.InvoicesForPayment(ctx, tx, p.ID); err != nil {
-		return nil, err
+		return nil, "", err
 	} else if len(existing) > 0 {
-		return &existing[0], nil
+		return &existing[0], reasonAlreadyInvoiced, nil
 	}
-	return s.issue(ctx, tx, p, a, c, prof, nil)
+	if backfill {
+		ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
+		if err != nil {
+			return nil, "", fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
+		}
+		// Lock the series before reading its latest date: a live invoice
+		// issued meanwhile takes its number under the same lock, so the date
+		// check and the number are atomic and a number is never given to an
+		// invoice dated before a lower-numbered one.
+		// A buyer with no country takes no number, whatever the series says,
+		// so the reason names what the operator must supply first.
+		cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
+		if country, err := buyerCountry(ctx, tx, p, c, cur); err != nil {
+			return nil, "", err
+		} else if country == "" {
+			return nil, reasonNoCountry, s.alertNoCountry(ctx, tx, p)
+		}
+		prefix, fy := invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued)
+		if err := store.LockDocumentSeries(ctx, tx, ent.ID, kindInvoice, prefix, fy); err != nil {
+			return nil, "", err
+		}
+		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, prefix, fy)
+		if err != nil {
+			return nil, "", err
+		}
+		// Dates are IST calendar days: a later hour of the same day is in order.
+		if ok && istDate(issued) < istDate(latest) {
+			return nil, reasonAfterSeries, nil
+		}
+	}
+	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if inv == nil {
+		return nil, reasonNoCountry, nil
+	}
+	return inv, "", nil
+}
+
+// buyerCountry is the buyer's country: the billing one, else the payment's,
+// else (a renewal) the subscription's. A rupee payment with none is an Indian
+// buyer's, as in billingform: the sale is domestic and the State defaults and
+// is flagged pos_defaulted. In a foreign currency the buyer is never assumed
+// Indian: the result is empty, nothing is issued (and no number is consumed),
+// and an alert lists the payment in the month's exceptions.
+func buyerCountry(ctx context.Context, q store.Queryer, p store.Payment, c store.Customer, cur string) (string, error) {
+	country := firstNonEmpty(c.Billing.Country, p.Country)
+	if strings.TrimSpace(country) == "" && p.SubscriptionID != "" {
+		sub, err := store.GetSubscription(ctx, q, p.SubscriptionID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+		country = sub.Country
+	}
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" && cur == "INR" {
+		country = "IN"
+	}
+	return country, nil
+}
+
+// invoicePrefix is the series prefix of a payment's invoices; test documents
+// never consume the live series.
+func invoicePrefix(prof store.AppTaxProfile, ent store.TaxEntity, mode string) string {
+	if mode == "test" {
+		return testSeriesPrefix
+	}
+	return firstNonEmpty(prof.InvoicePrefix, ent.InvoicePrefix, "INV")
 }
 
 // prorationLines returns the invoice lines: just line, or, when the
@@ -327,16 +424,17 @@ func (s *Service) prorationLines(ctx context.Context, tx store.Tx, p store.Payme
 	return out, nil
 }
 
-// issue writes a new invoice for the payment. IssueForPayment calls it once
-// per payment; ReissueInvoice calls it again with corrected billing details.
+// issue writes a new invoice for the payment, dated issued. issueForPayment
+// calls it once per payment; ReissueInvoice calls it again with corrected
+// billing details.
 func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
-	prof store.AppTaxProfile, extraFlags []string) (*store.Invoice, error) {
+	prof store.AppTaxProfile, issued time.Time, extraFlags []string) (*store.Invoice, error) {
 	ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
 	}
 
-	issued := s.now().UTC()
+	issued = issued.UTC()
 	cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
 	received := p.AmountReceived
 	if received <= 0 {
@@ -347,14 +445,21 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	if ent.LUTNumber != "" {
 		sup.LUT = &tax.LUT{Number: ent.LUTNumber, ValidFrom: ent.LUTValidFrom, ValidTo: ent.LUTValidTo}
 	}
-	rcp := tax.Recipient{GSTIN: c.Billing.GSTIN, StateCode: c.Billing.StateCode, Country: c.Billing.Country}
+	country, err := buyerCountry(ctx, tx, p, c, cur)
+	if err != nil {
+		return nil, err
+	}
+	if country == "" {
+		return nil, s.alertNoCountry(ctx, tx, p)
+	}
+	rcp := tax.Recipient{GSTIN: c.Billing.GSTIN, StateCode: c.Billing.StateCode, Country: country}
 	flags := slices.Clone(extraFlags)
 	cls, err := tax.Classify(sup, rcp, issued, cur != "INR")
 	if err != nil {
 		// Bad billing data must not stop a paid order from being invoiced:
 		// treat the recipient as unregistered with an unknown State, which
 		// the classifier defaults to the supplier State, and flag it.
-		rcp = tax.Recipient{Country: c.Billing.Country}
+		rcp = tax.Recipient{Country: country}
 		if cls, err = tax.Classify(sup, rcp, issued, cur != "INR"); err != nil {
 			return nil, err
 		}
@@ -373,22 +478,19 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 
 	fx, fxSource := "", ""
 	if cur != "INR" {
-		r, err := store.GetFXRate(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
+		r, _, src, ok, err := resolveFX(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
 		switch {
-		case err == nil:
-			fx, fxSource = r.Rate, r.Source
-		case errors.Is(err, store.ErrNotFound):
-			flags = append(flags, FlagFXPending) // alerted after the invoice is stored (alertInvoiceFlags)
-		default:
+		case err != nil:
 			return nil, err
+		case ok:
+			fx, fxSource = r, src
+		default:
+			flags = append(flags, FlagFXPending) // alerted after the invoice is stored (alertInvoiceFlags)
 		}
 	}
 
 	fy := tax.FiscalYear(issued)
-	prefix := firstNonEmpty(prof.InvoicePrefix, ent.InvoicePrefix, "INV")
-	if p.Mode == "test" {
-		prefix = testSeriesPrefix // test documents never consume the live series
-	}
+	prefix := invoicePrefix(prof, ent, p.Mode)
 	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindInvoice, prefix, fy)
 	if err != nil {
 		return nil, err

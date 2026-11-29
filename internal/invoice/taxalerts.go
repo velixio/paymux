@@ -24,6 +24,7 @@ const (
 	AlertExportIGST   = "tax.export_igst"
 	AlertFXPending    = "tax.fx_pending"
 	AlertCutoffPassed = "tax.credit_note_cutoff_passed"
+	AlertNoCountry    = "tax.no_country"
 )
 
 const alertPOSDefaultedMs = "the buyer gave no State: the place of supply defaulted to the supplier's State. Ask the buyer for it and reissue the invoice if it differs."
@@ -59,6 +60,14 @@ func (s *Service) alertInvoiceFlags(ctx context.Context, tx store.Tx, inv store.
 		}
 	}
 	return nil
+}
+
+// alertNoCountry queues the alert of a paid payment that got no invoice because
+// neither the billing details nor the payment say where the buyer is.
+func (s *Service) alertNoCountry(ctx context.Context, tx store.Tx, p store.Payment) error {
+	return s.enqueueAlert(ctx, tx, AlertNoCountry+":"+p.ID, alertPayload{Kind: AlertNoCountry,
+		Message: "payment " + p.ID + " has no buyer country, so no invoice was issued: the buyer is not assumed to be Indian. Get the country, then issue the invoice.",
+		Refs:    map[string]string{"payment": p.ID}})
 }
 
 // alertCutoffPassed queues the alert of a refund that could not be credit-noted.

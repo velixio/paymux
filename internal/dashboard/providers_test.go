@@ -453,3 +453,41 @@ func TestChoiceListIsGroupedTickedAndSavedAsAList(t *testing.T) {
 		t.Fatal("an unlisted choice was saved")
 	}
 }
+
+func TestProviderPageTogglesMerchantOfRecord(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		st := fakeconn.RegisterSchema("dashmor", providerSchema)
+		st.Locked(func() { st.LiveMerchantOfRecord = true })
+		pa := e.createProvider(st, `{"key_id":"k","key_secret":"s"}`)
+		page := "/dashboard/providers/" + pa.ID
+		owner := e.roleClient("admin")
+		body := e.pageOK(owner, page)
+		has(t, body, `action="`+page+`/mor"`, "Paymux issues the GST invoice (the provider is not merchant of record on this account)")
+		tok := csrfOf(t, body)
+
+		viewer := e.roleClient("viewer")
+		if r, _ := e.post(viewer, page+"/mor", url.Values{"csrf": {csrfOf(t, e.pageOK(viewer, page))}, "not_mor": {"1"}}); r.StatusCode != 403 {
+			t.Errorf("viewer: %d", r.StatusCode)
+		}
+		if r, _ := e.post(owner, page+"/mor", url.Values{"csrf": {tok}, "not_mor": {"1"}}); r.StatusCode != 200 {
+			t.Fatalf("owner: %d", r.StatusCode)
+		}
+		var got store.ProviderAccount
+		if err := e.db.Read(ctx, func(q store.Querier) (err error) { got, err = store.GetProviderAccount(ctx, q, pa.ID); return }); err != nil {
+			t.Fatal(err)
+		}
+		if !got.NotMerchantOfRecord {
+			t.Fatal("flag not set")
+		}
+		var before, after string
+		if err := e.db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT COALESCE(before,''), COALESCE(after,'') FROM audit_log WHERE action = 'provider_account.mor_override' AND target = ?", pa.ID).Scan(&before, &after)
+		}); err != nil {
+			t.Fatalf("audit row: %v", err)
+		}
+		if !strings.Contains(before, `"not_merchant_of_record":false`) || !strings.Contains(after, `"not_merchant_of_record":true`) {
+			t.Errorf("audit before %s after %s", before, after)
+		}
+	})
+}

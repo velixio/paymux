@@ -63,6 +63,9 @@ func TestMonthlyReportGolden(t *testing.T) {
 		var names []string
 		for _, f := range set.Files {
 			names = append(names, f.Name)
+			if f.Name == "accountant_register.csv" {
+				continue // lists payment ids, which are random: register_test.go covers it
+			}
 			golden := filepath.Join("testdata", "reports", "2026-10", f.Name)
 			if os.Getenv("UPDATE_GOLDEN") == "1" {
 				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
@@ -81,7 +84,7 @@ func TestMonthlyReportGolden(t *testing.T) {
 			}
 		}
 		wantNames := []string{"sales_register.csv", "b2b.csv", "b2cl.csv", "b2cs.csv", "exp.csv", "cdnr.csv", "cdnur.csv",
-			"sac_summary.csv", "documents_issued.csv", "exceptions.csv", "settlements.csv", "itc_fees.csv"}
+			"sac_summary.csv", "documents_issued.csv", "exceptions.csv", "settlements.csv", "itc_fees.csv", "accountant_register.csv"}
 		if strings.Join(names, ",") != strings.Join(wantNames, ",") {
 			t.Errorf("files = %v", names)
 		}

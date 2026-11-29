@@ -94,6 +94,14 @@ func TestTaxCommandsRejectBadInput(t *testing.T) {
 		{"unknown entity", []string{"app", "tax", "--app", "a", "--tax-entity", "29ZZZZZ0000Z1Z0"}, 2, "no tax entity"},
 		{"report bad month", []string{"report", "gst", "--entity", cliGSTIN, "--month", "oct", "--out", t.TempDir()}, 2, "YYYY-MM"},
 		{"report usage", []string{"report", "gst"}, 2, "usage"},
+		{"backfill usage", []string{"tax", "backfill-invoices"}, 2, "usage"},
+		{"backfill bad date", []string{"tax", "backfill-invoices", "--from", "1/10/2026"}, 2, "YYYY-MM-DD"},
+		{"issue-invoice usage", []string{"tax", "issue-invoice"}, 2, "usage"},
+		{"issue-invoice unknown payment", []string{"tax", "issue-invoice", "--payment", "pay_nope"}, 2, "no payment"},
+		{"issue-invoice bad country", []string{"tax", "issue-invoice", "--payment", "pay_nope", "--country", "USA"}, 2, "two-letter"},
+		{"fx import usage", []string{"tax", "fx", "import"}, 2, "usage"},
+		{"fx import missing file", []string{"tax", "fx", "import", "/nonexistent/rates.csv"}, 1, "no such file"},
+		{"tax unknown", []string{"tax", "nope"}, 2, "usage"},
 		{"fx bad rate", []string{"fx", "set", "--currency", "USD", "--date", "2026-10-17", "--rate", "-1"}, 2, "rate"},
 		{"fx inr", []string{"fx", "set", "--currency", "INR", "--date", "2026-10-17", "--rate", "1"}, 2, "foreign"},
 	}
@@ -137,4 +145,49 @@ func readDB(t *testing.T, dir string, fn func(q store.Querier)) {
 	}
 	defer db.Close()
 	_ = db.Read(context.Background(), func(q store.Querier) error { fn(q); return nil })
+}
+
+// The backfill is a dry run unless --apply is given; both print the reminder
+// to keep live issuance off, and an empty database has nothing to issue.
+func TestTaxBackfillInvoicesCommand(t *testing.T) {
+	dir := t.TempDir()
+	for _, apply := range []bool{false, true} {
+		args := []string{"tax", "backfill-invoices", "--from", "2026-10-01"}
+		if apply {
+			args = append(args, "--apply")
+		}
+		code, out, errs := runIn(dir, args...)
+		if code != 0 || !strings.Contains(out, "issuance switched off") || !strings.Contains(out, "0 invoices") {
+			t.Fatalf("apply=%t: %d out=%q err=%q", apply, code, out, errs)
+		}
+		if got := strings.Contains(out, "dry run"); got == apply {
+			t.Errorf("apply=%t: dry-run notice = %t", apply, got)
+		}
+	}
+}
+
+func TestTaxFXImportCommand(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(t.TempDir(), "rates.csv")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("date,currency,rate\n2026-10-01,USD,88.1000\n2026-10-02,USD,88.2000\n")
+	code, out, errs := runIn(dir, "tax", "fx", "import", file)
+	if code != 0 || !strings.Contains(out, "stored 2 FBIL rates") {
+		t.Fatalf("import: %d out=%q err=%q", code, out, errs)
+	}
+	readDB(t, dir, func(q store.Querier) {
+		r, err := store.GetFXRate(context.Background(), q, store.DefaultOrgID, "USD", "2026-10-02")
+		if err != nil || r.Rate != "88.2000" || r.Source != "fbil" {
+			t.Errorf("stored %+v %v", r, err)
+		}
+	})
+	write("date,currency,rate\n2026-10-01,USD,abc\n")
+	if code, _, errs := runIn(dir, "tax", "fx", "import", file); code != 1 || !strings.Contains(errs, "rate") {
+		t.Errorf("bad rate: %d %q", code, errs)
+	}
 }
