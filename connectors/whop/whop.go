@@ -61,7 +61,8 @@ const configSchema = `{
     "api_key": {"type": "string", "title": "API key", "minLength": 1, "x-secret": true},
     "company_id": {"type": "string", "title": "Company id (biz_...)", "minLength": 1},
     "webhook_secret": {"type": "string", "title": "Webhook secret (whsec_... or ws_...)", "minLength": 1, "x-secret": true, "x-webhook-secret": true},
-    "sandbox": {"type": "boolean", "title": "Use the Whop sandbox (sandbox.whop.com)", "default": false}
+    "sandbox": {"type": "boolean", "title": "Use the Whop sandbox (sandbox.whop.com)", "default": false},
+    "product_id": {"type": "string", "title": "Product id (prod_...): checkouts are made under this product, so the buyer's card statement shows its statement descriptor (empty: the company's)"}
   }
 }`
 
@@ -92,6 +93,9 @@ type config struct {
 	CompanyID     string `json:"company_id"`
 	WebhookSecret string `json:"webhook_secret"`
 	Sandbox       bool   `json:"sandbox"`
+	// ProductID puts checkouts under one product, whose custom statement
+	// descriptor names the charge on the buyer's card statement.
+	ProductID string `json:"product_id"`
 }
 
 type whop struct {
@@ -109,6 +113,9 @@ func New(raw json.RawMessage, deps connector.Deps) (connector.Connector, error) 
 	}
 	if cfg.APIKey == "" || cfg.CompanyID == "" {
 		return nil, errors.New("whop: api_key and company_id are required")
+	}
+	if cfg.ProductID = strings.TrimSpace(cfg.ProductID); cfg.ProductID != "" && !strings.HasPrefix(cfg.ProductID, "prod_") {
+		return nil, errors.New("whop: product_id is a product id such as prod_XXXX")
 	}
 	key := signingKey(cfg.WebhookSecret)
 	if cfg.WebhookSecret != "" && len(key) == 0 {
@@ -494,6 +501,7 @@ func (w *whop) CreateCheckout(ctx context.Context, req connector.CheckoutRequest
 		},
 		"metadata": map[string]string{"pay": req.PaymentID, "att": req.AttemptID, "app": req.AppID, "ref": req.ProviderRef},
 	}
+	w.setProduct(in["variant"].(map[string]any))
 	w.setRedirect(in, req.ProviderRef)
 	var out struct {
 		ID          string `json:"id"`
@@ -817,6 +825,13 @@ var _ connector.Refunder = (*whop)(nil)
 
 // setRedirect adds the return URL when it is https. Whop rejects any other
 // redirect_url, so local http setups rely on the poller and webhooks instead.
+// setProduct puts an inline variant under the configured product, if any.
+func (w *whop) setProduct(variant map[string]any) {
+	if w.cfg.ProductID != "" {
+		variant["product_id"] = w.cfg.ProductID
+	}
+}
+
 func (w *whop) setRedirect(in map[string]any, ref string) {
 	if u := w.deps.URLs.ReturnURL(ref); strings.HasPrefix(u, "https://") {
 		in["redirect_url"] = u

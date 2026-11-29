@@ -115,6 +115,7 @@ func (w *whop) CreateSubscriptionCheckout(ctx context.Context, req connector.Sub
 		"variant":    variant,
 		"metadata":   map[string]string{"sub": req.SubscriptionID, "ref": req.ProviderRef},
 	}
+	w.setProduct(variant)
 	w.setRedirect(in, req.ProviderRef)
 	var out struct {
 		ID          string `json:"id"`
