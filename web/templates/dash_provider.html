@@ -38,6 +38,15 @@
 </form>{{end}}
 </section>
 {{end}}
+{{if .MoRSwitch}}<section class="webhook-config" aria-labelledby="provider-mor-title">
+<h3 id="provider-mor-title">Invoices</h3>
+<p class="{{if .NotMoR}}notice{{else}}muted{{end}}">Paymux issues the GST invoice (the provider is not merchant of record on this account): {{if .NotMoR}}on{{else}}off{{end}}.</p>
+{{if and .CanManage (not .Unavailable)}}<form method="post" action="/dashboard/providers/{{.ID}}/mor" class="webhook-action">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .NotMoR}}<input type="hidden" name="not_mor" value="0"><button class="btn" type="submit">Stop issuing invoices</button>{{else}}<input type="hidden" name="not_mor" value="1"><button class="btn" type="submit">Issue GST invoices</button>{{end}}
+</form>{{end}}
+</section>
+{{end}}
 <section class="webhook-config" aria-labelledby="provider-webhook-title">
 <h3 id="provider-webhook-title">Webhook</h3>
 <div class="webhook-url"><code class="wrap">{{.Webhook}}</code><button type="button" class="btn small" data-copy="{{.Webhook}}">Copy</button></div>

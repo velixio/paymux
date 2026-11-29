@@ -438,6 +438,22 @@ func (s *Service) LinkApp(ctx context.Context, actor audit.Actor, sc core.OrgSco
 	})
 }
 
+// SetNotMerchantOfRecord marks the account as one whose provider is not
+// merchant of record (on), or clears the mark, and audits the change.
+func (s *Service) SetNotMerchantOfRecord(ctx context.Context, actor audit.Actor, sc core.OrgScope, accountID string, on bool) error {
+	pa, err := s.Account(ctx, sc, accountID)
+	if err != nil {
+		return err
+	}
+	return s.o.DB.Write(ctx, func(tx store.Tx) error {
+		if err := store.SetProviderAccountNotMoR(ctx, tx, accountID, on, s.o.Now().UTC()); err != nil {
+			return notFound(err, "provider account")
+		}
+		return audit.Record(ctx, tx, audit.Entry{OrgID: sc.OrgID, Actor: actor, Action: "provider_account.mor_override", Target: accountID,
+			Before: map[string]bool{"not_merchant_of_record": pa.NotMerchantOfRecord}, After: map[string]bool{"not_merchant_of_record": on}})
+	})
+}
+
 // LoadKnownSecrets hands the secret config values of every stored account to
 // Options.KnownSecrets, without building any connector. Call it at start-up, so
 // the redactor knows the secrets before the first use of an account. An account
