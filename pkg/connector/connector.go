@@ -219,6 +219,16 @@ type Capturer interface {
 	Void(ctx context.Context, ref PaymentRef) (PaymentSnapshot, error)
 }
 
+// CheckoutCloser is implemented by connectors whose checkout stays payable
+// after a payment: a hosted link that takes card after card until it is
+// closed. CloseCheckout makes the checkout ref.ProviderOrderID take no new
+// payment; payments made on it keep working (capture, void, refund, lookup).
+// It is idempotent: a checkout already closed, or one the provider no longer
+// knows, is no error.
+type CheckoutCloser interface {
+	CloseCheckout(ctx context.Context, ref PaymentRef) error
+}
+
 // HoldState is whether a provider account holds every new payment for
 // Paymux's decision (HoldManager).
 type HoldState struct {

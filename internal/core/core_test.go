@@ -724,12 +724,31 @@ func TestRefundSubmitJobHandlerIsRegistered(t *testing.T) {
 		if _, err := e.svc.CreateRefund(ctx, core.CreateRefundInput{Scope: e.scope, Actor: audit.System, InitiatedBy: "api", PaymentID: p.ID}); err != nil {
 			t.Fatal(err)
 		}
+		// The capture also queued checkout.close, which the checkout service handles.
 		n, err := e.q.RunOnce(ctx)
-		if err != nil || n != 1 {
+		if err != nil || n < 1 {
 			t.Fatalf("RunOnce n=%d err=%v", n, err)
 		}
 		if e.count("SELECT COUNT(*) FROM jobs WHERE kind = 'refund.submit' AND state = 'done'") != 1 {
 			t.Error("refund.submit did not complete")
+		}
+	})
+}
+
+// A payment that takes no more payments (paid here) queues the closing of its
+// checkouts; a declined card does not, so the buyer can try again on the page.
+func TestPaidPaymentQueuesCheckoutClose(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		declined := e.payment(100)
+		e.apply(e.attempt(declined.ID).ID, core.Snapshot{Status: state.AttemptFailed, FailureCode: "card_declined", Method: "card"})
+		paid := e.payment(100)
+		e.apply(e.attempt(paid.ID).ID, captured(100))
+		q := "SELECT COUNT(*) FROM jobs WHERE kind = 'checkout.close' AND payload LIKE ?"
+		if n := e.count(q, "%"+declined.ID+"%"); n != 0 {
+			t.Errorf("declined payment queued %d checkout.close jobs", n)
+		}
+		if n := e.count(q, "%"+paid.ID+"%"); n != 1 {
+			t.Errorf("paid payment queued %d checkout.close jobs, want 1", n)
 		}
 	})
 }
