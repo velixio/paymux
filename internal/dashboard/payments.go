@@ -39,6 +39,9 @@ type payRow struct {
 	// Proxy is "VPN", "Proxy" or "Tor" when the IP lookup says an IP that
 	// opened the checkout is one, else "".
 	Proxy string
+	// Flag is the country flag of the first checkout IP the lookup placed,
+	// shown from creation until the card's billing country replaces it.
+	Flag, FlagTitle string
 }
 
 type payFilter struct{ App, Status, Q, From, To, Currency, Country, Tag string }
@@ -241,6 +244,9 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		}
 		if ips, infos, err := d.o.Core.CheckoutIPs(r.Context(), p.ID); err == nil {
 			row.Proxy = checkoutProxy(ips, infos)
+			if row.Risk == nil || row.Risk.Flag == "" {
+				row.Flag, row.FlagTitle = checkoutFlag(ips, infos)
+			}
 		}
 		if p.CustomerID != "" {
 			_ = d.o.DB.Read(r.Context(), func(q store.Querier) error {
@@ -279,6 +285,17 @@ func checkoutProxy(ips []store.CheckoutIP, infos map[string]iprep.Info) string {
 		}
 	}
 	return ""
+}
+
+// checkoutFlag is the flag of the first IP that opened the checkout whose
+// country the IP lookup knows, with a title naming it; "" when none is known.
+func checkoutFlag(ips []store.CheckoutIP, infos map[string]iprep.Info) (flag, title string) {
+	for _, c := range ips {
+		if flag, name := countryFlag(infos[c.IP].Country); flag != "" {
+			return flag, "Buyer IP in " + name
+		}
+	}
+	return "", ""
 }
 
 func paymentProviderMark(name string) string {

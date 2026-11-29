@@ -31,3 +31,14 @@ func TestCheckoutProxySumsUpTheCheckoutIPs(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckoutFlagIsTheFirstPlacedCheckoutIP(t *testing.T) {
+	ips := []store.CheckoutIP{{IP: "10.0.0.1"}, {IP: "8.8.8.8"}, {IP: "1.1.1.1"}}
+	infos := map[string]iprep.Info{"8.8.8.8": {Country: "DE"}, "1.1.1.1": {Country: "US"}}
+	if flag, title := checkoutFlag(ips, infos); flag != "🇩🇪" || title != "Buyer IP in Germany" {
+		t.Errorf("got %q %q, want the German flag", flag, title)
+	}
+	if flag, title := checkoutFlag(ips[:1], infos); flag != "" || title != "" {
+		t.Errorf("unplaced IP: got %q %q, want none", flag, title)
+	}
+}
