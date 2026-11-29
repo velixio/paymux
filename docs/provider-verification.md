@@ -508,6 +508,11 @@ adjustment and notification-setting permissions.
   is signed again with a fresh `ts` (the connector allows five minutes).
 - [ ] **Configure webhook**: creating and updating a notification destination
   with the API key's permissions, and the returned `endpoint_secret_key`.
+- [ ] **Paddle.js on the pay page** (`checkoutAction`, `pay_sdk.html`): with a
+  client-side token, a transaction created without `checkout.url`, the overlay
+  opened by `Paddle.Checkout.open({transactionId})`, `successUrl` back to the
+  return URL, and the page's content security policy (cdn, buy and
+  checkout-service hosts).
 - [ ] **Subscriptions** (`subscriptions.go`): a recurring non-catalog price in
   a checkout transaction; that `custom_data` reaches the subscription and its
   renewal transactions; that `transaction.completed` (not `transaction.paid`)

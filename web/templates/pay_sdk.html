@@ -24,8 +24,23 @@
       .catch(function (err) { if (!err || err.code !== "widget_closed") { console.error(err); } })
       .finally(function () { try { widget.close(); } catch (e) {} });
   }
+  {{/* Paddle.js v2 (Paddle.Environment.set, Paddle.Initialize once, Paddle.Checkout.open with a transactionId); successUrl is Paymux's return URL, which fetches the transaction and trusts nothing in it. */}}
+  var paddleReady = false;
+  function openPaddle() {
+    if (!window.Paddle) { return; }
+    if (!paddleReady) {
+      if (options.environment === "sandbox") { window.Paddle.Environment.set("sandbox"); }
+      window.Paddle.Initialize({token: options.token});
+      paddleReady = true;
+    }
+    var co = {transactionId: options.transaction_id, settings: {displayMode: "overlay"}};
+    if (options.success_url) { co.settings.successUrl = options.success_url; }
+    if (options.email) { co.customer = {email: options.email}; }
+    window.Paddle.Checkout.open(co);
+  }
   function open() {
     if (launcher === "razorpay" && window.Razorpay) { new window.Razorpay(options).open(); return; }
+    if (launcher === "paddle") { openPaddle(); return; }
     if (launcher === "zoho") { openZoho(); return; }
     if (launcher === "cashfree" && window.Cashfree) {
       // Cashfree redirects this tab to the order's return URL when done.

@@ -54,11 +54,12 @@ const (
 const configSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["api_key", "checkout_url"],
+  "required": ["api_key"],
   "additionalProperties": false,
   "properties": {
     "api_key": {"type": "string", "title": "API key (pdl_live_apikey_... or pdl_sdbx_apikey_...), with transaction.read, transaction.write, adjustment.read, adjustment.write, subscription.read, subscription.write and notification_setting.read/write", "minLength": 1, "x-secret": true},
     "checkout_url": {"type": "string", "title": "Payment link page (https://...). Must be your Paddle default payment link, or another page on a domain approved under Paddle > Settings > Website approval, and the page must include Paddle.js. Paddle appends ?_ptxn=<transaction> to it. Sandbox and live have separate default payment links.", "pattern": "^https://", "minLength": 9},
+    "client_token": {"type": "string", "title": "Client-side token (test_... or live_...). With it, Paymux opens the Paddle checkout on its own pay page, as it does for Razorpay: approve Paymux's domain in Paddle and set a Paymux page as the default payment link. Without it, set the payment link page instead.", "pattern": "^(test|live)_[A-Za-z0-9]+$"},
     "webhook_secret": {"type": "string", "title": "Notification destination secret key (pdl_ntfset_...)", "minLength": 1, "x-secret": true, "x-webhook-secret": true},
     "tax_category": {"type": "string", "title": "Tax category of the product Paddle sells (must be enabled on your Paddle account)", "enum": ["standard", "digital-goods", "ebooks", "implementation-services", "professional-services", "saas", "software-programming-services", "training-services", "website-hosting"], "default": "standard"},
     "sandbox": {"type": "boolean", "title": "Use the Paddle sandbox (sandbox-api.paddle.com)", "default": false}
@@ -107,6 +108,7 @@ func init() { connector.Register("paddle", New, info) }
 type config struct {
 	APIKey        string `json:"api_key"`
 	CheckoutURL   string `json:"checkout_url"`
+	ClientToken   string `json:"client_token"`
 	WebhookSecret string `json:"webhook_secret"`
 	TaxCategory   string `json:"tax_category"`
 	Sandbox       bool   `json:"sandbox"`
@@ -116,7 +118,7 @@ type paddle struct {
 	cfg    config
 	deps   connector.Deps
 	http   *http.Client
-	origin string // https://host[:port] of cfg.CheckoutURL
+	origin string // https://host[:port] of cfg.CheckoutURL; empty when the pay page opens the checkout
 }
 
 // New is the connector.Factory for Paddle.
@@ -125,8 +127,8 @@ func New(raw json.RawMessage, deps connector.Deps) (connector.Connector, error) 
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("paddle: invalid config: %w", err)
 	}
-	if cfg.APIKey == "" || cfg.CheckoutURL == "" {
-		return nil, errors.New("paddle: api_key and checkout_url are required")
+	if cfg.APIKey == "" || (cfg.CheckoutURL == "" && cfg.ClientToken == "") {
+		return nil, errors.New("paddle: api_key and either client_token or checkout_url are required")
 	}
 	// A key says which system it belongs to; a mismatch would send live
 	// credentials to the sandbox host (or the reverse) and fail with a vague 403.
@@ -135,14 +137,23 @@ func New(raw json.RawMessage, deps connector.Deps) (connector.Connector, error) 
 		return nil, errors.New("paddle: this is a sandbox API key; turn on the sandbox setting, or use a live key")
 	case strings.HasPrefix(cfg.APIKey, "pdl_live_") && cfg.Sandbox:
 		return nil, errors.New("paddle: this is a live API key; turn off the sandbox setting, or use a sandbox key")
+	case strings.HasPrefix(cfg.ClientToken, "test_") && !cfg.Sandbox:
+		return nil, errors.New("paddle: this is a sandbox client-side token; turn on the sandbox setting, or use a live token")
+	case strings.HasPrefix(cfg.ClientToken, "live_") && cfg.Sandbox:
+		return nil, errors.New("paddle: this is a live client-side token; turn off the sandbox setting, or use a sandbox token")
+	case cfg.ClientToken != "" && !validClientToken(cfg.ClientToken):
+		return nil, errors.New("paddle: client_token must be a client-side token (test_... or live_...), not an API key")
 	}
-	u, err := url.Parse(cfg.CheckoutURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return nil, errors.New("paddle: checkout_url must be an https URL of your default payment link page")
-	}
-	origin := "https://" + strings.ToLower(u.Host)
-	if _, err := netip.ParseAddr(u.Hostname()); err == nil || !connector.ValidOrigin(origin) {
-		return nil, errors.New("paddle: checkout_url must be on a public domain name of yours, not an address or localhost")
+	origin := ""
+	if cfg.ClientToken == "" {
+		u, err := url.Parse(cfg.CheckoutURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return nil, errors.New("paddle: checkout_url must be an https URL of your default payment link page")
+		}
+		origin = "https://" + strings.ToLower(u.Host)
+		if _, err := netip.ParseAddr(u.Hostname()); err == nil || !connector.ValidOrigin(origin) {
+			return nil, errors.New("paddle: checkout_url must be on a public domain name of yours, not an address or localhost")
+		}
 	}
 	if cfg.TaxCategory == "" {
 		cfg.TaxCategory = "standard"
@@ -163,7 +174,78 @@ func (p *paddle) Info() connector.Info {
 // CheckoutHosts implements connector.CheckoutHoster: the customer is sent to
 // the merchant's own payment link page, never to a Paddle host.
 func (p *paddle) CheckoutHosts() connector.CheckoutHosts {
+	if p.cfg.ClientToken != "" {
+		// Paddle.js on the pay page: the script, the checkout frame and the
+		// checkout service it talks to, for live and the sandbox.
+		return connector.CheckoutHosts{
+			Script:  []string{"https://cdn.paddle.com"},
+			Frame:   []string{"https://buy.paddle.com", "https://sandbox-buy.paddle.com"},
+			Connect: []string{"https://checkout-service.paddle.com", "https://sandbox-checkout-service.paddle.com", "https://cdn.paddle.com"},
+			Img:     []string{"https://cdn.paddle.com"},
+		}
+	}
 	return connector.CheckoutHosts{Redirect: []string{p.origin}}
+}
+
+// validClientToken: Paddle client-side tokens are test_ or live_ and a run of
+// letters and digits; an API key (pdl_...) must never reach a browser.
+func validClientToken(t string) bool {
+	rest, ok := strings.CutPrefix(t, "test_")
+	if !ok {
+		rest, ok = strings.CutPrefix(t, "live_")
+	}
+	if !ok || rest == "" {
+		return false
+	}
+	for _, r := range rest {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// paddleJS is the Paddle.js v2 script the pay page loads.
+const paddleJS = "https://cdn.paddle.com/paddle/v2/paddle.js"
+
+// checkoutAction is how the customer pays transaction txn. With a client-side
+// token the pay page opens Paddle.js for it and sends the customer back to
+// Paymux's return URL when the checkout completes; otherwise the customer goes
+// to checkoutURL, the payment link page with ?_ptxn=.
+func (p *paddle) checkoutAction(txn, checkoutURL, providerRef, email string) (connector.NextAction, error) {
+	if p.cfg.ClientToken != "" {
+		opts := map[string]any{"token": p.cfg.ClientToken, "transaction_id": txn}
+		if p.cfg.Sandbox {
+			opts["environment"] = "sandbox"
+		}
+		if p.deps.URLs != nil {
+			back := p.deps.URLs.ReturnURL(providerRef)
+			if back != "" {
+				sep := "?"
+				if strings.Contains(back, "?") {
+					sep = "&"
+				}
+				opts["success_url"] = back + sep + "_ptxn=" + url.QueryEscape(txn)
+			}
+		}
+		if email != "" {
+			opts["email"] = email
+		}
+		return connector.NextAction{Kind: connector.ActionSDK, ScriptURL: paddleJS, Options: opts}, nil
+	}
+	if checkoutURL == "" {
+		return connector.NextAction{}, errors.New("paddle: transaction response lacks checkout.url (is a default payment link set in Paddle?)")
+	}
+	return connector.NextAction{Kind: connector.ActionRedirect, URL: checkoutURL}, nil
+}
+
+// checkoutField is the transaction's checkout object: the payment link page
+// when the customer is sent there; none when Paddle.js opens on the pay page
+// (Paddle then uses the account's default payment link for its own links).
+func (p *paddle) checkoutField(in map[string]any) {
+	if p.cfg.ClientToken == "" {
+		in["checkout"] = map[string]string{"url": p.cfg.CheckoutURL}
+	}
 }
 
 var _ connector.CheckoutHoster = (*paddle)(nil)
@@ -378,8 +460,8 @@ func (p *paddle) CreateCheckout(ctx context.Context, req connector.CheckoutReque
 		"currency_code":   req.Currency,
 		"collection_mode": "automatic",
 		"custom_data":     map[string]string{"ref": req.ProviderRef, "pay": req.PaymentID, "att": req.AttemptID, "app": req.AppID},
-		"checkout":        map[string]string{"url": p.cfg.CheckoutURL},
 	}
+	p.checkoutField(in)
 	var out struct {
 		Data struct {
 			ID       string `json:"id"`
@@ -391,13 +473,18 @@ func (p *paddle) CreateCheckout(ctx context.Context, req connector.CheckoutReque
 	if err := p.do(ctx, "POST", "/transactions", nil, in, &out); err != nil {
 		return connector.CheckoutResult{}, err
 	}
-	if out.Data.ID == "" || out.Data.Checkout == nil || out.Data.Checkout.URL == "" {
-		return connector.CheckoutResult{}, errors.New("paddle: transaction response lacks id or checkout.url (is a default payment link set in Paddle?)")
+	if out.Data.ID == "" {
+		return connector.CheckoutResult{}, errors.New("paddle: transaction response lacks an id")
 	}
-	return connector.CheckoutResult{
-		ProviderOrderID: out.Data.ID,
-		NextAction:      connector.NextAction{Kind: connector.ActionRedirect, URL: out.Data.Checkout.URL},
-	}, nil
+	link := ""
+	if out.Data.Checkout != nil {
+		link = out.Data.Checkout.URL
+	}
+	action, err := p.checkoutAction(out.Data.ID, link, req.ProviderRef, req.Customer.Email)
+	if err != nil {
+		return connector.CheckoutResult{}, err
+	}
+	return connector.CheckoutResult{ProviderOrderID: out.Data.ID, NextAction: action}, nil
 }
 
 // HandleReturn: nothing on the customer's return is signed, so it only echoes

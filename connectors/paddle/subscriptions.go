@@ -135,8 +135,8 @@ func (p *paddle) CreateSubscriptionCheckout(ctx context.Context, req connector.S
 		"currency_code":   req.Currency,
 		"collection_mode": "automatic",
 		"custom_data":     map[string]string{"ref": req.ProviderRef, "sub": req.SubscriptionID},
-		"checkout":        map[string]string{"url": p.cfg.CheckoutURL},
 	}
+	p.checkoutField(in)
 	var out struct {
 		Data struct {
 			ID       string `json:"id"`
@@ -148,14 +148,21 @@ func (p *paddle) CreateSubscriptionCheckout(ctx context.Context, req connector.S
 	if err := p.do(ctx, "POST", "/transactions", nil, in, &out); err != nil {
 		return connector.CheckoutResult{}, err
 	}
-	if out.Data.ID == "" || out.Data.Checkout == nil || out.Data.Checkout.URL == "" {
-		return connector.CheckoutResult{}, errors.New("paddle: transaction response lacks id or checkout.url (is a default payment link set in Paddle?)")
+	if out.Data.ID == "" {
+		return connector.CheckoutResult{}, errors.New("paddle: transaction response lacks an id")
+	}
+	link := ""
+	if out.Data.Checkout != nil {
+		link = out.Data.Checkout.URL
+	}
+	action, err := p.checkoutAction(out.Data.ID, link, req.ProviderRef, req.Customer.Email)
+	if err != nil {
+		return connector.CheckoutResult{}, err
 	}
 	// ProviderOrderID is the transaction: the subscription id is not known
 	// until the customer pays. Notifications carry the provider_ref (from
 	// custom_data) so the subscription can be linked.
-	return connector.CheckoutResult{ProviderOrderID: out.Data.ID,
-		NextAction: connector.NextAction{Kind: connector.ActionRedirect, URL: out.Data.Checkout.URL}}, nil
+	return connector.CheckoutResult{ProviderOrderID: out.Data.ID, NextAction: action}, nil
 }
 
 func (p *paddle) getSubscription(ctx context.Context, id string) (subscriptionEntity, error) {
