@@ -135,6 +135,9 @@ type provForm struct {
 	// reported, what Paymux wants, and whether the two differ.
 	HoldAvailable, HoldOn, HoldWanted, HoldDrift bool
 	HoldDetail, HoldError                        string
+	// MoRSwitch shows the "not merchant of record" switch, which only a
+	// merchant-of-record connector's account has; NotMoR is its state.
+	MoRSwitch, NotMoR bool
 }
 
 func (d *Dashboard) routesProviders() {
@@ -147,6 +150,7 @@ func (d *Dashboard) routesProviders() {
 	m.HandleFunc("POST "+prefix+"/providers/{id}/apps", d.authed(authz.ProviderAccountManage, d.recent(d.providerLink)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/test", d.authed(authz.ProviderAccountManage, d.providerTest))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/hold", d.authed(authz.ProviderAccountManage, d.recent(d.providerHold)))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/mor", d.authed(authz.ProviderAccountManage, d.recent(d.providerMoR)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/configure", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookConfigure)))
 	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/secret", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookSecret)))
 	d.routesOAuth()
@@ -574,6 +578,7 @@ func (d *Dashboard) renderProvider(w http.ResponseWriter, r *http.Request, s *se
 			}
 		}
 	}
+	f.MoRSwitch, f.NotMoR = pa.MerchantOfRecord || (known && info.MerchantOfRecord), pa.NotMerchantOfRecord
 	f.Purposes = checks([]string{"one_time", "subscription"}, pa.EnabledPurposes)
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		for _, a := range apps {
@@ -712,6 +717,29 @@ func (d *Dashboard) providerHold(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	if st.Detail != "" {
 		msg += " " + st.Detail
+	}
+	d.renderProvider(w, r, s, http.StatusOK, "", msg, true, nil)
+}
+
+// providerMoR sets whether the provider is not merchant of record on this
+// account, so Paymux issues GST invoices for its payments.
+func (d *Dashboard) providerMoR(w http.ResponseWriter, r *http.Request, s *session) {
+	pa, scope, ok := d.loadProvider(w, r, s)
+	if !ok {
+		return
+	}
+	on := r.PostForm.Get("not_mor") == "1"
+	if err := d.o.Connectors.SetNotMerchantOfRecord(r.Context(), s.auditActor(), scope, pa.ID, on); err != nil {
+		if errors.Is(err, core.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		d.fail(w, err)
+		return
+	}
+	msg := "Paymux no longer issues GST invoices for this account's payments."
+	if on {
+		msg = "Paymux now issues GST invoices for this account's payments."
 	}
 	d.renderProvider(w, r, s, http.StatusOK, "", msg, true, nil)
 }

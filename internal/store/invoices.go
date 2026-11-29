@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -348,4 +350,143 @@ func DocumentSends(ctx context.Context, q Queryer, kind, docID string) ([]Docume
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// capturedAttemptJoin joins the attempts that took a payment's money (captured
+// and not a duplicate) to payments p as a.
+const capturedAttemptJoin = `payment_attempts a ON a.payment_id = p.id AND a.status = 'captured' AND a.duplicate = 0`
+
+// ledgerPaidAt is when the payment's capture was booked: the earliest charge
+// entry of the ledger (NULL when there is none). A payment has no paid_at
+// column, and an attempt's updated_at is rewritten by later enrichment, so the
+// ledger entry is the paid time; without one the earliest captured attempt's
+// updated_at stands in. The no-country exceptions and the invoice
+// backfill both date a payment this way, so the register and the exceptions
+// agree.
+const ledgerPaidAt = `(SELECT MIN(l.occurred_at) FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge')`
+
+// buyerCountrySQL is the buyer's country of a payment p, as the invoice takes
+// it: the payment's own, else the customer's billing country (c), else the
+// subscription's (sub), else IN for a payment received in rupees (a is its
+// captured attempt), else empty. Invoice issuance, the no-country exceptions
+// and the register all use it, so they agree.
+const buyerCountrySQL = `COALESCE(NULLIF(p.country, ''), NULLIF(c.billing_country, ''), NULLIF(sub.country, ''),
+		CASE WHEN COALESCE(NULLIF(a.currency_received, ''), p.currency) = 'INR' THEN 'IN' ELSE '' END)`
+
+// UninvoicedPayment is a paid live payment that has no invoice, as
+// TaxUninvoicedPayments lists it.
+type UninvoicedPayment struct {
+	PaymentID, AppID string
+	PaidAt           time.Time // when its attempt was captured
+	// NoCountry is true when no buyer country is known (see buyerCountrySQL).
+	NoCountry bool
+	// The provider account that took the payment: a merchant-of-record account
+	// issues no invoice by design, which the caller decides from the connector.
+	Connector                             string
+	MerchantOfRecord, NotMerchantOfRecord bool
+}
+
+// TaxUninvoicedPayments lists the succeeded live payments of the apps with a tax
+// profile under the tax entity (whether or not they issue invoices now,
+// as PaidLivePayments does, so a backfill run with live issuance off agrees),
+// captured in [from, to), that have no invoice. It is derived from the data, so
+// a payment drops out of the list as soon as it gets an invoice. NoCountry says
+// whether the buyer's country is unknown; a rupee payment's buyer is Indian.
+func TaxUninvoicedPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedPayment, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, p.app_id, COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record,
+			MIN(CASE WHEN `+buyerCountrySQL+` = '' THEN 1 ELSE 0 END)
+		FROM payments p
+		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.tax_entity_id = ?
+		JOIN `+capturedAttemptJoin+`
+		JOIN provider_accounts pa ON pa.id = a.provider_account_id
+		LEFT JOIN customers c ON c.id = p.customer_id
+		LEFT JOIN subscriptions sub ON sub.id = p.subscription_id
+		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
+			AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)
+		GROUP BY p.id, p.app_id, pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+		HAVING COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) >= ? AND COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) < ?
+		ORDER BY COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), p.id`, entityID, ms(from), ms(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UninvoicedPayment
+	for rows.Next() {
+		var u UninvoicedPayment
+		var at int64
+		var noCountry int
+		if err := rows.Scan(&u.PaymentID, &u.AppID, &at, &u.Connector, &u.MerchantOfRecord, &u.NotMerchantOfRecord, &noCountry); err != nil {
+			return nil, err
+		}
+		u.PaidAt, u.NoCountry = fromMS(at), noCountry != 0
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// PaidPayment is a succeeded live payment of an app with a tax profile, with
+// the attempt that took the money and when it did.
+type PaidPayment struct {
+	// AttemptID is the attempt the capture's charge entry belongs to, else the earliest captured one.
+	PaymentID, AttemptID, AppID string
+	PaidAt                      time.Time // the capture's ledger entry, else the earliest captured attempt's updated_at
+}
+
+// PaidLivePayments lists the succeeded live payments (not mandate setups) of
+// the apps that have a tax profile (whether or not they issue invoices now),
+// paid at or after from, in payment order: by paid time, then payment id. Payments with or without an invoice are listed.
+func PaidLivePayments(ctx context.Context, q Queryer, from time.Time) ([]PaidPayment, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.app_id, COALESCE(`+ledgerPaidAt+`, a.updated_at)
+		FROM payments p
+		JOIN app_tax_profiles t ON t.app_id = p.app_id
+		JOIN `+capturedAttemptJoin+`
+		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
+		ORDER BY p.id,
+			CASE WHEN EXISTS (SELECT 1 FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge' AND l.attempt_id = a.id) THEN 0 ELSE 1 END,
+			COALESCE(`+ledgerPaidAt+`, a.updated_at), a.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PaidPayment
+	for rows.Next() {
+		var pp PaidPayment
+		var at int64
+		if err := rows.Scan(&pp.PaymentID, &pp.AttemptID, &pp.AppID, &at); err != nil {
+			return nil, err
+		}
+		pp.PaidAt = fromMS(at)
+		if n := len(out); n > 0 && out[n-1].PaymentID == pp.PaymentID {
+			continue // a later captured attempt of the same payment
+		}
+		out = append(out, pp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	kept := out[:0]
+	for _, pp := range out {
+		if !pp.PaidAt.Before(from) {
+			kept = append(kept, pp)
+		}
+	}
+	sort.SliceStable(kept, func(i, j int) bool {
+		if !kept[i].PaidAt.Equal(kept[j].PaidAt) {
+			return kept[i].PaidAt.Before(kept[j].PaidAt)
+		}
+		return kept[i].PaymentID < kept[j].PaymentID
+	})
+	return kept, nil
+}
+
+// LatestInvoiceDate is the latest issued_at in an invoice series (tax entity,
+// prefix and fiscal year); ok is false for a series with no invoice.
+func LatestInvoiceDate(ctx context.Context, q Queryer, entityID, prefix, fiscalYear string) (t time.Time, ok bool, err error) {
+	var at sql.NullInt64
+	err = q.QueryRowContext(ctx, `SELECT MAX(issued_at) FROM invoices WHERE tax_entity_id = ? AND series_prefix = ? AND fiscal_year = ?`,
+		entityID, prefix, fiscalYear).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, false, err
+	}
+	return fromMS(at.Int64), true, nil
 }

@@ -110,8 +110,11 @@ type ProviderAccount struct {
 	MerchantOfRecord bool
 	// HoldAll is the operator's wish that the provider holds every new payment
 	// for Paymux's decision (connector.HoldManager).
-	HoldAll   bool
-	CreatedAt time.Time
+	HoldAll bool
+	// NotMerchantOfRecord is the operator's override: the provider is not
+	// merchant of record on this account, so Paymux issues the GST invoices.
+	NotMerchantOfRecord bool
+	CreatedAt           time.Time
 }
 
 // InsertProviderAccount inserts pa. Nil currency or purpose lists store [] and
@@ -124,28 +127,29 @@ func InsertProviderAccount(ctx context.Context, tx Tx, pa ProviderAccount) error
 	}
 	pur, _ := json.Marshal(purposes)
 	_, err := tx.ExecContext(ctx, `INSERT INTO provider_accounts (id, org_id, mode, connector, name, config_enc, status,
-		statement_descriptor, provider_gstin, accepted_currencies, enabled_purposes, merchant_of_record, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pa.ID, pa.OrgID, pa.Mode, pa.Connector, pa.Name, pa.ConfigEnc,
+		statement_descriptor, provider_gstin, accepted_currencies, enabled_purposes, merchant_of_record, not_merchant_of_record, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pa.ID, pa.OrgID, pa.Mode, pa.Connector, pa.Name, pa.ConfigEnc,
 		pa.Status, nullIfEmpty(pa.StatementDescriptor), nullIfEmpty(pa.ProviderGSTIN), string(cur), string(pur),
-		boolInt(pa.MerchantOfRecord), ms(pa.CreatedAt), ms(pa.CreatedAt))
+		boolInt(pa.MerchantOfRecord), boolInt(pa.NotMerchantOfRecord), ms(pa.CreatedAt), ms(pa.CreatedAt))
 	return err
 }
 
 const providerAccountCols = `id, org_id, mode, connector, name, config_enc, status, COALESCE(statement_descriptor,''),
-	COALESCE(provider_gstin,''), accepted_currencies, enabled_purposes, merchant_of_record, hold_all, created_at`
+	COALESCE(provider_gstin,''), accepted_currencies, enabled_purposes, merchant_of_record, hold_all, not_merchant_of_record, created_at`
 
 func scanProviderAccount(row interface{ Scan(...any) error }) (ProviderAccount, error) {
 	var pa ProviderAccount
 	var cur, pur string
 	var created int64
-	var mor, hold int
+	var mor, hold, notMoR int
 	err := row.Scan(&pa.ID, &pa.OrgID, &pa.Mode, &pa.Connector, &pa.Name, &pa.ConfigEnc, &pa.Status,
-		&pa.StatementDescriptor, &pa.ProviderGSTIN, &cur, &pur, &mor, &hold, &created)
+		&pa.StatementDescriptor, &pa.ProviderGSTIN, &cur, &pur, &mor, &hold, &notMoR, &created)
 	if err != nil {
 		return ProviderAccount{}, notFound(err)
 	}
 	pa.MerchantOfRecord = mor == 1
 	pa.HoldAll = hold == 1
+	pa.NotMerchantOfRecord = notMoR == 1
 	if err := json.Unmarshal([]byte(cur), &pa.AcceptedCurrencies); err != nil {
 		return ProviderAccount{}, err
 	}
@@ -242,6 +246,19 @@ func UpdateCustomer(ctx context.Context, tx Tx, c Customer, now time.Time) error
 // every new payment for Paymux's decision.
 func SetProviderAccountHold(ctx context.Context, tx Tx, id string, on bool, now time.Time) error {
 	res, err := tx.ExecContext(ctx, `UPDATE provider_accounts SET hold_all = ?, updated_at = ? WHERE id = ?`, boolInt(on), ms(now), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetProviderAccountNotMoR records whether the provider is not merchant of
+// record on the account, so Paymux issues GST invoices for its payments.
+func SetProviderAccountNotMoR(ctx context.Context, tx Tx, id string, on bool, now time.Time) error {
+	res, err := tx.ExecContext(ctx, `UPDATE provider_accounts SET not_merchant_of_record = ?, updated_at = ? WHERE id = ?`, boolInt(on), ms(now), id)
 	if err != nil {
 		return err
 	}

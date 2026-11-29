@@ -639,7 +639,7 @@ func (s *Service) recordProviderRenewal(ctx context.Context, subID string, ps co
 		}
 		p, a, err := s.core.CreateRenewalPayment(ctx, tx, core.RenewalInput{OrgID: sub.OrgID, AppID: sub.AppID, Mode: sub.Mode,
 			SubscriptionID: sub.ID, CustomerID: sub.CustomerID, Description: sub.Description, ReturnURL: sub.ReturnURL,
-			Metadata: sub.Metadata, Amount: amount, Currency: cur, ProviderAccountID: sub.ProviderAccountID})
+			Metadata: sub.Metadata, Amount: amount, Currency: cur, ProviderAccountID: sub.ProviderAccountID, Country: sub.Country})
 		if err != nil {
 			return err
 		}

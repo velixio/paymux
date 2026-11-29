@@ -142,6 +142,20 @@ func NextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, fisc
 	return next, err
 }
 
+// LockDocumentSeries creates the series if needed and locks its row until the
+// transaction ends (FOR UPDATE on Postgres; SQLite has a single writer), so a
+// caller can read the series' state and then take a number atomically.
+func LockDocumentSeries(ctx context.Context, tx Tx, entityID, kind, prefix, fiscalYear string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO document_series (tax_entity_id, kind, prefix, fiscal_year, next_number)
+		VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING`, entityID, kind, prefix, fiscalYear); err != nil {
+		return err
+	}
+	var next int64
+	return tx.QueryRowContext(ctx, `SELECT next_number FROM document_series
+		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ?`+tx.Dialect().ForUpdate(),
+		entityID, kind, prefix, fiscalYear).Scan(&next)
+}
+
 // FXRate is a row of fx_rates; Rate is a decimal string (INR per 1 unit).
 type FXRate struct {
 	OrgID, Currency, Date, Rate, Source string
@@ -165,6 +179,58 @@ func GetFXRate(ctx context.Context, q Queryer, orgID, currency, date string) (FX
 		return FXRate{}, notFound(err)
 	}
 	return r, nil
+}
+
+// FXRateOnOrBefore loads the rate of the given date, else the latest one dated
+// before it; the returned Date is the date the rate was published for.
+// ErrNotFound when there is none.
+func FXRateOnOrBefore(ctx context.Context, q Queryer, orgID, currency, date string) (FXRate, error) {
+	r := FXRate{OrgID: orgID, Currency: currency}
+	err := q.QueryRowContext(ctx, `SELECT rate_date, rate_to_inr, source FROM fx_rates
+		WHERE org_id = ? AND currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1`,
+		orgID, currency, date).Scan(&r.Date, &r.Rate, &r.Source)
+	if err != nil {
+		return FXRate{}, notFound(err)
+	}
+	return r, nil
+}
+
+// HasFXRateAfter reports whether a rate of the currency is dated after date.
+func HasFXRateAfter(ctx context.Context, q Queryer, orgID, currency, date string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM fx_rates
+		WHERE org_id = ? AND currency = ? AND rate_date > ? LIMIT 1) t`, orgID, currency, date).Scan(&n)
+	return n > 0, err
+}
+
+// NewestFXRateDate is the date of the newest stored rate from source; ok is
+// false when there is none.
+func NewestFXRateDate(ctx context.Context, q Queryer, orgID, source string) (date string, ok bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT rate_date FROM fx_rates WHERE org_id = ? AND source = ?
+		ORDER BY rate_date DESC LIMIT 1`, orgID, source).Scan(&date)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return date, err == nil, err
+}
+
+// LiveInvoiceCurrencies lists the foreign currencies the org has live invoices in.
+func LiveInvoiceCurrencies(ctx context.Context, q Queryer, orgID string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT currency FROM invoices
+		WHERE org_id = ? AND mode = 'live' AND currency <> 'INR' ORDER BY currency`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // EntityDSC is the digital signature certificate of a tax entity. Enc is the

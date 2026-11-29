@@ -14,7 +14,7 @@ import (
 	"github.com/velixio/paymux/pkg/hub"
 )
 
-const usage = "usage: paymux <serve|migrate|backup|db|build|update|app|provider|domain|tax-entity|report|fx|endpoint|payout|version>"
+const usage = "usage: paymux <serve|migrate|backup|db|build|update|app|provider|domain|tax-entity|tax|report|fx|endpoint|payout|version>"
 
 const help = `usage: paymux [command] [arguments]
 
@@ -36,6 +36,7 @@ Commands:
   payout       resolve a payout whose outcome is unknown
   secrets      re-encrypt stored secrets under the current master key
   tax-entity   manage the GST tax entity
+  tax          GST tools (backfill-invoices)
   report       export ledger and tax reports
   fx           record exchange rates
   version      print the version
@@ -111,7 +112,7 @@ func runCLI(ctx context.Context, args []string, lookupEnv func(string) (string, 
 			return 1
 		}
 		return runPayout(ctx, args[1:], env, stdout, stderr)
-	case "tax-entity", "report", "fx":
+	case "tax-entity", "tax", "report", "fx":
 		env, err := envWithDotEnv(lookupEnv)
 		if err != nil {
 			fmt.Fprintf(stderr, "paymux %s: %v\n", args[0], err)
@@ -120,6 +121,8 @@ func runCLI(ctx context.Context, args []string, lookupEnv func(string) (string, 
 		switch args[0] {
 		case "tax-entity":
 			return runTaxEntity(ctx, args[1:], env, stdout, stderr)
+		case "tax":
+			return runTax(ctx, args[1:], env, stdout, stderr)
 		case "report":
 			return runReport(ctx, args[1:], env, stdout, stderr)
 		}
