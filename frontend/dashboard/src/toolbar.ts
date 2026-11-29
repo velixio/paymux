@@ -10,6 +10,10 @@ export type ToolbarModel = {
   statuses: {
     options: { value: string; label: string; selected: boolean }[];
   } | null;
+  /** The filter form's tag choices (Fraud, Blocked before charge, ...); no "All". */
+  tags: {
+    options: { value: string; label: string; selected: boolean }[];
+  } | null;
 };
 
 const blank = (n: ViewNode) => n.tag === "#text" && !(n.text ?? "").trim();
@@ -38,8 +42,8 @@ const filterForm = (rest: ViewNode[]) =>
       (n.attrs.method ?? "get").toLowerCase() === "get",
   );
 
-function dropStatusSelect(n: ViewNode): ViewNode | null {
-  if (n.tag === "select" && n.attrs.name === "status") {
+function dropSelect(n: ViewNode, name: string): ViewNode | null {
+  if (n.tag === "select" && n.attrs.name === name) {
     const chosen = findAll(
       n,
       (o) => o.tag === "option" && "selected" in o.attrs,
@@ -49,7 +53,7 @@ function dropStatusSelect(n: ViewNode): ViewNode | null {
     return chosen
       ? {
           tag: "input",
-          attrs: { type: "hidden", name: "status", value: chosen },
+          attrs: { type: "hidden", name, value: chosen },
           children: [],
         }
       : null;
@@ -57,21 +61,31 @@ function dropStatusSelect(n: ViewNode): ViewNode | null {
   return {
     ...n,
     children: n.children
-      .map(dropStatusSelect)
+      .map((c) => dropSelect(c, name))
       .filter((c): c is ViewNode => c !== null),
   };
 }
 
-function statusChips(rest: ViewNode[]): ToolbarModel["statuses"] {
+function selectOptions(rest: ViewNode[], name: string) {
   const form = filterForm(rest);
   const select =
-    form && find(form, (n) => n.tag === "select" && n.attrs.name === "status");
+    form && find(form, (n) => n.tag === "select" && n.attrs.name === name);
   if (!select) return null;
-  const options = findAll(select, (n) => n.tag === "option").map((o) => ({
+  return findAll(select, (n) => n.tag === "option").map((o) => ({
     value: o.attrs.value ?? textOf(o).trim(),
     label: textOf(o).trim(),
     selected: "selected" in o.attrs,
   }));
+}
+
+function tagChips(rest: ViewNode[]): ToolbarModel["tags"] {
+  const options = selectOptions(rest, "tag")?.filter((o) => o.value !== "");
+  return options?.length ? { options } : null;
+}
+
+function statusChips(rest: ViewNode[]): ToolbarModel["statuses"] {
+  const options = selectOptions(rest, "status");
+  if (!options) return null;
   const chosen = options.some((o) => o.value !== "" && o.selected);
   const all = { value: "", label: "All", selected: !chosen };
   return {
@@ -130,12 +144,22 @@ export function extractToolbar(
   }
   let rest = list.slice(i);
   const statuses = statusChips(rest);
-  // The chips replace the form's own status control; the current status still
-  // travels with the form's other filters.
+  const tags = tagChips(rest);
+  // The chips replace the form's own status and tag controls; the current
+  // choices still travel with the form's other filters.
   const form = filterForm(rest);
-  if (statuses && form)
-    rest = rest.map((n) => (n === form ? dropStatusSelect(n)! : n));
-  return { toolbar: { back, title, description, actions, statuses }, rest };
+  if (form && (statuses || tags))
+    rest = rest.map((n) => {
+      if (n !== form) return n;
+      let out = n;
+      if (statuses) out = dropSelect(out, "status")!;
+      if (tags) out = dropSelect(out, "tag")!;
+      return out;
+    });
+  return {
+    toolbar: { back, title, description, actions, statuses, tags },
+    rest,
+  };
 }
 
 /** Which edges of a horizontal scroller hide content (1px slack for rounding). */

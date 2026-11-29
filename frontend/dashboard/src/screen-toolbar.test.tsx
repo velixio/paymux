@@ -99,6 +99,21 @@ test("a chip keeps the other filters in the query", async () => {
   expect(router.state.location.searchStr).toContain("q=alice");
 });
 
+test("tag chips follow a divider and toggle the tag filter", async () => {
+  const tagged = filters.replace(
+    '<input type="search"',
+    '<select name="tag" aria-label="Tag"><option value="">Any tag</option><option value="fraud">Fraud</option><option value="risk_blocked">Blocked before charge</option></select><input type="search"',
+  );
+  const router = await payments(tagged);
+  const group = () => screen.getByRole("group", { name: "Filters" });
+  expect(group().querySelector(".toolbar-chip-divider")).not.toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Tag" })).toBeNull();
+  fireEvent.click(within(group()).getByRole("button", { name: "Fraud" }));
+  await waitFor(() =>
+    expect(router.state.location.searchStr).toBe("?tag=fraud"),
+  );
+});
+
 test("record pages get a back button and keep the status pill beside the title", async () => {
   handlers["/dashboard/payments/pay_1"] = () =>
     pageHtml(
