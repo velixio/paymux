@@ -279,6 +279,7 @@ func (d *Dashboard) routes() {
 	d.routesPages()
 	d.updateRoutes()
 	d.routesSubscriptions()
+	d.routesAgent()
 	m.HandleFunc("GET "+prefix+"/{section}", d.authed(authz.PaymentRead, d.section))
 }
 

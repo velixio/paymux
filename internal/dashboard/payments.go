@@ -660,22 +660,13 @@ func (d *Dashboard) paymentSyncSubmit(w http.ResponseWriter, r *http.Request, s 
 		d.fail(w, err)
 		return
 	}
-	if d.o.PaymentSync == nil || len(attempts) == 0 {
+	switch err := d.syncFromProvider(ctx, p, attempts); {
+	case errors.Is(err, errNoAttemptToSync):
 		d.renderPayment(w, r, s, http.StatusBadRequest, "This payment has no provider attempt to sync.", "")
 		return
-	}
-	for _, attempt := range attempts {
-		if _, err := d.o.PaymentSync.SyncAttemptLatest(ctx, attempt.ID); err != nil {
-			d.o.Logger.Warn("dashboard: payment provider sync failed", "payment", p.ID, "attempt", attempt.ID, "err", err)
-			d.renderPayment(w, r, s, http.StatusBadGateway, "The latest status could not be fetched from the provider. Try again shortly.", "")
-			return
-		}
-	}
-	if d.o.Fees != nil {
-		if err := d.o.Fees.SyncPayment(ctx, p.ID); err != nil {
-			// The status is current; the fees are read again by the next fee sync.
-			d.o.Logger.Warn("dashboard: payment fee sync failed", "payment", p.ID, "err", err)
-		}
+	case err != nil:
+		d.renderPayment(w, r, s, http.StatusBadGateway, "The latest status could not be fetched from the provider. Try again shortly.", "")
+		return
 	}
 	if err := d.record(ctx, r, s, "payment.sync", p.ID, nil, map[string]any{"attempts": len(attempts)}); err != nil {
 		d.fail(w, err)
@@ -684,6 +675,29 @@ func (d *Dashboard) paymentSyncSubmit(w http.ResponseWriter, r *http.Request, s 
 	// Redirect to the exact pane URL so the dashboard runtime replaces its
 	// cached payment detail immediately instead of waiting for a page reload.
 	http.Redirect(w, r, prefix+"/payments/"+p.ID, http.StatusSeeOther)
+}
+
+var errNoAttemptToSync = errors.New("dashboard: the payment has no provider attempt to sync")
+
+// syncFromProvider fetches every attempt of p from its provider, then its
+// fees. A failed fee read is logged only: the status is current and the next
+// fee sync reads the fees again.
+func (d *Dashboard) syncFromProvider(ctx context.Context, p store.Payment, attempts []store.Attempt) error {
+	if d.o.PaymentSync == nil || len(attempts) == 0 {
+		return errNoAttemptToSync
+	}
+	for _, attempt := range attempts {
+		if _, err := d.o.PaymentSync.SyncAttemptLatest(ctx, attempt.ID); err != nil {
+			d.o.Logger.Warn("dashboard: payment provider sync failed", "payment", p.ID, "attempt", attempt.ID, "err", err)
+			return err
+		}
+	}
+	if d.o.Fees != nil {
+		if err := d.o.Fees.SyncPayment(ctx, p.ID); err != nil {
+			d.o.Logger.Warn("dashboard: payment fee sync failed", "payment", p.ID, "err", err)
+		}
+	}
+	return nil
 }
 
 // paymentDisplayStatus keeps the payment lifecycle state unchanged while

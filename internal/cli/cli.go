@@ -31,6 +31,7 @@ Commands:
   provider     add and manage provider accounts
   domain       manage app custom domains
   user         manage dashboard users
+  agent-token  mint and revoke tokens for a local agent (paymux-mcp)
   endpoint     manage outbound webhook endpoints
   payout       resolve a payout whose outcome is unknown
   secrets      re-encrypt stored secrets under the current master key
@@ -82,6 +83,13 @@ func runCLI(ctx context.Context, args []string, lookupEnv func(string) (string, 
 			return 1
 		}
 		return runUser(ctx, args[1:], env, stdout, stderr)
+	case "agent-token":
+		env, err := envWithDotEnv(lookupEnv)
+		if err != nil {
+			fmt.Fprintf(stderr, "paymux agent-token: %v\n", err)
+			return 1
+		}
+		return runAgentToken(ctx, args[1:], env, stdout, stderr)
 	case "secrets":
 		env, err := envWithDotEnv(lookupEnv)
 		if err != nil {
