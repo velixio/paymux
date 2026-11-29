@@ -54,6 +54,7 @@ type env struct {
 	db    *store.DB
 	conns *connectors.Service
 	core  *core.Service
+	flow  *checkout.Service
 	set   *settings.Service
 	fake  *fakeconn.State
 	clk   *clock
@@ -75,6 +76,7 @@ func newEnv(t *testing.T, db *store.DB) *env {
 	rt := checkout.NewRouting(br)
 	e.core = core.NewService(core.Options{DB: db, Settings: e.set, Jobs: q, Router: rt, Now: clk.Now})
 	flow := checkout.New(checkout.Options{DB: db, Core: e.core, Conns: conns, Routing: rt, Breaker: br, Now: clk.Now})
+	e.flow = flow
 	if _, err := core.Bootstrap(ctx, db, e.set); err != nil {
 		t.Fatal(err)
 	}
