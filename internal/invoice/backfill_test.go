@@ -33,6 +33,17 @@ func (e *env) invoicingOn() {
 	}
 }
 
+func (e *env) invoicingOff() {
+	e.t.Helper()
+	err := e.db.Write(ctx, func(tx store.Tx) error {
+		return store.UpsertAppTaxProfile(ctx, tx, store.AppTaxProfile{AppID: "app_1", TaxEntityID: "te_1", IssueInvoices: false,
+			SACCode: "998315", GSTRateBP: 1800, PricesIncludeTax: true}, e.now)
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // payAt pays at the given instant (the capture time of the attempt).
 func (e *env) payAt(at time.Time, cust *core.CustomerInput, providerAccount string) store.Payment {
 	e.t.Helper()
@@ -86,7 +97,6 @@ func TestBackfillIssuesInPaymentOrderWithPaymentDates(t *testing.T) {
 		p1 := e.payAt(oct1, intraB2C, "pa_1")
 		p2 := e.payAt(nov2, intraB2C, "pa_1")
 		e.setNow(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
-		e.invoicingOn()
 
 		rep := e.backfill(from1, true)
 		if rep.Issued != 3 || rep.Skipped != 0 || rep.Exceptions != 0 || len(rep.Rows) != 3 {
@@ -130,7 +140,6 @@ func TestBackfillDryRunWritesNothing(t *testing.T) {
 		e.payAt(oct3, intraB2C, "pa_1")
 		e.payAt(oct1, intraB2C, "pa_1")
 		e.payAt(nov2, intraB2C, "pa_1")
-		e.invoicingOn()
 
 		dry := e.backfill(from1, false)
 		if dry.Issued != 3 || dry.Skipped != 0 || dry.Exceptions != 0 {
@@ -165,7 +174,6 @@ func TestBackfillTwiceIssuesNothingNew(t *testing.T) {
 		e := newBackfillEnv(t, db)
 		e.payAt(oct3, intraB2C, "pa_1")
 		e.payAt(oct1, intraB2C, "pa_1")
-		e.invoicingOn()
 		if rep := e.backfill(from1, true); rep.Issued != 2 {
 			t.Fatalf("first run = %+v", rep)
 		}
@@ -193,6 +201,7 @@ func TestBackfillRefusesDatesBeforeTheSeriesLatest(t *testing.T) {
 		if n := len(e.invoices(live.ID)); n != 1 {
 			t.Fatalf("live payment got %d invoices", n)
 		}
+		e.invoicingOff()
 		rep := e.backfill(from1, true)
 		if rep.Issued != 0 || rep.Exceptions != 1 || rep.Skipped != 1 {
 			t.Fatalf("report = %+v", rep)
@@ -229,7 +238,6 @@ func TestBackfillSkipsTestModeAndUnpaid(t *testing.T) {
 			Method: "upi", ProviderPaymentID: "pp_t"}); err != nil {
 			t.Fatal(err)
 		}
-		e.invoicingOn()
 		rep := e.backfill(from1, true)
 		if rep.Issued != 0 || rep.Exceptions != 0 || len(rep.Rows) != 0 {
 			t.Errorf("report = %+v", rep)
@@ -247,7 +255,6 @@ func TestBackfillSkipsMerchantOfRecordAndPaymentsBeforeFrom(t *testing.T) {
 		early := e.payAt(time.Date(2026, 9, 30, 10, 0, 0, 0, time.UTC), intraB2C, "pa_1")
 		mor := e.payAt(oct1, intraB2C, "pa_mor")
 		ok := e.payAt(oct3, intraB2C, "pa_mor_off")
-		e.invoicingOn()
 		rep := e.backfill(from1, true)
 		if rep.Issued != 1 || rep.Skipped != 1 || len(rep.Rows) != 2 {
 			t.Fatalf("report = %+v", rep)
@@ -270,7 +277,6 @@ func TestBackfillCountsNoCountryAsAnException(t *testing.T) {
 		e.setNow(oct1)
 		nop, _ := e.payIn(118000, "INR", nina, "")
 		okp := e.payAt(oct3, intraB2C, "pa_1")
-		e.invoicingOn()
 		rep := e.backfill(from1, true)
 		if rep.Issued != 1 || rep.Exceptions != 1 || rep.Skipped != 0 {
 			t.Fatalf("report = %+v", rep)
@@ -281,6 +287,7 @@ func TestBackfillCountsNoCountryAsAnException(t *testing.T) {
 		if inv := only(t, e, okp.ID); inv.Number != "INV/2627/000001" {
 			t.Errorf("number = %s", inv.Number)
 		}
+		e.invoicingOn() // the sheet lists the apps that issue invoices
 		if csv := e.exceptions("2026-10"); !strings.Contains(csv, "no_country,payment:"+nop.ID+",2026-10-01") {
 			t.Errorf("the exceptions sheet disagrees with the backfill:\n%s", csv)
 		}
@@ -296,10 +303,158 @@ func TestBackfillUsesTheRateOfThePaymentDate(t *testing.T) {
 		e.setNow(oct1)
 		p, _ := e.payIn(5000, "USD", usBuyer, "")
 		e.setNow(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
-		e.invoicingOn()
 		e.backfill(from1, true)
 		if inv := only(t, e, p.ID); inv.FXRate != "83.0000" || inv.HasFlag("fx_pending") {
 			t.Errorf("fx = %q flags %v", inv.FXRate, inv.Flags)
+		}
+	})
+}
+
+// The backfill ignores the app's issue_invoices switch, but live issuance does
+// not: with it off, a new live payment still gets no invoice.
+func TestBackfillRunsWithLiveIssuanceOffAndLiveStaysOff(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		p := e.payAt(oct1, intraB2C, "pa_1")
+		if rep := e.backfill(from1, true); rep.Issued != 1 {
+			t.Fatalf("report = %+v", rep)
+		}
+		if n := len(e.invoices(p.ID)); n != 1 {
+			t.Fatalf("invoices = %d", n)
+		}
+		q := e.payAt(nov2, intraB2C, "pa_1")
+		if n := len(e.invoices(q.ID)); n != 0 {
+			t.Errorf("live issuance is off, yet the new payment got %d invoices", n)
+		}
+	})
+}
+
+// The paid time is the capture's ledger entry, not the attempt's updated_at,
+// which later enrichment rewrites; the exceptions sheet dates it the same way.
+func TestBackfillDatesByTheLedgerChargeNotTheAttemptUpdate(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		p := e.payAt(oct1, intraB2C, "pa_1")
+		nina := &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}
+		e.setNow(oct3)
+		np, _ := e.payIn(118000, "INR", nina, "")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET updated_at = ?", time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC).UnixMilli())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var charges int
+		_ = db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT COUNT(*) FROM ledger_entries WHERE kind = 'charge' AND payment_id = ?", p.ID).Scan(&charges)
+		})
+		if charges != 1 {
+			t.Fatalf("charge ledger entries = %d, want 1", charges)
+		}
+		rep := e.backfill(from1, true)
+		if inv := only(t, e, p.ID); !inv.IssuedAt.Equal(oct1) {
+			t.Errorf("IssuedAt = %s, want the ledger time %s", inv.IssuedAt, oct1)
+		}
+		if r := rowFor(t, rep, np.ID); r.PaidAt != "2026-10-03" || r.Reason != "no_country" {
+			t.Errorf("row = %+v", r)
+		}
+		e.invoicingOn() // the sheet lists the apps that issue invoices
+		if csv := e.exceptions("2026-10"); !strings.Contains(csv, "no_country,payment:"+np.ID+",2026-10-03") {
+			t.Errorf("the exceptions sheet dates it differently:\n%s", csv)
+		}
+	})
+}
+
+// A backfilled invoice is rendered but never emailed, whatever invoice_delivery
+// says; live issuance still delivers.
+func TestBackfilledInvoicesAreRenderedButNeverEmailed(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		e.setDelivery("both")
+		p := e.payAt(oct1, intraB2C, "pa_1")
+		e.backfill(from1, true)
+		var render int
+		_ = db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE kind = 'invoice.render'").Scan(&render)
+		})
+		if render != 1 {
+			t.Fatalf("render jobs = %d, want 1", render)
+		}
+		e.runJobs()
+		if n := e.mailer.count(); n != 0 {
+			t.Errorf("%d emails for a backfilled invoice", n)
+		}
+		if inv := only(t, e, p.ID); inv.PDFBlobID == "" {
+			t.Errorf("the backfilled invoice was not rendered")
+		}
+		e.invoicingOn()
+		e.payAt(nov2, intraB2C, "pa_1")
+		e.runJobs()
+		if n := e.mailer.count(); n != 1 {
+			t.Errorf("live issuance sent %d emails, want 1", n)
+		}
+	})
+}
+
+// A failing payment stops the run: the rows before it stay issued, the ones
+// after are untouched, and the audit entry says the run was not complete.
+func TestBackfillStopsAtTheFirstError(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		p1 := e.payAt(oct1, intraB2C, "pa_1")
+		p2 := e.payAt(oct3, intraB2C, "pa_1")
+		p3 := e.payAt(nov2, intraB2C, "pa_1")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE payments SET amount_received = 0 WHERE id = ?", p2.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := e.inv.Backfill(ctx, audit.System, from1, true)
+		if err == nil || !strings.Contains(err.Error(), p2.ID) {
+			t.Fatalf("err = %v", err)
+		}
+		if rep.Issued != 1 || len(rep.Rows) != 1 || rep.Rows[0].PaymentID != p1.ID {
+			t.Errorf("report = %+v", rep)
+		}
+		if len(e.invoices(p1.ID)) != 1 || len(e.invoices(p2.ID)) != 0 || len(e.invoices(p3.ID)) != 0 {
+			t.Errorf("wrong invoices after the stop")
+		}
+		var rows []store.AuditRow
+		if err := db.Read(ctx, func(q store.Querier) (err error) {
+			rows, err = store.ListAudit(ctx, q, store.DefaultOrgID, "invoice.backfill", 10)
+			return
+		}); err != nil || len(rows) != 1 {
+			t.Fatalf("audit rows = %d (%v)", len(rows), err)
+		}
+		if after := string(rows[0].After); !strings.Contains(after, `"complete":"false"`) || !strings.Contains(after, `"issued":"1"`) {
+			t.Errorf("audit after = %s", after)
+		}
+	})
+}
+
+// A series' number order is its date order: a live invoice dated later holds
+// the series, so an older payment is refused rather than numbered after it,
+// and the refusal leaves the series counter untouched.
+func TestBackfillNeverNumbersAnOlderPaymentAfterALaterInvoice(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		old := e.payAt(oct1, intraB2C, "pa_1")
+		e.invoicingOn()
+		late := e.payAt(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), intraB2C, "pa_1")
+		e.invoicingOff()
+		if rep := e.backfill(from1, true); rep.Exceptions != 1 {
+			t.Fatalf("report = %+v", rep)
+		}
+		if len(e.invoices(old.ID)) != 0 {
+			t.Fatal("older payment was numbered after the later invoice")
+		}
+		var next int64
+		_ = db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT next_number FROM document_series WHERE tax_entity_id = 'te_1' AND kind = 'invoice'").Scan(&next)
+		})
+		if next != 2 || only(t, e, late.ID).Number != "INV/2627/000001" {
+			t.Errorf("next number = %d", next)
 		}
 	})
 }

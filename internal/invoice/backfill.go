@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/velixio/paymux/internal/audit"
+	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/store"
 )
 
@@ -54,7 +55,9 @@ var errDryRun = errors.New("invoice: dry run")
 // have none, in the order they were paid, each dated by the day it was paid
 // (IssuedAt is the capture time of its attempt). It goes through the same
 // issuance path as live issuance, with the same rules: no test mode, no
-// merchant-of-record accounts, no duplicates, one invoice per payment.
+// merchant-of-record accounts, no duplicates, one invoice per payment, except
+// that it ignores the app's issue_invoices switch: it is meant to run while live
+// issuance is off. Its invoices are rendered but never emailed to buyers.
 //
 // A payment dated before the latest invoice of its series is reported
 // (after_series) and not issued: a series never goes back in date. A buyer
@@ -138,8 +141,15 @@ func (s *Service) backfillOne(ctx context.Context, tx store.Tx, c store.PaidPaym
 	row.Reason = reason
 	if inv != nil {
 		row.Number, row.Supply = inv.Number, inv.SupplyType
-		if reason == "" && inv.HasFlag(FlagFXPending) {
-			row.Reason = FlagFXPending
+		if reason == "" {
+			if inv.HasFlag(FlagFXPending) {
+				row.Reason = FlagFXPending
+			}
+			// Rendered (the job is queued) but never mailed to the buyer.
+			if err := store.InsertDocumentSend(ctx, tx, store.DocumentSend{ID: ids.New("snd"), Kind: kindInvoice, DocID: inv.ID,
+				Status: sendSuppressed, Error: "backfilled invoice: not delivered", SentAt: s.now().UTC()}); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	return row, nil

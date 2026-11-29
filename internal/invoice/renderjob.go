@@ -183,6 +183,12 @@ func (s *Service) currentBlobID(ctx context.Context, q store.Queryer, kind, id s
 	return c.PDFBlobID, err
 }
 
+// sendSuppressed is the status of a document_sends row that stops deliver from
+// mailing the document: a backfilled invoice is rendered but never emailed to
+// the buyer, whatever invoice_delivery says. An operator's explicit resend
+// (ResendDocument) is unaffected.
+const sendSuppressed = "suppressed"
+
 // deliver emails the PDF when invoice_delivery is paymux or both and the
 // customer has an email; each attempt is recorded, and a document that was
 // already sent is not sent again.
@@ -206,7 +212,8 @@ func (s *Service) deliver(ctx context.Context, kind, id string, parts docParts, 
 		return err
 	}
 	for _, d := range sends {
-		if d.Status == "sent" {
+		// "suppressed" marks a backfilled invoice: never mailed on its own.
+		if d.Status == "sent" || d.Status == sendSuppressed {
 			return nil
 		}
 	}

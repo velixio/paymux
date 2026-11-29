@@ -353,11 +353,17 @@ func DocumentSends(ctx context.Context, q Queryer, kind, docID string) ([]Docume
 }
 
 // capturedAttemptJoin joins the attempts that took a payment's money (captured
-// and not a duplicate) to payments p as a. A payment has no paid_at column: the
-// time it was paid is the earliest updated_at among these attempts, the same
-// basis for the no-country exceptions and the invoice backfill, so that the
-// register and the exceptions date a payment alike.
+// and not a duplicate) to payments p as a.
 const capturedAttemptJoin = `payment_attempts a ON a.payment_id = p.id AND a.status = 'captured' AND a.duplicate = 0`
+
+// ledgerPaidAt is when the payment's capture was booked: the earliest charge
+// entry of the ledger (NULL when there is none). A payment has no paid_at
+// column, and an attempt's updated_at is rewritten by later enrichment, so the
+// ledger entry is the paid time; without one the earliest captured attempt's
+// updated_at stands in. The no-country exceptions and the invoice
+// backfill both date a payment this way, so the register and the exceptions
+// agree.
+const ledgerPaidAt = `(SELECT MIN(l.occurred_at) FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge')`
 
 // UninvoicedNoCountry is a paid live payment that has no invoice and no known
 // buyer country, as TaxNoCountryPayments lists it.
@@ -376,7 +382,7 @@ type UninvoicedNoCountry struct {
 // country is known. It is derived from the data, so a payment drops out of the
 // list as soon as it gets an invoice or a country.
 func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedNoCountry, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.id, MIN(a.updated_at), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+	rows, err := q.QueryContext(ctx, `SELECT p.id, COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
 		FROM payments p
 		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1 AND t.tax_entity_id = ?
 		JOIN `+capturedAttemptJoin+`
@@ -386,8 +392,8 @@ func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from,
 			AND COALESCE(p.country, '') = '' AND COALESCE(c.billing_country, '') = ''
 			AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)
 		GROUP BY p.id, pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
-		HAVING MIN(a.updated_at) >= ? AND MIN(a.updated_at) < ?
-		ORDER BY MIN(a.updated_at), p.id`, entityID, ms(from), ms(to))
+		HAVING COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) >= ? AND COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) < ?
+		ORDER BY COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), p.id`, entityID, ms(from), ms(to))
 	if err != nil {
 		return nil, err
 	}
@@ -405,23 +411,23 @@ func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from,
 	return out, rows.Err()
 }
 
-// PaidPayment is a succeeded live payment of an app that issues invoices, with
+// PaidPayment is a succeeded live payment of an app with a tax profile, with
 // the attempt that took the money and when it did.
 type PaidPayment struct {
 	PaymentID, AttemptID, AppID string
-	PaidAt                      time.Time // updated_at of the earliest captured, non-duplicate attempt
+	PaidAt                      time.Time // the capture's ledger entry, else the earliest captured attempt's updated_at
 }
 
 // PaidLivePayments lists the succeeded live payments (not mandate setups) of
-// the apps that issue invoices, paid at or after from, in payment order: by
+// the apps that have a tax profile (whether or not they issue invoices now), paid at or after from, in payment order: by
 // paid time, then payment id. Payments with or without an invoice are listed.
 func PaidLivePayments(ctx context.Context, q Queryer, from time.Time) ([]PaidPayment, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.app_id, a.updated_at
+	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.app_id, COALESCE(`+ledgerPaidAt+`, a.updated_at)
 		FROM payments p
-		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1
+		JOIN app_tax_profiles t ON t.app_id = p.app_id
 		JOIN `+capturedAttemptJoin+`
 		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
-		ORDER BY p.id, a.updated_at, a.id`)
+		ORDER BY p.id, COALESCE(`+ledgerPaidAt+`, a.updated_at), a.id`)
 	if err != nil {
 		return nil, err
 	}

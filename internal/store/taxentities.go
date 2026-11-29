@@ -142,6 +142,20 @@ func NextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, fisc
 	return next, err
 }
 
+// LockDocumentSeries creates the series if needed and locks its row until the
+// transaction ends (FOR UPDATE on Postgres; SQLite has a single writer), so a
+// caller can read the series' state and then take a number atomically.
+func LockDocumentSeries(ctx context.Context, tx Tx, entityID, kind, prefix, fiscalYear string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO document_series (tax_entity_id, kind, prefix, fiscal_year, next_number)
+		VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING`, entityID, kind, prefix, fiscalYear); err != nil {
+		return err
+	}
+	var next int64
+	return tx.QueryRowContext(ctx, `SELECT next_number FROM document_series
+		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ?`+tx.Dialect().ForUpdate(),
+		entityID, kind, prefix, fiscalYear).Scan(&next)
+}
+
 // FXRate is a row of fx_rates; Rate is a decimal string (INR per 1 unit).
 type FXRate struct {
 	OrgID, Currency, Date, Rate, Source string

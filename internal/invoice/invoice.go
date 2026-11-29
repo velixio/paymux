@@ -252,10 +252,13 @@ const (
 // issueForPayment is the one path by which a payment gets its invoice, live
 // (issued = now) and backfilled (issued = when the payment was paid). With a
 // reason it returns no new invoice: the existing one for reasonAlreadyInvoiced,
-// else nil. With inOrder, an invoice dated before the latest one of its series
-// is refused (reasonAfterSeries) instead of issued out of date order.
+// else nil. A backfill differs from live issuance in two ways only: it ignores
+// the app's issue_invoices switch (it runs while live issuance is off), and an
+// invoice dated before the latest one of its series is refused
+// (reasonAfterSeries) instead of issued out of date order. Every other gate
+// is the same.
 func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
-	issued time.Time, inOrder bool) (inv *store.Invoice, reason string, err error) {
+	issued time.Time, backfill bool) (inv *store.Invoice, reason string, err error) {
 	if a.Duplicate {
 		return nil, reasonDuplicate, nil
 	}
@@ -263,7 +266,7 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 		return nil, reasonMandateSetup, nil
 	}
 	prof, err := store.GetAppTaxProfile(ctx, tx, p.AppID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !prof.IssueInvoices) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !prof.IssueInvoices && !backfill) {
 		return nil, reasonNotInvoiced, nil
 	}
 	if err != nil {
@@ -281,12 +284,20 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 	} else if len(existing) > 0 {
 		return &existing[0], reasonAlreadyInvoiced, nil
 	}
-	if inOrder {
+	if backfill {
 		ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 		if err != nil {
 			return nil, "", fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
 		}
-		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued))
+		// Lock the series before reading its latest date: a live invoice
+		// issued meanwhile takes its number under the same lock, so the date
+		// check and the number are atomic and a number is never given to an
+		// invoice dated before a lower-numbered one.
+		prefix, fy := invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued)
+		if err := store.LockDocumentSeries(ctx, tx, ent.ID, kindInvoice, prefix, fy); err != nil {
+			return nil, "", err
+		}
+		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, prefix, fy)
 		if err != nil {
 			return nil, "", err
 		}
