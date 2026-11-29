@@ -85,8 +85,8 @@ func RefundPaymentsInRange(ctx context.Context, q Queryer, entityID string, from
 }
 
 func registerPayments(ctx context.Context, q Queryer, entityID, extraWhere string, extraArgs []any) ([]RegisterPayment, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.currency, p.amount, p.amount_received,
-			COALESCE(NULLIF(p.country, ''), COALESCE(c.billing_country, '')), COALESCE(`+ledgerPaidAt+`, a.updated_at),
+	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, COALESCE(NULLIF(a.currency_received, ''), p.currency), p.amount, p.amount_received,
+			`+buyerCountrySQL+`, COALESCE(`+ledgerPaidAt+`, a.updated_at),
 			COALESCE(a.method, ''), pa.connector,
 			COALESCE(a.fee, 0), COALESCE(a.fee_tax, 0), COALESCE(s.provider_settlement_id, ''), COALESCE(s.currency, ''), COALESCE(s.settled_at, 0)
 		FROM payments p
@@ -95,6 +95,7 @@ func registerPayments(ctx context.Context, q Queryer, entityID, extraWhere strin
 		JOIN provider_accounts pa ON pa.id = a.provider_account_id
 		LEFT JOIN settlements s ON s.id = a.settlement_id
 		LEFT JOIN customers c ON c.id = p.customer_id
+		LEFT JOIN subscriptions sub ON sub.id = p.subscription_id
 		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'`+extraWhere+`
 		ORDER BY p.id,
 			CASE WHEN EXISTS (SELECT 1 FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge' AND l.attempt_id = a.id) THEN 0 ELSE 1 END,

@@ -165,13 +165,13 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		return ReportSet{}, err
 	}
 	var (
-		ent     store.TaxEntity
-		invs    []store.Invoice
-		cns     []store.CreditNote
-		flagged []store.RefundFlag
-		noCtry  []store.UninvoicedNoCountry
-		fees    []store.SettlementFees
-		origin  = map[string]store.Invoice{}
+		ent              store.TaxEntity
+		invs             []store.Invoice
+		cns              []store.CreditNote
+		flagged          []store.RefundFlag
+		noCtry, afterSer []store.UninvoicedPayment
+		fees             []store.SettlementFees
+		origin           = map[string]store.Invoice{}
 	)
 	err = s.db.Read(ctx, func(q store.Querier) error {
 		var err error
@@ -199,7 +199,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		if flagged, err = store.RefundFlagsInRange(ctx, q, ent.ID, from, to); err != nil {
 			return err
 		}
-		if noCtry, err = s.noCountryPayments(ctx, q, ent, from, to); err != nil {
+		if noCtry, afterSer, err = s.uninvoicedPayments(ctx, q, ent, from, to); err != nil {
 			return err
 		}
 		fees, err = store.SettlementFeesForEntity(ctx, q, ent.ID, from, to)
@@ -253,7 +253,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		}),
 		sacSummary(invDocs, cnDocs),
 		documentsSheet(invs, cns),
-		exceptionsSheet(invDocs, flagged, noCtry, istDate),
+		exceptionsSheet(invDocs, flagged, noCtry, afterSer, istDate),
 		settlementsSheet(fees),
 		itcSheet(ent, fees),
 		register,
@@ -510,26 +510,46 @@ func documentsSheet(invs []store.Invoice, cns []store.CreditNote) csvTable {
 	return t
 }
 
-// noCountryPayments lists the paid payments of ent captured in [from, to) that
-// got no invoice because the buyer's country is unknown. It reads the payments,
-// not the alerts: acknowledging the ops alert must not hide the exception.
-func (s *Service) noCountryPayments(ctx context.Context, q store.Querier, ent store.TaxEntity, from, to time.Time) ([]store.UninvoicedNoCountry, error) {
-	all, err := store.TaxNoCountryPayments(ctx, q, ent.ID, from, to)
+// uninvoicedPayments lists the paid, uninvoiced payments of ent captured in
+// [from, to) that are not merchant of record: the ones whose invoice is missing
+// because the buyer's country is unknown (no_country) or because the series
+// has moved past their date (after_series). It reads the payments, not the
+// alerts: acknowledging the ops alert must not hide the exception.
+func (s *Service) uninvoicedPayments(ctx context.Context, q store.Querier, ent store.TaxEntity, from, to time.Time) (noCountry, afterSeries []store.UninvoicedPayment, err error) {
+	all, err := store.TaxUninvoicedPayments(ctx, q, ent.ID, from, to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []store.UninvoicedNoCountry
+	profiles := map[string]store.AppTaxProfile{}
 	for _, u := range all {
 		// A merchant-of-record account's payments are invoiced by the provider.
 		if !u.NotMerchantOfRecord && (u.MerchantOfRecord || s.isMoR(u.Connector)) {
 			continue
 		}
-		out = append(out, u)
+		if u.NoCountry {
+			noCountry = append(noCountry, u)
+		}
+		// after_series: a backfill would refuse it, as the series' latest
+		// invoice is dated after the payment (IST days, as the backfill compares).
+		prof, ok := profiles[u.AppID]
+		if !ok {
+			if prof, err = store.GetAppTaxProfile(ctx, q, u.AppID); err != nil {
+				return nil, nil, err
+			}
+			profiles[u.AppID] = prof
+		}
+		latest, ok, err := store.LatestInvoiceDate(ctx, q, ent.ID, invoicePrefix(prof, ent, "live"), tax.FiscalYear(u.PaidAt))
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok && istDate(u.PaidAt) < istDate(latest) {
+			afterSeries = append(afterSeries, u)
+		}
 	}
-	return out, nil
+	return noCountry, afterSeries, nil
 }
 
-func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.UninvoicedNoCountry, date func(time.Time) string) csvTable {
+func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry, afterSeries []store.UninvoicedPayment, date func(time.Time) string) csvTable {
 	t := csvTable{name: "exceptions.csv"}
 	t.add("flag", "document", "date")
 	for _, d := range invs {
@@ -542,6 +562,9 @@ func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.U
 	}
 	for _, u := range noCountry {
 		t.add("no_country", "payment:"+u.PaymentID, date(u.PaidAt))
+	}
+	for _, u := range afterSeries {
+		t.add("after_series", "payment:"+u.PaymentID, date(u.PaidAt))
 	}
 	return t
 }

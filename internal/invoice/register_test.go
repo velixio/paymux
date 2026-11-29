@@ -289,3 +289,28 @@ func TestRegisterTotalsMixedFeeCurrencies(t *testing.T) {
 			"net": "963.50", "net_inr": "963.50"})
 	})
 }
+
+// The register's currency is the one the money was received in, as the invoice
+// takes it, not the one the payment asked for.
+func TestRegisterCurrencyIsTheCurrencyReceived(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		p, _ := e.pay(118000, "INR", intraB2C, "pa_1")
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET currency_received = 'USD' WHERE payment_id = ?", p.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var rows []store.RegisterPayment
+		if err := e.db.Read(ctx, func(q store.Querier) (err error) {
+			rows, err = store.RegisterPaymentsByID(ctx, q, "te_1", []string{p.ID})
+			return
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Currency != "USD" {
+			t.Errorf("rows = %+v, want currency USD", rows)
+		}
+	})
+}

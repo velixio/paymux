@@ -27,6 +27,7 @@ const (
            [--issue-invoices=true] [--invoice-prefix P] [--credit-note-prefix P]`
 	reportUsage = `usage: paymux report gst --entity ID|GSTIN --month YYYY-MM --out DIR`
 	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--apply]
+       paymux tax issue-invoice --payment ID [--country CC] [--apply]
        paymux tax fx import FILE.csv   (rows of date,currency,rate: INR per one unit, from FBIL's archive)`
 	fxUsage = `usage: paymux fx set --currency USD --date YYYY-MM-DD --rate 83.2500 [--source manual|provider]`
 )
@@ -256,6 +257,9 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	if len(args) > 0 && args[0] == "fx" {
 		return runTaxFX(ctx, args[1:], env, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "issue-invoice" {
+		return runTaxIssueInvoice(ctx, args[1:], env, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "backfill-invoices" {
 		fmt.Fprintln(stderr, taxUsage)
 		return 2
@@ -299,6 +303,49 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	}
 	if !apply {
 		fmt.Fprintln(stdout, "dry run: nothing was written; add --apply to issue them")
+	}
+	return 0
+}
+
+// runTaxIssueInvoice implements "paymux tax issue-invoice": the invoice of one
+// paid payment the backfill refused (no_country, after_series), dated now. A
+// dry run unless --apply; --country records the buyer's country on the
+// customer's billing details first. The payment itself is never edited.
+func runTaxIssueInvoice(ctx context.Context, args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("paymux tax issue-invoice", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var payment, country string
+	var apply bool
+	fs.StringVar(&payment, "payment", "", "id of the paid payment to invoice")
+	fs.StringVar(&country, "country", "", "the buyer's country (two letters), recorded on the customer's billing details")
+	fs.BoolVar(&apply, "apply", false, "issue the invoice (default: a dry run that writes nothing)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 || payment == "" {
+		fmt.Fprintln(stderr, taxUsage)
+		return 2
+	}
+	svc, db, ok := openInvoice(ctx, env, "tax issue-invoice", stderr)
+	if !ok {
+		return 1
+	}
+	defer db.Close()
+	r, err := svc.IssueLate(ctx, cliActor, payment, country, apply)
+	if err != nil {
+		return fail(stderr, "tax issue-invoice", err)
+	}
+	verb, cverb := "would be issued", "would be recorded"
+	if apply {
+		verb, cverb = "issued", "recorded"
+	}
+	if r.CountryRecorded {
+		fmt.Fprintf(stdout, "buyer country %s %s on the customer's billing details\n", r.Country, cverb)
+	}
+	fmt.Fprintf(stdout, "invoice %s %s for payment %s: %s %s, %s, buyer country %s, dated %s (IST)\n",
+		r.Number, verb, r.PaymentID, r.Currency, r.Amount, r.Supply, r.Country, r.IssuedAt.In(tax.IST).Format("2006-01-02"))
+	if !apply {
+		fmt.Fprintln(stdout, "dry run: nothing was written; add --apply to issue it")
 	}
 	return 0
 }

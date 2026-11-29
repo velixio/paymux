@@ -365,48 +365,60 @@ const capturedAttemptJoin = `payment_attempts a ON a.payment_id = p.id AND a.sta
 // agree.
 const ledgerPaidAt = `(SELECT MIN(l.occurred_at) FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge')`
 
-// UninvoicedNoCountry is a paid live payment that has no invoice and no known
-// buyer country, as TaxNoCountryPayments lists it.
-type UninvoicedNoCountry struct {
-	PaymentID string
-	PaidAt    time.Time // when its attempt was captured
+// buyerCountrySQL is the buyer's country of a payment p, as the invoice takes
+// it: the payment's own, else the customer's billing country (c), else the
+// subscription's (sub), else IN for a payment received in rupees (a is its
+// captured attempt), else empty. Invoice issuance, the no-country exceptions
+// and the register all use it, so they agree.
+const buyerCountrySQL = `COALESCE(NULLIF(p.country, ''), NULLIF(c.billing_country, ''), NULLIF(sub.country, ''),
+		CASE WHEN COALESCE(NULLIF(a.currency_received, ''), p.currency) = 'INR' THEN 'IN' ELSE '' END)`
+
+// UninvoicedPayment is a paid live payment that has no invoice, as
+// TaxUninvoicedPayments lists it.
+type UninvoicedPayment struct {
+	PaymentID, AppID string
+	PaidAt           time.Time // when its attempt was captured
+	// NoCountry is true when no buyer country is known (see buyerCountrySQL).
+	NoCountry bool
 	// The provider account that took the payment: a merchant-of-record account
 	// issues no invoice by design, which the caller decides from the connector.
 	Connector                             string
 	MerchantOfRecord, NotMerchantOfRecord bool
 }
 
-// TaxNoCountryPayments lists the succeeded live payments of the apps with a tax
-// profile under the tax entity (whether or not they issue invoices now, as
-// PaidLivePayments does, so a backfill run with live issuance off agrees), captured in [from, to), that have no
-// invoice because neither the customer's billing country nor the payment's own
-// country is known. It is derived from the data, so a payment drops out of the
-// list as soon as it gets an invoice or a country.
-func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedNoCountry, error) {
-	rows, err := q.QueryContext(ctx, `SELECT p.id, COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+// TaxUninvoicedPayments lists the succeeded live payments of the apps with a tax
+// profile under the tax entity (whether or not they issue invoices now,
+// as PaidLivePayments does, so a backfill run with live issuance off agrees),
+// captured in [from, to), that have no invoice. It is derived from the data, so
+// a payment drops out of the list as soon as it gets an invoice. NoCountry says
+// whether the buyer's country is unknown; a rupee payment's buyer is Indian.
+func TaxUninvoicedPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedPayment, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, p.app_id, COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record,
+			MIN(CASE WHEN `+buyerCountrySQL+` = '' THEN 1 ELSE 0 END)
 		FROM payments p
 		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.tax_entity_id = ?
 		JOIN `+capturedAttemptJoin+`
 		JOIN provider_accounts pa ON pa.id = a.provider_account_id
 		LEFT JOIN customers c ON c.id = p.customer_id
+		LEFT JOIN subscriptions sub ON sub.id = p.subscription_id
 		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
-			AND COALESCE(p.country, '') = '' AND COALESCE(c.billing_country, '') = ''
 			AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)
-		GROUP BY p.id, pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+		GROUP BY p.id, p.app_id, pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
 		HAVING COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) >= ? AND COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)) < ?
 		ORDER BY COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), p.id`, entityID, ms(from), ms(to))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []UninvoicedNoCountry
+	var out []UninvoicedPayment
 	for rows.Next() {
-		var u UninvoicedNoCountry
+		var u UninvoicedPayment
 		var at int64
-		if err := rows.Scan(&u.PaymentID, &at, &u.Connector, &u.MerchantOfRecord, &u.NotMerchantOfRecord); err != nil {
+		var noCountry int
+		if err := rows.Scan(&u.PaymentID, &u.AppID, &at, &u.Connector, &u.MerchantOfRecord, &u.NotMerchantOfRecord, &noCountry); err != nil {
 			return nil, err
 		}
-		u.PaidAt = fromMS(at)
+		u.PaidAt, u.NoCountry = fromMS(at), noCountry != 0
 		out = append(out, u)
 	}
 	return out, rows.Err()

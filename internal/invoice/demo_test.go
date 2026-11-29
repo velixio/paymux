@@ -88,7 +88,7 @@ func TestDemoDomesticInvoices(t *testing.T) {
 			t.Errorf("B2B out of state: %+v", inv)
 		}
 		// A buyer who gave no State is taken to be in the supplier's State and flagged.
-		_, inv = paidInvoice(t, e, 118000, "INR", &core.CustomerInput{Name: "Nina", Billing: store.Billing{Country: "IN"}})
+		_, inv = paidInvoice(t, e, 118000, "INR", &core.CustomerInput{Name: "Nina"})
 		if inv.InterState || inv.CGST != 9000 || !inv.HasFlag("pos_defaulted") {
 			t.Errorf("no State: %+v", inv)
 		}

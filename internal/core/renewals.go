@@ -22,6 +22,9 @@ type RenewalInput struct {
 	Currency                                       string
 	// ProviderAccountID is the account the renewal is charged on.
 	ProviderAccountID string
+	// Country is the subscription's country; the renewal payment carries it, so
+	// the buyer of a renewal is known when the customer gave no billing country.
+	Country string
 }
 
 // CreateRenewalPayment creates, inside tx, a `renewal` Payment of a
@@ -73,7 +76,7 @@ func (s *Service) CreateRenewalPayment(ctx context.Context, tx store.Tx, in Rene
 	now := s.nowUTC()
 	p := store.Payment{ID: ids.Payment(), OrgID: in.OrgID, AppID: in.AppID, Mode: in.Mode, Kind: in.Kind,
 		SubscriptionID: in.SubscriptionID, Amount: in.Amount, Currency: in.Currency, Status: string(state.PaymentCreated),
-		Description: in.Description, CustomerID: in.CustomerID, Metadata: in.Metadata, ReturnURL: in.ReturnURL,
+		Description: in.Description, CustomerID: in.CustomerID, Metadata: in.Metadata, ReturnURL: in.ReturnURL, Country: in.Country,
 		ClientSecretHash: hashSecret(newClientSecret()), ExpiresAt: now.Add(time.Duration(minutes) * time.Minute),
 		Version: 1, CreatedAt: now, UpdatedAt: now}
 	if err := store.InsertPayment(ctx, tx, p); err != nil {

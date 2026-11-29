@@ -72,7 +72,12 @@ func (s *Service) ReissueInvoice(ctx context.Context, actor audit.Actor, invoice
 			return err
 		}
 
+		// As at issuance: a rupee invoice with no country is an Indian buyer's;
+		// any other currency needs the buyer's country.
 		if billing.Country == "" {
+			if inv.Currency != "INR" {
+				return invalid("the buyer's country is required to reissue an invoice in %s", inv.Currency)
+			}
 			billing.Country = "IN"
 		}
 		sup := tax.Supplier{GSTIN: ent.GSTIN, StateCode: ent.StateCode}
@@ -95,9 +100,6 @@ func (s *Service) ReissueInvoice(ctx context.Context, actor audit.Actor, invoice
 		ni, err := s.issue(ctx, tx, p, a, c, prof, now, []string{FlagReissued})
 		if err != nil {
 			return err
-		}
-		if ni == nil {
-			return invalid("the buyer's country is unknown: nothing to reissue")
 		}
 		res = ReissueResult{CreditNote: *cn, Invoice: *ni}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: inv.OrgID, Actor: actor, Action: "invoice.reissue", Target: inv.ID,

@@ -275,7 +275,7 @@ func TestBackfillCountsNoCountryAsAnException(t *testing.T) {
 		e := newBackfillEnv(t, db)
 		nina := &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}
 		e.setNow(oct1)
-		nop, _ := e.payIn(118000, "INR", nina, "")
+		nop, _ := e.payIn(5000, "USD", nina, "")
 		okp := e.payAt(oct3, intraB2C, "pa_1")
 		rep := e.backfill(from1, true)
 		if rep.Issued != 1 || rep.Exceptions != 1 || rep.Skipped != 0 {
@@ -336,7 +336,7 @@ func TestBackfillDatesByTheLedgerChargeNotTheAttemptUpdate(t *testing.T) {
 		p := e.payAt(oct1, intraB2C, "pa_1")
 		nina := &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}
 		e.setNow(oct3)
-		np, _ := e.payIn(118000, "INR", nina, "")
+		np, _ := e.payIn(5000, "USD", nina, "")
 		if err := db.Write(ctx, func(tx store.Tx) error {
 			_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET updated_at = ?", time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC).UnixMilli())
 			return err

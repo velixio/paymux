@@ -87,7 +87,7 @@ func TestRecipientFallsBackToPaymentCountry(t *testing.T) {
 func TestNoCountryIssuesNothingAndListsException(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		p, _ := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
+		p, _ := e.payIn(5000, "USD", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
 		if n := len(e.invoices(p.ID)); n != 0 {
 			t.Fatalf("invoices = %d, want none", n)
 		}
@@ -115,7 +115,7 @@ func TestNoCountryIssuesNothingAndListsException(t *testing.T) {
 func TestNoCountryExceptionFollowsThePayment(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		p, a := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
+		p, a := e.payIn(5000, "USD", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
 		want := "no_country,payment:" + p.ID + ",2026-10-17"
 		e.setNow(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
 		e.runJobs() // the alert is raised in December
@@ -156,6 +156,108 @@ func TestNoCountryExceptionFollowsThePayment(t *testing.T) {
 		}
 		if csv := e.exceptions("2026-10"); strings.Contains(csv, p.ID) {
 			t.Errorf("an invoiced payment is still an exception:\n%s", csv)
+		}
+	})
+}
+
+// A rupee payment whose buyer's country nobody knows is an Indian buyer's: a
+// domestic sale, flagged pos_defaulted, never refused.
+func TestINRWithNoCountryIsDomestic(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		p, _ := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
+		inv := only(t, e, p.ID)
+		if inv.InterState || inv.CGST != 9000 || !inv.HasFlag("pos_defaulted") {
+			t.Errorf("invoice = %+v", inv)
+		}
+		if csv := e.exceptions("2026-10"); strings.Contains(csv, "no_country") {
+			t.Errorf("a domestic payment is listed as no_country:\n%s", csv)
+		}
+	})
+}
+
+// renewal creates a captured renewal payment of a subscription of customerID
+// whose country is subCountry, through the core's renewal path.
+func (e *env) renewal(customerID, currency, subCountry string) (store.Payment, store.Attempt) {
+	e.t.Helper()
+	now := e.clock()
+	sub := store.Subscription{ID: "sub_" + subCountry + currency, OrgID: store.DefaultOrgID, Mode: "live", AppID: e.scope.AppID, CustomerID: customerID,
+		Status: "active", BillingMode: "merchant_triggered", ProviderAccountID: "pa_1", ProviderRef: "sref_" + subCountry + currency, Amount: 5000, Currency: currency,
+		Interval: "month", IntervalCount: 1, AnchorAt: now, CurrentPeriodStart: now, CurrentPeriodEnd: now.AddDate(0, 1, 0), Country: subCountry,
+		Version: 1, CreatedAt: now, UpdatedAt: now, ExpiresAt: now.AddDate(0, 1, 0)}
+	var p store.Payment
+	var a store.Attempt
+	if err := e.db.Write(ctx, func(tx store.Tx) (err error) {
+		if err = store.InsertSubscription(ctx, tx, sub); err != nil {
+			return
+		}
+		p, a, err = e.core.CreateRenewalPayment(ctx, tx, core.RenewalInput{OrgID: sub.OrgID, AppID: sub.AppID, Mode: sub.Mode,
+			SubscriptionID: sub.ID, CustomerID: sub.CustomerID, Description: "renewal", Amount: sub.Amount, Currency: currency,
+			ProviderAccountID: "pa_1", Country: sub.Country})
+		return
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := e.core.ApplyAttemptSnapshot(ctx, a.ID, core.Snapshot{Status: state.AttemptCaptured, Amount: p.Amount, Currency: currency,
+		Method: "upi", ProviderPaymentID: "pp_" + a.ID}); err != nil {
+		e.t.Fatal(err)
+	}
+	p, err := e.core.GetPayment(ctx, e.scope, p.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return p, a
+}
+
+// A renewal carries its subscription's country, so a customer who never gave a
+// billing country is still invoiced as a buyer of that country.
+func TestRenewalTakesTheSubscriptionsCountry(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.setFX("USD", "2026-10-17", "83.0000")
+		first, _ := e.payIn(5000, "USD", &core.CustomerInput{Name: "Bob", Email: "bob@example.com"}, "") // no country: no invoice
+		p, _ := e.renewal(first.CustomerID, "USD", "US")
+		if p.Country != "US" {
+			t.Fatalf("renewal payment country = %q, want US", p.Country)
+		}
+		if inv := only(t, e, p.ID); inv.SupplyType != "export_lut" || !strings.Contains(string(inv.Recipient), `"country":"US"`) {
+			t.Errorf("invoice = %+v", inv)
+		}
+	})
+}
+
+// A renewal made before payments carried the country has none of its own: the
+// subscription's country still applies at issuance, and the exceptions agree.
+func TestRenewalWithoutOwnCountryFallsBackToTheSubscription(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.setFX("USD", "2026-10-17", "83.0000")
+		first, _ := e.payIn(5000, "USD", &core.CustomerInput{Name: "Bob", Email: "bob@example.com"}, "")
+		e.invoicingOff()
+		p, a := e.renewal(first.CustomerID, "USD", "US")
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE payments SET country = '' WHERE id = ?", p.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if csv := e.exceptions("2026-10"); strings.Contains(csv, p.ID) {
+			t.Errorf("a payment of a subscription with a country is listed as no_country:\n%s", csv)
+		}
+		e.invoicingOn()
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			p, _ = store.GetPayment(ctx, tx, p.ID)
+			c, err := store.GetCustomer(ctx, tx, p.CustomerID)
+			if err != nil {
+				return err
+			}
+			_, err = e.inv.IssueForPayment(ctx, tx, p, a, c)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if inv := only(t, e, p.ID); !strings.Contains(string(inv.Recipient), `"country":"US"`) {
+			t.Errorf("invoice = %+v", inv)
 		}
 	})
 }

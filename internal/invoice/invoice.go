@@ -293,6 +293,14 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 		// issued meanwhile takes its number under the same lock, so the date
 		// check and the number are atomic and a number is never given to an
 		// invoice dated before a lower-numbered one.
+		// A buyer with no country takes no number, whatever the series says,
+		// so the reason names what the operator must supply first.
+		cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
+		if country, err := buyerCountry(ctx, tx, p, c, cur); err != nil {
+			return nil, "", err
+		} else if country == "" {
+			return nil, reasonNoCountry, s.alertNoCountry(ctx, tx, p)
+		}
 		prefix, fy := invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued)
 		if err := store.LockDocumentSeries(ctx, tx, ent.ID, kindInvoice, prefix, fy); err != nil {
 			return nil, "", err
@@ -314,6 +322,28 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 		return nil, reasonNoCountry, nil
 	}
 	return inv, "", nil
+}
+
+// buyerCountry is the buyer's country: the billing one, else the payment's,
+// else (a renewal) the subscription's. A rupee payment with none is an Indian
+// buyer's, as in billingform: the sale is domestic and the State defaults and
+// is flagged pos_defaulted. In a foreign currency the buyer is never assumed
+// Indian: the result is empty, nothing is issued (and no number is consumed),
+// and an alert lists the payment in the month's exceptions.
+func buyerCountry(ctx context.Context, q store.Queryer, p store.Payment, c store.Customer, cur string) (string, error) {
+	country := firstNonEmpty(c.Billing.Country, p.Country)
+	if strings.TrimSpace(country) == "" && p.SubscriptionID != "" {
+		sub, err := store.GetSubscription(ctx, q, p.SubscriptionID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+		country = sub.Country
+	}
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" && cur == "INR" {
+		country = "IN"
+	}
+	return country, nil
 }
 
 // invoicePrefix is the series prefix of a payment's invoices; test documents
@@ -415,10 +445,10 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	if ent.LUTNumber != "" {
 		sup.LUT = &tax.LUT{Number: ent.LUTNumber, ValidFrom: ent.LUTValidFrom, ValidTo: ent.LUTValidTo}
 	}
-	// The buyer's country is the billing one, else the payment's. With neither,
-	// the buyer is not assumed Indian: nothing is issued (and no number is
-	// consumed), and an alert lists the payment in the month's exceptions.
-	country := strings.ToUpper(strings.TrimSpace(firstNonEmpty(c.Billing.Country, p.Country)))
+	country, err := buyerCountry(ctx, tx, p, c, cur)
+	if err != nil {
+		return nil, err
+	}
 	if country == "" {
 		return nil, s.alertNoCountry(ctx, tx, p)
 	}

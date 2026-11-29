@@ -219,7 +219,7 @@ func (s *Service) bookSetupCycle(ctx context.Context, tx store.Tx, sub store.Sub
 	}
 	p, a, err := s.core.CreateRenewalPayment(ctx, tx, core.RenewalInput{OrgID: sub.OrgID, AppID: sub.AppID, Mode: sub.Mode,
 		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, Description: sub.Description, ReturnURL: sub.ReturnURL,
-		Metadata: sub.Metadata, Amount: sub.Amount, Currency: sub.Currency, ProviderAccountID: sub.ProviderAccountID})
+		Metadata: sub.Metadata, Amount: sub.Amount, Currency: sub.Currency, ProviderAccountID: sub.ProviderAccountID, Country: sub.Country})
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func (s *Service) ensureOpenAttempt(ctx context.Context, tx store.Tx, sub *store
 	}
 	p, a, err := s.core.CreateRenewalPayment(ctx, tx, core.RenewalInput{OrgID: sub.OrgID, AppID: sub.AppID, Mode: sub.Mode,
 		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, Description: description, ReturnURL: sub.ReturnURL,
-		Metadata: sub.Metadata, Amount: cy.Amount, Currency: sub.Currency, ProviderAccountID: sub.ProviderAccountID})
+		Metadata: sub.Metadata, Amount: cy.Amount, Currency: sub.Currency, ProviderAccountID: sub.ProviderAccountID, Country: sub.Country})
 	if err != nil {
 		return store.Attempt{}, err
 	}
