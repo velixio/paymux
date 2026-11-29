@@ -88,6 +88,7 @@ func (h *Handler) renderCrypto(w http.ResponseWriter, r *http.Request, ctl conne
 		h.serverError(w, "", err)
 		return
 	}
+	h.o.Core.NoteCryptoInvoice(r.Context(), pa, ref, co.Invoice)
 	amount, ferr := money.FormatDecimal(co.Amount, co.Currency)
 	if ferr != nil {
 		amount = strconv.FormatInt(co.Amount, 10)

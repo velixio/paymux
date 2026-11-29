@@ -87,6 +87,13 @@
 {{with .Paid}}<p class="risk-source">Paid from, as the provider saw it</p>
 <ul class="net-list">{{template "net_row" .}}</ul>{{end}}
 </div>{{end}}
+{{with .CryptoInvoices}}<div class="pt-panel pt-crypto">
+<h2>Crypto addresses</h2>
+<p class="risk-source">Every address the buyer was shown, first issued first</p>
+<div class="table-scroll"><table class="crypto-invoices"><thead><tr><th>Coin</th><th>Address</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Coin}}{{if .Network}} <span class="muted">{{.Network}}</span>{{end}}</td><td><code title="Invoice {{.InvoiceID}}">{{.Address}}</code></td><td>{{.Amount}}</td><td>{{.Status}}</td><td title="Last shown {{.LastShown}}{{if .Expires}}; expires {{.Expires}}{{end}}">{{.Issued}}</td></tr>
+{{end}}</tbody></table></div>
+</div>{{end}}
 {{with .RiskPanel}}<div class="pt-panel pt-risk">
 <h2>Risk</h2>
 {{if or .Tags .Flag}}<p class="risk-tags">{{template "risk_tags" .}}</p>{{end}}

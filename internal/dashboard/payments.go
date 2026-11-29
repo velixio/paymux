@@ -81,6 +81,7 @@ type payDetail struct {
 	Timeline                                                                                              []timelineItem
 	RiskPanel                                                                                             *riskView
 	Network                                                                                               *networkView
+	CryptoInvoices                                                                                        []cryptoInvoiceRow
 	NoTries                                                                                               bool
 	Flags                                                                                                 []string
 	Pickable                                                                                              []attemptOpt
@@ -504,6 +505,10 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		det.RiskPanel.AddressNote = addressNote(cust, latestRiskJSON(timeline))
 	}
 	if det.Network, err = d.buildNetwork(ctx, p.ID, paidFrom); err != nil {
+		d.fail(w, err)
+		return
+	}
+	if det.CryptoInvoices, err = d.cryptoInvoices(ctx, p.ID); err != nil {
 		d.fail(w, err)
 		return
 	}

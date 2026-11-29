@@ -113,6 +113,29 @@ func TestVPNCheckoutIsRefusedBeforeAnyCharge(t *testing.T) {
 	})
 }
 
+func TestCryptoIsNotHeldToIPRules(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		e.live()
+		e.setOrg("ip_payment_limit", "1")
+		crypto := e.cryptoAccount()
+		e.ips.set("170.62.103.12", iprep.Info{Country: "US", VPN: true})
+		p := e.buyerPayment("170.62.103.12", "", "")
+		if _, flag := e.tryCheckout(p); flag != core.FlagBlockedVPN {
+			t.Fatalf("card from a VPN: %q", flag)
+		}
+		// The same payment may still be paid by crypto, and so may more from that IP.
+		for i := range 3 {
+			q := p
+			if i > 0 {
+				q = e.buyerPayment("170.62.103.12", "", "")
+			}
+			if _, err := e.svc.CreateAttempt(ctx, q.ID, crypto); err != nil {
+				t.Fatalf("crypto try %d: %v", i+1, err)
+			}
+		}
+	})
+}
+
 func TestCheckoutFromAnotherCountryThanBillingIsRefused(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		e.live()
