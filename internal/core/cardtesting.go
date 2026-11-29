@@ -282,20 +282,21 @@ func Approvable(p store.Payment) bool {
 // other review (an amount mismatch, a success after cancel), which an operator
 // settles with a refund.
 func (s *Service) ApproveReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
-	return s.ApproveReviewAt(ctx, actor, paymentID, AnyVersion)
+	return s.ApproveReviewGuarded(ctx, actor, paymentID, NoGuard)
 }
 
-// ApproveReviewAt is ApproveReview refusing with ErrVersionChanged a payment
-// whose version is not expect: before a held payment is captured, and again
-// under the row lock when nothing was captured (a capture moves the version).
-func (s *Service) ApproveReviewAt(ctx context.Context, actor audit.Actor, paymentID string, expect int64) (store.Payment, error) {
+// ApproveReviewGuarded is ApproveReview refusing what g refuses: before a held
+// payment is captured, and again under the row lock (against the version the
+// capture's snapshot left when there was one).
+func (s *Service) ApproveReviewGuarded(ctx context.Context, actor audit.Actor, paymentID string, g ReviewGuard) (store.Payment, error) {
 	// A held payment is only authorized: capture it first, outside the
 	// transaction. The capture is safe to repeat, and once the captured
 	// snapshot is applied the payment is approved as any after-charge review.
-	acted, err := s.settleHoldAt(ctx, paymentID, false, expect)
+	acted, version, err := s.settleHoldAt(ctx, paymentID, false, g)
 	if err != nil {
 		return store.Payment{}, err
 	}
+	g = g.after(acted, version)
 	var p store.Payment
 	var alerts []notify.Alert
 	err = s.db.Write(ctx, func(tx store.Tx) error {
@@ -304,8 +305,8 @@ func (s *Service) ApproveReviewAt(ctx context.Context, actor audit.Actor, paymen
 		if p, err = store.GetPaymentForUpdate(ctx, tx, paymentID); err != nil {
 			return mapStoreErr(err, "payment")
 		}
-		if !acted && expect != AnyVersion && p.Version != expect {
-			return ErrVersionChanged
+		if err := g.check(p, p.Version); err != nil {
+			return err
 		}
 		if !Approvable(p) {
 			return newErr(ErrInvalidState, "only a payment held for a declined-cards review can be approved")

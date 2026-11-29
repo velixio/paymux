@@ -193,7 +193,7 @@ func heldAttempt(attempts []store.Attempt) (a store.Attempt, captured bool) {
 // payment id at its provider, when an attempt of it is still authorized. It is
 // a no-op for any other payment.
 func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
-	_, err := s.settleHoldAt(ctx, id, void, AnyVersion)
+	_, _, err := s.settleHoldAt(ctx, id, void, NoGuard)
 	return err
 }
 
@@ -204,10 +204,49 @@ const AnyVersion int64 = -1
 // read: it changed since, and the caller must read it again before acting.
 var ErrVersionChanged = errors.New("the payment changed since it was read")
 
+// ErrNeedsHuman means the review is one only a person may settle: the
+// payment is tagged fraud or its customer is blocked.
+var ErrNeedsHuman = errors.New("this payment is tagged fraud or its customer is blocked: a person must decide")
+
+// ReviewGuard narrows an approve or reject. Version is the payment version
+// the caller read (AnyVersion: no check). HumanOnly refuses, with
+// ErrNeedsHuman, a payment a person must settle (an agent's request).
+type ReviewGuard struct {
+	Version   int64
+	HumanOnly bool
+}
+
+// NoGuard is the guard of a person's approve or reject.
+var NoGuard = ReviewGuard{Version: AnyVersion}
+
+func (g ReviewGuard) check(p store.Payment, version int64) error {
+	if g.Version != AnyVersion && version != g.Version {
+		return ErrVersionChanged
+	}
+	if g.HumanOnly && (p.HasFlag(FlagFraud) || p.HasFlag(FlagCustomerBlocked)) {
+		return ErrNeedsHuman
+	}
+	return nil
+}
+
+// after is the guard to check under the row lock once the provider was asked:
+// its snapshot moved the version to version (0: unknown, no version check).
+func (g ReviewGuard) after(acted bool, version int64) ReviewGuard {
+	if !acted || g.Version == AnyVersion {
+		return g
+	}
+	if version <= 0 {
+		g.Version = AnyVersion
+	} else {
+		g.Version = version
+	}
+	return g
+}
+
 // settleHoldAt is settleHold refusing, before the provider is asked, a
-// payment whose version is not expect (unless AnyVersion). acted reports
-// whether the provider was asked: the snapshot it returns moves the version.
-func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, expect int64) (acted bool, err error) {
+// payment the guard refuses. acted reports whether the provider was asked;
+// version is the payment's version after the provider's snapshot (0: unknown).
+func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, g ReviewGuard) (acted bool, version int64, err error) {
 	var p store.Payment
 	var attempts []store.Attempt
 	err = s.db.Read(ctx, func(q store.Querier) (err error) {
@@ -218,33 +257,34 @@ func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, expect
 		return err
 	})
 	if err != nil {
-		return false, mapStoreErr(err, "payment")
+		return false, 0, mapStoreErr(err, "payment")
 	}
-	if expect != AnyVersion && p.Version != expect {
-		return false, ErrVersionChanged
+	if err := g.check(p, p.Version); err != nil {
+		return false, 0, err
 	}
 	if !Held(p) {
-		return false, nil
+		return false, 0, nil
 	}
 	a, captured := heldAttempt(attempts)
 	if captured || a.ID == "" {
-		return false, nil
+		return false, 0, nil
 	}
 	if s.holds == nil {
-		return false, newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
+		return false, 0, newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
 	}
+	var res ApplyResult
 	if void {
-		_, err = s.holds.VoidAttempt(ctx, a.ID)
-		return true, err
+		res, err = s.holds.VoidAttempt(ctx, a.ID)
+		return true, res.Payment.Version, err
 	}
-	res, err := s.holds.CaptureAttempt(ctx, a.ID)
+	res, err = s.holds.CaptureAttempt(ctx, a.ID)
 	if err != nil {
-		return true, err
+		return true, 0, err
 	}
 	if res.Attempt.Status != string(state.AttemptCaptured) {
-		return true, newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
+		return true, res.Payment.Version, newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
 	}
-	return true, nil
+	return true, res.Payment.Version, nil
 }
 
 // RejectReview voids a payment held with its money only authorized, on an
@@ -252,25 +292,26 @@ func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, expect
 // charged, and the payment is canceled with the flag rejected. A void the
 // provider only confirms later settles when a later snapshot says canceled.
 func (s *Service) RejectReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
-	return s.RejectReviewAt(ctx, actor, paymentID, AnyVersion)
+	return s.RejectReviewGuarded(ctx, actor, paymentID, NoGuard)
 }
 
-// RejectReviewAt is RejectReview refusing with ErrVersionChanged a payment
-// whose version is not expect: before the provider is asked, and again under
-// the row lock when the provider was not asked.
-func (s *Service) RejectReviewAt(ctx context.Context, actor audit.Actor, paymentID string, expect int64) (store.Payment, error) {
+// RejectReviewGuarded is RejectReview refusing what g refuses: before the
+// provider is asked, and again under the row lock (against the version the
+// provider's snapshot left when it was asked).
+func (s *Service) RejectReviewGuarded(ctx context.Context, actor audit.Actor, paymentID string, g ReviewGuard) (store.Payment, error) {
 	var p store.Payment
-	acted, err := s.settleHoldAt(ctx, paymentID, true, expect)
+	acted, version, err := s.settleHoldAt(ctx, paymentID, true, g)
 	if err != nil {
 		return p, err
 	}
+	g = g.after(acted, version)
 	err = s.db.Write(ctx, func(tx store.Tx) error {
 		var err error
 		if p, err = store.GetPaymentForUpdate(ctx, tx, paymentID); err != nil {
 			return mapStoreErr(err, "payment")
 		}
-		if !acted && expect != AnyVersion && p.Version != expect {
-			return ErrVersionChanged
+		if err := g.check(p, p.Version); err != nil {
+			return err
 		}
 		if !Held(p) {
 			return newErr(ErrInvalidState, "only a payment held with an authorized, uncaptured card can be rejected")

@@ -78,7 +78,9 @@ func (d *Dashboard) agent(scope string, h agentHandler) http.HandlerFunc {
 		}
 		tok, user, err := d.o.DB.AgentTokenByHash(ctx, auth.HashToken(raw))
 		if errors.Is(err, store.ErrNotFound) {
-			d.o.Logger.Warn("dashboard: unknown agent token", "ip", d.clientIP(r))
+			// Debug only: anyone can send an unknown token, and a flood must
+			// not push real warnings off the Logs page.
+			d.o.Logger.Debug("dashboard: unknown agent token", "ip", d.clientIP(r))
 			unauthorized()
 			return
 		}
@@ -346,6 +348,10 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 			return
 		}
 		expect := *body.ExpectedVersion
+		if expect < 0 {
+			agentError(w, http.StatusBadRequest, "invalid_request", "expected_version must be the version from get_payment")
+			return
+		}
 		var attempts []store.Attempt
 		p, ok := d.agentPayment(w, r, c, func(q store.Querier, p store.Payment) (err error) {
 			attempts, err = store.ListAttempts(ctx, q, p.ID)
@@ -375,13 +381,13 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 		var err error
 		switch verb {
 		case "approve":
-			_, err = d.o.Core.ApproveReviewAt(ctx, c.actor(), p.ID, expect)
+			_, err = d.o.Core.ApproveReviewGuarded(ctx, c.actor(), p.ID, core.ReviewGuard{Version: expect, HumanOnly: true})
 			if errors.Is(err, core.ErrInvalidState) {
 				agentError(w, http.StatusConflict, "invalid_state", "only a payment held for review can be approved, and a held one only once the provider confirms the capture")
 				return
 			}
 		case "reject":
-			_, err = d.o.Core.RejectReviewAt(ctx, c.actor(), p.ID, expect)
+			_, err = d.o.Core.RejectReviewGuarded(ctx, c.actor(), p.ID, core.ReviewGuard{Version: expect})
 			if errors.Is(err, core.ErrInvalidState) {
 				agentError(w, http.StatusConflict, "invalid_state", "only a payment held with an authorized, uncaptured card can be rejected")
 				return
@@ -396,6 +402,10 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 				agentError(w, http.StatusBadGateway, "provider_unavailable", "the latest status could not be fetched from the provider; try again shortly")
 				return
 			}
+		}
+		if errors.Is(err, core.ErrNeedsHuman) {
+			agentError(w, http.StatusConflict, "needs_human", "this payment is tagged fraud or its customer is blocked: approve it on the dashboard if it should be")
+			return
 		}
 		if errors.Is(err, core.ErrVersionChanged) {
 			var now store.Payment
