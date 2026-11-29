@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/connectors"
@@ -89,7 +90,9 @@ func (f *fakeCrypto) ChooseCryptoCoin(ctx context.Context, ref, coin, _ string) 
 		return connector.CryptoState{}, connector.ErrCoinRefused
 	}
 	fakeCryptoState.Lock()
-	fakeCryptoState.invoice[ref] = &connector.CryptoInvoice{ID: "inv_1", Status: connector.CryptoPending, Coin: coin, Amount: "499.000000", Address: "TAddr123"}
+	cur, network, _ := strings.Cut(coin, "_")
+	fakeCryptoState.invoice[ref] = &connector.CryptoInvoice{ID: "inv_" + coin, Status: connector.CryptoPending, Coin: coin,
+		Currency: cur, Network: network, Amount: "499.000000", Address: map[string]string{"USDT_TRC20": "TAddr123", "BTC_BTC": "bc1qaddr"}[coin]}
 	fakeCryptoState.Unlock()
 	return f.CryptoState(ctx, ref)
 }
@@ -143,6 +146,22 @@ func TestCryptoPagePicksACoinShowsTheAddressAndReturnsWhenPaid(t *testing.T) {
 		for _, want := range []string{"499.000000", "TAddr123", `<svg class="qr"`, `http-equiv="refresh"`} {
 			if !strings.Contains(page.body, want) {
 				t.Fatalf("invoice page lacks %q:\n%s", want, page.body)
+			}
+		}
+		// Switching coins issues a new invoice; the first stays in the history.
+		e.clk.Add(time.Minute)
+		if post := e.do("POST", path, "", url.Values{"coin": {"BTC_BTC"}}); post.status != 303 {
+			t.Fatalf("switch: %d %s", post.status, post.body)
+		}
+		e.do("GET", path, "", nil)
+		invs, err := e.core.CryptoInvoices(ctx, payID)
+		if err != nil || len(invs) != 2 {
+			t.Fatalf("invoice history: %+v %v", invs, err)
+		}
+		for i, want := range [][3]string{{"USDT", "TRC20", "TAddr123"}, {"BTC", "BTC", "bc1qaddr"}} {
+			if got := invs[i]; got.Currency != want[0] || got.Network != want[1] || got.Address != want[2] ||
+				got.Amount != "499.000000" || got.FirstSeen.IsZero() || got.PaymentID != payID {
+				t.Fatalf("invoice %d: %+v", i, got)
 			}
 		}
 		setFakeCryptoStatus(ref, connector.CryptoPaid)

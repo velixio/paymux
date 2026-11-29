@@ -88,3 +88,28 @@ func (d *Dashboard) buildNetwork(ctx context.Context, paymentID, paidFrom string
 	}
 	return v, nil
 }
+
+// cryptoInvoiceRow is one crypto invoice issued for the payment: what the
+// buyer was told to send where, and when.
+type cryptoInvoiceRow struct {
+	Coin, Network, Address, Amount, Status, Issued, LastShown, Expires, InvoiceID string
+}
+
+// cryptoInvoices lists every crypto invoice issued for payment paymentID,
+// first issued first, so a transfer to an earlier coin's address can be traced.
+func (d *Dashboard) cryptoInvoices(ctx context.Context, paymentID string) ([]cryptoInvoiceRow, error) {
+	invs, err := d.o.Core.CryptoInvoices(ctx, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	var out []cryptoInvoiceRow
+	for _, c := range invs {
+		row := cryptoInvoiceRow{Coin: c.Currency, Network: c.Network, Address: c.Address, Amount: c.Amount,
+			Status: c.Status, Issued: d.fmtTimeShort(c.FirstSeen), LastShown: d.fmtTimeShort(c.LastSeen), InvoiceID: c.InvoiceID}
+		if !c.ExpiresAt.IsZero() {
+			row.Expires = d.fmtTimeShort(c.ExpiresAt)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}

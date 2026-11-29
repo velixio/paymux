@@ -42,7 +42,7 @@ func (s *Service) CreateAttempt(ctx context.Context, paymentID, providerAccountI
 	// The pre-charge rules read and may look IPs up, so they run before the
 	// payment lock is taken.
 	if p, err := s.GetPaymentByID(ctx, paymentID); err == nil {
-		if Blocked(p) {
+		if Blocked(p) && !s.cryptoPassesBlock(ctx, p, providerAccountID) {
 			return store.Attempt{}, newErr(ErrBlocked, "fraud protection refused this payment before any charge")
 		}
 		if block := s.prechargeCheck(ctx, p, providerAccountID); block.Flag != "" {

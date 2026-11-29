@@ -143,12 +143,12 @@ func (s *Service) reviewReason(ctx context.Context, tx store.Tx, p store.Payment
 			return FlagDeclinedCards, nil
 		}
 	}
-	if reason, err := s.ipReason(ctx, tx, p, ipc); reason != "" || err != nil {
-		return reason, err
-	}
-	// A crypto payment carries no billing country of its own to check the
-	// buyer's IP against: the country rule is for cards.
+	// Crypto has no chargeback, and many genuine crypto buyers use a VPN or
+	// proxy: the IP rules (VPN, IP mismatch, country) are for cards.
 	if snap.Method != "crypto" {
+		if reason, err := s.ipReason(ctx, tx, p, ipc); reason != "" || err != nil {
+			return reason, err
+		}
 		if reason, err := s.countryReason(ctx, tx, p, c, ipc); reason != "" || err != nil {
 			return reason, err
 		}

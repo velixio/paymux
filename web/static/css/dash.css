@@ -2613,3 +2613,25 @@ button.risk-close {
   background: var(--status-bad-bg, color-mix(in srgb, var(--color-bad) 16%, transparent));
   color: var(--status-bad-fg, var(--color-bad));
 }
+
+/* Crypto addresses panel: every invoice the buyer was shown. */
+.crypto-invoices {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.crypto-invoices th,
+.crypto-invoices td {
+  text-align: left;
+  padding: 4px 8px 4px 0;
+  vertical-align: top;
+}
+.crypto-invoices code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.crypto-invoices .muted {
+  color: var(--color-muted, inherit);
+  font-size: 0.8em;
+}

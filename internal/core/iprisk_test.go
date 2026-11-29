@@ -78,6 +78,17 @@ func TestVPNAtCheckoutGoesToReview(t *testing.T) {
 			t.Fatalf("approve: %s %v", got.Status, err)
 		}
 
+		// Crypto paid from a VPN, and from an IP that never opened the checkout, is not reviewed.
+		p := e.payment(500)
+		if err := e.svc.NoteCheckoutIP(ctx, p.ID, "203.0.113.7"); err != nil {
+			t.Fatal(err)
+		}
+		snap := paidFromIP(500, "198.51.100.77")
+		snap.Method = "crypto"
+		if r, err := e.svc.ApplyAttemptSnapshot(ctx, e.attempt(p.ID).ID, snap); err != nil || r.Payment.Status != "succeeded" {
+			t.Fatalf("crypto from a VPN: %s %v %v", r.Payment.Status, r.Payment.Flags, err)
+		}
+
 		// A privacy relay is not masked.
 		e.ips.set("203.0.113.8", iprep.Info{Country: "US", Relay: true})
 		if r := e.payFrom(e.svc, "203.0.113.8", "203.0.113.8"); r.Payment.Status != "succeeded" {
