@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -350,6 +352,13 @@ func DocumentSends(ctx context.Context, q Queryer, kind, docID string) ([]Docume
 	return out, rows.Err()
 }
 
+// capturedAttemptJoin joins the attempts that took a payment's money (captured
+// and not a duplicate) to payments p as a. A payment has no paid_at column: the
+// time it was paid is the earliest updated_at among these attempts, the same
+// basis for the no-country exceptions and the invoice backfill, so that the
+// register and the exceptions date a payment alike.
+const capturedAttemptJoin = `payment_attempts a ON a.payment_id = p.id AND a.status = 'captured' AND a.duplicate = 0`
+
 // UninvoicedNoCountry is a paid live payment that has no invoice and no known
 // buyer country, as TaxNoCountryPayments lists it.
 type UninvoicedNoCountry struct {
@@ -370,7 +379,7 @@ func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from,
 	rows, err := q.QueryContext(ctx, `SELECT p.id, MIN(a.updated_at), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
 		FROM payments p
 		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1 AND t.tax_entity_id = ?
-		JOIN payment_attempts a ON a.payment_id = p.id AND a.status = 'captured' AND a.duplicate = 0
+		JOIN `+capturedAttemptJoin+`
 		JOIN provider_accounts pa ON pa.id = a.provider_account_id
 		LEFT JOIN customers c ON c.id = p.customer_id
 		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
@@ -394,4 +403,68 @@ func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from,
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// PaidPayment is a succeeded live payment of an app that issues invoices, with
+// the attempt that took the money and when it did.
+type PaidPayment struct {
+	PaymentID, AttemptID, AppID string
+	PaidAt                      time.Time // updated_at of the earliest captured, non-duplicate attempt
+}
+
+// PaidLivePayments lists the succeeded live payments (not mandate setups) of
+// the apps that issue invoices, paid at or after from, in payment order: by
+// paid time, then payment id. Payments with or without an invoice are listed.
+func PaidLivePayments(ctx context.Context, q Queryer, from time.Time) ([]PaidPayment, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.app_id, a.updated_at
+		FROM payments p
+		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1
+		JOIN `+capturedAttemptJoin+`
+		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
+		ORDER BY p.id, a.updated_at, a.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PaidPayment
+	for rows.Next() {
+		var pp PaidPayment
+		var at int64
+		if err := rows.Scan(&pp.PaymentID, &pp.AttemptID, &pp.AppID, &at); err != nil {
+			return nil, err
+		}
+		pp.PaidAt = fromMS(at)
+		if n := len(out); n > 0 && out[n-1].PaymentID == pp.PaymentID {
+			continue // a later captured attempt of the same payment
+		}
+		out = append(out, pp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	kept := out[:0]
+	for _, pp := range out {
+		if !pp.PaidAt.Before(from) {
+			kept = append(kept, pp)
+		}
+	}
+	sort.SliceStable(kept, func(i, j int) bool {
+		if !kept[i].PaidAt.Equal(kept[j].PaidAt) {
+			return kept[i].PaidAt.Before(kept[j].PaidAt)
+		}
+		return kept[i].PaymentID < kept[j].PaymentID
+	})
+	return kept, nil
+}
+
+// LatestInvoiceDate is the latest issued_at in an invoice series (tax entity,
+// prefix and fiscal year); ok is false for a series with no invoice.
+func LatestInvoiceDate(ctx context.Context, q Queryer, entityID, prefix, fiscalYear string) (t time.Time, ok bool, err error) {
+	var at sql.NullInt64
+	err = q.QueryRowContext(ctx, `SELECT MAX(issued_at) FROM invoices WHERE tax_entity_id = ? AND series_prefix = ? AND fiscal_year = ?`,
+		entityID, prefix, fiscalYear).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, false, err
+	}
+	return fromMS(at.Int64), true, nil
 }

@@ -233,29 +233,85 @@ func (s *Service) OnPaymentSucceeded(ctx context.Context, tx store.Tx, p store.P
 // is merchant of record, the attempt is a duplicate, or the payment is a
 // mandate setup. It is idempotent per payment.
 func (s *Service) IssueForPayment(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer) (*store.Invoice, error) {
-	if a.Duplicate || p.Kind == "mandate_setup" {
-		return nil, nil
+	inv, _, err := s.issueForPayment(ctx, tx, p, a, c, s.now().UTC(), false)
+	return inv, err
+}
+
+// Why issueForPayment returned no new invoice. The empty string means it
+// issued one.
+const (
+	reasonDuplicate       = "duplicate_attempt"
+	reasonMandateSetup    = "mandate_setup"
+	reasonNotInvoiced     = "not_invoiced"
+	reasonMerchantOfRec   = "merchant_of_record"
+	reasonAlreadyInvoiced = "already_invoiced"
+	reasonNoCountry       = "no_country"
+	reasonAfterSeries     = "after_series"
+)
+
+// issueForPayment is the one path by which a payment gets its invoice, live
+// (issued = now) and backfilled (issued = when the payment was paid). With a
+// reason it returns no new invoice: the existing one for reasonAlreadyInvoiced,
+// else nil. With inOrder, an invoice dated before the latest one of its series
+// is refused (reasonAfterSeries) instead of issued out of date order.
+func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
+	issued time.Time, inOrder bool) (inv *store.Invoice, reason string, err error) {
+	if a.Duplicate {
+		return nil, reasonDuplicate, nil
+	}
+	if p.Kind == "mandate_setup" {
+		return nil, reasonMandateSetup, nil
 	}
 	prof, err := store.GetAppTaxProfile(ctx, tx, p.AppID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && !prof.IssueInvoices) {
-		return nil, nil
+		return nil, reasonNotInvoiced, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	pa, err := store.GetProviderAccount(ctx, tx, a.ProviderAccountID)
 	if err != nil {
-		return nil, fmt.Errorf("invoice: provider account of attempt %s: %w", a.ID, err)
+		return nil, "", fmt.Errorf("invoice: provider account of attempt %s: %w", a.ID, err)
 	}
 	if !pa.NotMerchantOfRecord && (pa.MerchantOfRecord || s.isMoR(pa.Connector)) {
-		return nil, nil
+		return nil, reasonMerchantOfRec, nil
 	}
 	if existing, err := store.InvoicesForPayment(ctx, tx, p.ID); err != nil {
-		return nil, err
+		return nil, "", err
 	} else if len(existing) > 0 {
-		return &existing[0], nil
+		return &existing[0], reasonAlreadyInvoiced, nil
 	}
-	return s.issue(ctx, tx, p, a, c, prof, nil)
+	if inOrder {
+		ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
+		if err != nil {
+			return nil, "", fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
+		}
+		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued))
+		if err != nil {
+			return nil, "", err
+		}
+		// Dates are IST calendar days: a later hour of the same day is in order.
+		if ok && istDate(issued) < istDate(latest) {
+			return nil, reasonAfterSeries, nil
+		}
+	}
+	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if inv == nil {
+		return nil, reasonNoCountry, nil
+	}
+	return inv, "", nil
+}
+
+// invoicePrefix is the series prefix of a payment's invoices; test documents
+// never consume the live series.
+func invoicePrefix(prof store.AppTaxProfile, ent store.TaxEntity, mode string) string {
+	if mode == "test" {
+		return testSeriesPrefix
+	}
+	return firstNonEmpty(prof.InvoicePrefix, ent.InvoicePrefix, "INV")
 }
 
 // prorationLines returns the invoice lines: just line, or, when the
@@ -327,16 +383,17 @@ func (s *Service) prorationLines(ctx context.Context, tx store.Tx, p store.Payme
 	return out, nil
 }
 
-// issue writes a new invoice for the payment. IssueForPayment calls it once
-// per payment; ReissueInvoice calls it again with corrected billing details.
+// issue writes a new invoice for the payment, dated issued. issueForPayment
+// calls it once per payment; ReissueInvoice calls it again with corrected
+// billing details.
 func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
-	prof store.AppTaxProfile, extraFlags []string) (*store.Invoice, error) {
+	prof store.AppTaxProfile, issued time.Time, extraFlags []string) (*store.Invoice, error) {
 	ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
 	}
 
-	issued := s.now().UTC()
+	issued = issued.UTC()
 	cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
 	received := p.AmountReceived
 	if received <= 0 {
@@ -392,10 +449,7 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	}
 
 	fy := tax.FiscalYear(issued)
-	prefix := firstNonEmpty(prof.InvoicePrefix, ent.InvoicePrefix, "INV")
-	if p.Mode == "test" {
-		prefix = testSeriesPrefix // test documents never consume the live series
-	}
+	prefix := invoicePrefix(prof, ent, p.Mode)
 	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindInvoice, prefix, fy)
 	if err != nil {
 		return nil, err
