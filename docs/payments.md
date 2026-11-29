@@ -60,7 +60,7 @@ A review comes after the card is charged, and the provider keeps its processing 
 - `block_country_mismatch` (on): the IP is in another country than the billing address your app sent. Needs an IP lookup.
 - `block_fraud_linked` (on): the IP or the customer's email address was used on a payment tagged as fraud.
 - `ip_payment_limit` (2): payments one IP may start a checkout for in 24 hours; the next is refused. A payment that never started a checkout does not count.
-- `ip_decline_limit` (2): different cards declined from one IP in 24 hours, after which that IP cannot start a card checkout (crypto is not affected).
+- `ip_decline_limit` (10): different cards declined from one IP in 24 hours, after which that IP cannot start a card checkout (crypto is not affected).
 - `email_paid_limit` (0, off): paid payments one email address may make in 24 hours.
 
 A refused payment is tagged `risk_blocked`, with a flag naming the rule (such as `blocked_vpn`), audited and alerted once, and stays refused. Your app's checkout action gets `403 payment_blocked` with a `reason` it can show the buyer (`vpn`, `country`, `too_many_attempts`, `too_many_declines` or `email_limit`; none for a fraud link), and the pay page says the payment cannot be completed, without the reason. If the buyer is genuine, **Allow checkout** on the payment page lets it be paid regardless of these rules. The payments list filters on **Blocked before charge**. An IP that cannot be looked up is skipped, never refused.
