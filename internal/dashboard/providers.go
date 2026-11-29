@@ -39,14 +39,60 @@ type cfgField struct {
 	WebhookSecret     bool
 	Generate          bool
 	Enum              []enumOpt
-	Value             string
-	Checked           bool // booleans
-	HasValue          bool // a secret that is stored (never shown)
+	// Groups are the ticks of a choice list (an array whose items name each
+	// choice with anyOf const/title, grouped by x-group).
+	Groups   []choiceGroup
+	Value    string
+	Checked  bool // booleans
+	HasValue bool // a secret that is stored (never shown)
 	// Hidden fields are kept in the config but never shown (x-hidden).
 	Hidden bool
 	// OAuthRole says what the property is to the OAuth connect flow (x-oauth):
 	// client_id, client_secret, refresh_token or scopes.
 	OAuthRole string
+}
+
+// choice is one tick of a choice list; a choiceGroup is one row of them.
+type choice struct {
+	Value, Title string
+	Checked      bool
+}
+
+type choiceGroup struct {
+	Name    string
+	Choices []choice
+}
+
+// choicesOf reads a choice list's ticked values from a stored config value:
+// a list of strings, or the older comma separated string.
+func choicesOf(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = v
+	case string:
+		out = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	return out
+}
+
+// tick marks the choices in values, ignoring case, and returns the groups.
+func tick(groups []choiceGroup, values []string) []choiceGroup {
+	out := make([]choiceGroup, len(groups))
+	for i, g := range groups {
+		out[i] = choiceGroup{Name: g.Name, Choices: make([]choice, len(g.Choices))}
+		for j, c := range g.Choices {
+			c.Checked = slices.ContainsFunc(values, func(v string) bool { return strings.EqualFold(strings.TrimSpace(v), c.Value) })
+			out[i].Choices[j] = c
+		}
+	}
+	return out
 }
 
 type checkOpt struct {
@@ -139,6 +185,13 @@ func schemaFields(schema json.RawMessage) []cfgField {
 			Webhook  bool   `json:"x-webhook-secret"`
 			Generate bool   `json:"x-generate"`
 			Default  any    `json:"default"`
+			Items    struct {
+				AnyOf []struct {
+					Const any    `json:"const"`
+					Title string `json:"title"`
+					Group string `json:"x-group"`
+				} `json:"anyOf"`
+			} `json:"items"`
 		}
 		if err := dec.Decode(&p); err != nil {
 			break
@@ -150,7 +203,21 @@ func schemaFields(schema json.RawMessage) []cfgField {
 		for _, ev := range p.Enum {
 			f.Enum = append(f.Enum, enumOpt{Value: fmt.Sprint(ev)})
 		}
-		if p.Default != nil {
+		if p.Type == "array" {
+			for _, it := range p.Items.AnyOf {
+				v := fmt.Sprint(it.Const)
+				c := choice{Value: v, Title: firstNonBlank(it.Title, v)}
+				if n := len(f.Groups); n > 0 && f.Groups[n-1].Name == it.Group {
+					f.Groups[n-1].Choices = append(f.Groups[n-1].Choices, c)
+				} else {
+					f.Groups = append(f.Groups, choiceGroup{Name: it.Group, Choices: []choice{c}})
+				}
+			}
+			if f.Groups != nil {
+				f.Groups = tick(f.Groups, choicesOf(p.Default))
+			}
+		}
+		if p.Default != nil && f.Groups == nil {
 			switch dv := p.Default.(type) {
 			case bool:
 				f.Checked = dv
@@ -188,6 +255,10 @@ func fillFields(fields []cfgField, existing map[string]any, post url.Values) []c
 		case f.Secret:
 			_, f.HasValue = existing[f.Name]
 			f.HasValue = f.HasValue && fmt.Sprint(existing[f.Name]) != ""
+		case f.Groups != nil && post != nil:
+			f.Groups = tick(f.Groups, post[key])
+		case f.Groups != nil && existing != nil:
+			f.Groups = tick(f.Groups, choicesOf(existing[f.Name]))
 		case post != nil && f.Type == "boolean":
 			f.Checked = post.Get(key) != ""
 		case post != nil:
@@ -230,6 +301,22 @@ func buildConfig(fields []cfgField, post url.Values, existing map[string]any) (j
 			continue
 		case f.Type == "boolean":
 			cfg[f.Name] = raw != ""
+			continue
+		case f.Groups != nil:
+			var picked []string
+			for _, g := range tick(f.Groups, post["cfg_"+f.Name]) {
+				for _, c := range g.Choices {
+					if c.Checked {
+						picked = append(picked, c.Value)
+					}
+				}
+			}
+			if len(picked) < len(post["cfg_"+f.Name]) {
+				return nil, fieldErr(f.Title + " must be one of the listed values")
+			}
+			if picked != nil {
+				cfg[f.Name] = picked
+			}
 			continue
 		case raw == "":
 			if s, ok := existing[f.Name].(string); ok && f.Secret && s != "" {
