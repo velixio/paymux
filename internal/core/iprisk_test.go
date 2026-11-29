@@ -305,27 +305,31 @@ func TestIPInAnotherCountryThanBillingGoesToReviewWhenNotBlocked(t *testing.T) {
 	})
 }
 
-// A checkout opened from a VPN, proxy or Tor IP asks for a 3DS challenge; a
-// clean IP, one the lookup cannot answer, or no IP at all does not.
-func TestCheckoutIPMaskedAsksFor3DS(t *testing.T) {
+// A checkout opened from a VPN, proxy or Tor IP, or from another country than
+// the billing address, asks for a 3DS challenge; a clean IP in the billing
+// country, one the lookup cannot answer, or no IP at all does not.
+func TestCheckoutNeeds3DS(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		e.ips.set("203.0.113.20", iprep.Info{Country: "US"})
 		e.ips.set("203.0.113.21", iprep.Info{Country: "US", VPN: true})
 		e.ips.set("203.0.113.22", iprep.Info{Country: "US", Proxy: true})
 		e.ips.set("203.0.113.23", iprep.Info{Country: "US", Tor: true})
+		e.ips.set("203.0.113.24", iprep.Info{Country: "GB"})
 		for _, tc := range []struct {
-			ips  []string
-			want bool
-		}{{nil, false}, {[]string{"203.0.113.20"}, false}, {[]string{"203.0.113.99"}, false},
-			{[]string{"203.0.113.21"}, true}, {[]string{"203.0.113.20", "203.0.113.22"}, true}, {[]string{"203.0.113.23"}, true}} {
+			ips     []string
+			billing string
+			want    bool
+		}{{nil, "", false}, {[]string{"203.0.113.20"}, "", false}, {[]string{"203.0.113.99"}, "US", false},
+			{[]string{"203.0.113.20"}, "us", false}, {[]string{"203.0.113.24"}, "US", true}, {[]string{"203.0.113.24"}, "", false},
+			{[]string{"203.0.113.21"}, "", true}, {[]string{"203.0.113.20", "203.0.113.22"}, "US", true}, {[]string{"203.0.113.23"}, "", true}} {
 			p := e.payment(500)
 			for _, ip := range tc.ips {
 				if err := e.svc.NoteCheckoutIP(ctx, p.ID, ip); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if got := e.svc.CheckoutIPMasked(ctx, p.ID); got != tc.want {
-				t.Errorf("checkout IPs %v: masked = %v, want %v", tc.ips, got, tc.want)
+			if got := e.svc.CheckoutNeeds3DS(ctx, p.ID, tc.billing); got != tc.want {
+				t.Errorf("checkout IPs %v, billing %q: 3DS = %v, want %v", tc.ips, tc.billing, got, tc.want)
 			}
 		}
 	})
