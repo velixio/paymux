@@ -13,18 +13,24 @@ import { extractToolbar, type ToolbarModel } from "./toolbar";
 import { useEdgeFade } from "./use-edge-fade";
 import { statusLabel, statusTone } from "./pill";
 
+type ChipOption = NonNullable<ToolbarModel["statuses"]>["options"][number];
+
+// The status chips, then the tag chips after a divider. A tag chip toggles:
+// pressing the chosen one clears it.
 function StatusChips({
   options,
+  tags,
 }: {
-  options: NonNullable<ToolbarModel["statuses"]>["options"];
+  options: ChipOption[];
+  tags: ChipOption[];
 }) {
   const router = useRouter();
   // Start from the tab's own query so other filters survive the change.
-  function apply(value: string) {
+  function apply(name: "status" | "tag", value: string) {
     const here = router.state.location;
     const url = new URL(here.pathname + here.searchStr, location.origin);
-    if (value) url.searchParams.set("status", value);
-    else url.searchParams.delete("status");
+    if (value) url.searchParams.set(name, value);
+    else url.searchParams.delete(name);
     void router.navigate({
       to: url.pathname,
       search: Object.fromEntries(url.searchParams),
@@ -32,16 +38,21 @@ function StatusChips({
   }
   // Fade the edges that hide chips, and bring the selected chip into view.
   const row = useRef<HTMLDivElement>(null);
-  useEdgeFade(row, '[aria-pressed="true"]', [options]);
+  useEdgeFade(row, '[aria-pressed="true"]', [options, tags]);
   return (
-    <div ref={row} role="group" aria-label="Status" className="toolbar-chips">
+    <div
+      ref={row}
+      role="group"
+      aria-label={tags.length ? "Filters" : "Status"}
+      className="toolbar-chips"
+    >
       {options.map((o) => (
         <button
           type="button"
           key={o.value || "all"}
           className="toolbar-chip"
           aria-pressed={o.selected}
-          onClick={() => apply(o.value)}
+          onClick={() => apply("status", o.value)}
         >
           {o.value && (
             <span
@@ -50,6 +61,20 @@ function StatusChips({
             />
           )}
           {o.value ? statusLabel(o.label) : o.label}
+        </button>
+      ))}
+      {tags.length > 0 && options.length > 0 && (
+        <span className="toolbar-chip-divider" aria-hidden="true" />
+      )}
+      {tags.map((o) => (
+        <button
+          type="button"
+          key={"tag:" + o.value}
+          className="toolbar-chip"
+          aria-pressed={o.selected}
+          onClick={() => apply("tag", o.selected ? "" : o.value)}
+        >
+          {o.label}
         </button>
       ))}
     </div>
@@ -90,7 +115,12 @@ export function ScreenToolbar({ model }: { model: ToolbarModel }) {
           </PopoverContent>
         </Popover>
       )}
-      {model.statuses && <StatusChips options={model.statuses.options} />}
+      {(model.statuses || model.tags) && (
+        <StatusChips
+          options={model.statuses?.options ?? []}
+          tags={model.tags?.options ?? []}
+        />
+      )}
       {model.actions.length > 0 && (
         <div className="toolbar-actions">
           {model.actions.map((n: ViewNode, i) => (

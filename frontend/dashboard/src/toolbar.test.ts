@@ -166,6 +166,39 @@ describe("extractToolbar", () => {
     ).toBe(true);
   });
 
+  test("the form's tag select supplies tag chips, without an All, and leaves the form", () => {
+    const tagged = el(
+      "form",
+      { class: "filters", method: "get" },
+      filters.children[0],
+      el(
+        "select",
+        { name: "tag" },
+        el("option", { value: "" }, "Any tag"),
+        el("option", { value: "fraud", selected: "" }, "Fraud"),
+        el("option", { value: "risk_blocked" }, "Blocked before charge"),
+      ),
+    );
+    const r = extractToolbar([h1("Payments"), tagged])!;
+    expect(r.toolbar.tags).toEqual({
+      options: [
+        { value: "fraud", label: "Fraud", selected: true },
+        {
+          value: "risk_blocked",
+          label: "Blocked before charge",
+          selected: false,
+        },
+      ],
+    });
+    const form = r.rest[0];
+    expect(form.children.filter((c) => c.tag === "select")).toEqual([]);
+    expect(form.children.map((c) => [c.attrs.name, c.attrs.value])).toEqual([
+      ["status", "succeeded"],
+      ["tag", "fraud"],
+    ]);
+    expect(extractToolbar([h1("Payments"), filters])!.toolbar.tags).toBeNull();
+  });
+
   test("no chips for POST forms or forms without a status select", () => {
     const post = el(
       "form",

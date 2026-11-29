@@ -1116,6 +1116,13 @@
   text-transform: capitalize;
   cursor: pointer;
 }
+.app-shell .react-content .toolbar-chip-divider {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 4px;
+  background: var(--border);
+}
 .app-shell .react-content .toolbar-chip:hover {
   background: var(--muted);
 }
