@@ -15,10 +15,7 @@ func (s *Service) NoteCryptoInvoice(ctx context.Context, accountID, ref string, 
 	if inv == nil || inv.Address == "" {
 		return
 	}
-	id := inv.ID
-	if id == "" {
-		id = inv.Coin + ":" + inv.Address
-	}
+	id := cryptoInvoiceID(inv)
 	err := s.db.Write(ctx, func(tx store.Tx) error {
 		a, err := store.FindAttempt(ctx, tx, accountID, ref, "", "")
 		if err != nil {
@@ -30,6 +27,30 @@ func (s *Service) NoteCryptoInvoice(ctx context.Context, accountID, ref string, 
 	})
 	if err != nil {
 		slog.Warn("core: crypto invoice not recorded", "account", accountID, "invoice", id, "err", err)
+	}
+}
+
+// cryptoInvoiceID is how inv is keyed: the provider's id, else its coin and address.
+func cryptoInvoiceID(inv *connector.CryptoInvoice) string {
+	if inv.ID != "" {
+		return inv.ID
+	}
+	return inv.Coin + ":" + inv.Address
+}
+
+// UpdateCryptoInvoiceStatus takes inv's status for the invoice Paymux
+// recorded for provider account accountID, without marking it shown. Like
+// NoteCryptoInvoice it is a record: what cannot be stored is logged.
+func (s *Service) UpdateCryptoInvoiceStatus(ctx context.Context, accountID string, inv *connector.CryptoInvoice) {
+	if inv == nil || inv.Address == "" || inv.Status == "" {
+		return
+	}
+	id := cryptoInvoiceID(inv)
+	err := s.db.Write(ctx, func(tx store.Tx) error {
+		return store.SetCryptoInvoiceStatus(ctx, tx, accountID, id, inv.Status)
+	})
+	if err != nil {
+		slog.Warn("core: crypto invoice status not recorded", "account", accountID, "invoice", id, "err", err)
 	}
 }
 
