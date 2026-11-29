@@ -45,6 +45,30 @@ func (s *Service) NoteCheckoutIP(ctx context.Context, paymentID, ip string) erro
 	return nil
 }
 
+// CheckoutIPMasked reports whether an IP that opened payment paymentID's
+// checkout is a VPN, proxy or Tor exit, so the checkout can ask the card
+// network for a 3D Secure challenge. It looks an IP up when the cache has
+// nothing fresh; what cannot be read or looked up counts as not masked.
+func (s *Service) CheckoutIPMasked(ctx context.Context, paymentID string) bool {
+	if s.ipLookup == nil {
+		return false
+	}
+	var ips []store.CheckoutIP
+	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
+		ips, err = store.CheckoutIPs(ctx, q, paymentID)
+		return err
+	}); err != nil {
+		slog.Warn("core: checkout IPs could not be read; no 3DS challenge asked", "payment", paymentID, "err", err)
+		return false
+	}
+	for _, c := range ips {
+		if info, ok := s.ipInfo(ctx, c.IP); ok && info.Masked() {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckoutIPs lists the IPs that opened payment paymentID's checkout, with
 // what the lookup service said about each when it was asked (nil when not).
 func (s *Service) CheckoutIPs(ctx context.Context, paymentID string) ([]store.CheckoutIP, map[string]iprep.Info, error) {
