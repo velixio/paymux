@@ -287,7 +287,6 @@ func TestBackfillCountsNoCountryAsAnException(t *testing.T) {
 		if inv := only(t, e, okp.ID); inv.Number != "INV/2627/000001" {
 			t.Errorf("number = %s", inv.Number)
 		}
-		e.invoicingOn() // the sheet lists the apps that issue invoices
 		if csv := e.exceptions("2026-10"); !strings.Contains(csv, "no_country,payment:"+nop.ID+",2026-10-01") {
 			t.Errorf("the exceptions sheet disagrees with the backfill:\n%s", csv)
 		}
@@ -358,7 +357,6 @@ func TestBackfillDatesByTheLedgerChargeNotTheAttemptUpdate(t *testing.T) {
 		if r := rowFor(t, rep, np.ID); r.PaidAt != "2026-10-03" || r.Reason != "no_country" {
 			t.Errorf("row = %+v", r)
 		}
-		e.invoicingOn() // the sheet lists the apps that issue invoices
 		if csv := e.exceptions("2026-10"); !strings.Contains(csv, "no_country,payment:"+np.ID+",2026-10-03") {
 			t.Errorf("the exceptions sheet dates it differently:\n%s", csv)
 		}

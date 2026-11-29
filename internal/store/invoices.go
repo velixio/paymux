@@ -376,15 +376,16 @@ type UninvoicedNoCountry struct {
 	MerchantOfRecord, NotMerchantOfRecord bool
 }
 
-// TaxNoCountryPayments lists the succeeded live payments of the apps that
-// issue invoices under the tax entity, captured in [from, to), that have no
+// TaxNoCountryPayments lists the succeeded live payments of the apps with a tax
+// profile under the tax entity (whether or not they issue invoices now, as
+// PaidLivePayments does, so a backfill run with live issuance off agrees), captured in [from, to), that have no
 // invoice because neither the customer's billing country nor the payment's own
 // country is known. It is derived from the data, so a payment drops out of the
 // list as soon as it gets an invoice or a country.
 func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedNoCountry, error) {
 	rows, err := q.QueryContext(ctx, `SELECT p.id, COALESCE(`+ledgerPaidAt+`, MIN(a.updated_at)), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
 		FROM payments p
-		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1 AND t.tax_entity_id = ?
+		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.tax_entity_id = ?
 		JOIN `+capturedAttemptJoin+`
 		JOIN provider_accounts pa ON pa.id = a.provider_account_id
 		LEFT JOIN customers c ON c.id = p.customer_id
@@ -414,20 +415,23 @@ func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from,
 // PaidPayment is a succeeded live payment of an app with a tax profile, with
 // the attempt that took the money and when it did.
 type PaidPayment struct {
+	// AttemptID is the attempt the capture's charge entry belongs to, else the earliest captured one.
 	PaymentID, AttemptID, AppID string
 	PaidAt                      time.Time // the capture's ledger entry, else the earliest captured attempt's updated_at
 }
 
 // PaidLivePayments lists the succeeded live payments (not mandate setups) of
-// the apps that have a tax profile (whether or not they issue invoices now), paid at or after from, in payment order: by
-// paid time, then payment id. Payments with or without an invoice are listed.
+// the apps that have a tax profile (whether or not they issue invoices now),
+// paid at or after from, in payment order: by paid time, then payment id. Payments with or without an invoice are listed.
 func PaidLivePayments(ctx context.Context, q Queryer, from time.Time) ([]PaidPayment, error) {
 	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, p.app_id, COALESCE(`+ledgerPaidAt+`, a.updated_at)
 		FROM payments p
 		JOIN app_tax_profiles t ON t.app_id = p.app_id
 		JOIN `+capturedAttemptJoin+`
 		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
-		ORDER BY p.id, COALESCE(`+ledgerPaidAt+`, a.updated_at), a.id`)
+		ORDER BY p.id,
+			CASE WHEN EXISTS (SELECT 1 FROM ledger_entries l WHERE l.payment_id = p.id AND l.kind = 'charge' AND l.attempt_id = a.id) THEN 0 ELSE 1 END,
+			COALESCE(`+ledgerPaidAt+`, a.updated_at), a.id`)
 	if err != nil {
 		return nil, err
 	}
