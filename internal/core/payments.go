@@ -229,6 +229,9 @@ func (s *Service) CreatePayment(ctx context.Context, in CreatePaymentInput) (Cre
 
 // emitPayment emits a payment.* event for p at its current version.
 func (s *Service) emitPayment(ctx context.Context, tx store.Tx, typ string, p store.Payment, reason, attemptID string) error {
+	if err := s.closeCheckoutsTx(ctx, tx, p); err != nil {
+		return err
+	}
 	return s.emitter.Emit(ctx, tx, events.Event{OrgID: p.OrgID, AppID: p.AppID, Mode: p.Mode, Type: typ,
 		ObjectType: "payment", ObjectID: p.ID, ObjectVersion: p.Version,
 		Data: paymentEventData{PaymentView: ViewPayment(p), Reason: reason, AttemptID: attemptID}})
