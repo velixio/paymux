@@ -38,7 +38,7 @@ test("the payments list badge opens the risk modal", async ({ page }) => {
   await expect(dialog).toBeHidden();
 });
 
-test("the payment page shows the risk review in its panel, the score in its tile", async ({
+test("the payment page shows the risk review in its panel, the score in the header", async ({
   page,
 }) => {
   await page.goto("/dashboard/login");
@@ -52,7 +52,7 @@ test("the payment page shows the risk review in its panel, the score in its tile
   await expect(row).toHaveCount(1);
   await row.getByRole("link").first().click();
 
-  await expect(page.locator(".pt-tile").filter({ hasText: "Risk" })).toContainText("19 Low");
+  await expect(page.locator(".pt-hchip").filter({ hasText: "Risk" })).toContainText("19 Low");
   const panel = page.locator(".pt-risk");
   await expect(panel).toContainText("Testville, Sample State, US");
   await expect(panel).toContainText("203.0.113.24");

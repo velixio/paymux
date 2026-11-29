@@ -37,8 +37,7 @@ test("a payment opens in the side pane, survives reload and closes with Escape",
   );
   await expect(openTabs(page)).toHaveCount(tabsBefore); // same tab
   await expect(visible(page).locator("tbody tr").first()).toBeVisible(); // the list stays
-  await pane(page).getByText("All events").click();
-  await expect(pane(page).getByText("Charge")).toBeVisible();
+  await expect(pane(page).locator(".pt-list .pt-item").first()).toBeVisible();
 
   // j moves the selection; the pane follows.
   const before = page.url();
@@ -95,7 +94,7 @@ test("Logs for this payment opens a Logs tab; Payments keeps its pane", async ({
   await expect(pane(page)).toBeVisible();
   const before = await openTabs(page).count();
 
-  await pane(page).getByRole("link", { name: "Logs for this payment" }).click();
+  await pane(page).getByRole("link", { name: "Logs", exact: true }).click();
   await expect(openTabs(page)).toHaveCount(before + 1);
   await expect(page).toHaveURL(/\/dashboard\/logs\?/);
 
@@ -105,6 +104,6 @@ test("Logs for this payment opens a Logs tab; Payments keeps its pane", async ({
   await expect(pane(page)).toBeVisible();
 
   // A second logs link reuses the Logs tab instead of adding another.
-  await pane(page).getByRole("link", { name: "Logs for this payment" }).click();
+  await pane(page).getByRole("link", { name: "Logs", exact: true }).click();
   await expect(openTabs(page)).toHaveCount(before + 1);
 });
