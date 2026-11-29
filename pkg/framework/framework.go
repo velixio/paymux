@@ -25,10 +25,15 @@ import (
 	"syscall"
 	_ "time/tzdata"
 
-	// The built-in connectors, the same set as the paymux binary.
+	// The built-in connectors, the same set as the paymux binary
+	// (cmd/paymux/connectors.go; TestFrameworkHasEveryBuiltInConnector).
+	_ "github.com/velixio/paymux/connectors/cashfree"
+	_ "github.com/velixio/paymux/connectors/paddle"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
+	_ "github.com/velixio/paymux/connectors/remote"
 	_ "github.com/velixio/paymux/connectors/simulator"
+	_ "github.com/velixio/paymux/connectors/stripe"
 	_ "github.com/velixio/paymux/connectors/whop"
 	_ "github.com/velixio/paymux/connectors/zoho"
 
