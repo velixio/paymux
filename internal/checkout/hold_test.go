@@ -236,6 +236,42 @@ func TestHoldApproveCaptures(t *testing.T) {
 	})
 }
 
+// A provider may capture a cent more than the price after converting the
+// buyer's currency (Whop's total of 50.41 on a 50.40 plan): the buyer paid in
+// full, so approving succeeds and books what was received.
+func TestHoldApproveAcceptsACaptureAboveTheAmount(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		over := authorized("pay_1", e.clk.Now().Add(48*time.Hour))
+		over.Amount = p.Amount + 1
+		e.setPayment(st.Attempt.ProviderRef, over)
+		got, err := e.core.ApproveReview(ctx, audit.System, p.ID)
+		if err != nil || got.Status != "succeeded" {
+			t.Fatalf("approve: %v %+v", err, got)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "captured" || a.AmountReceived != p.Amount+1 {
+			t.Fatalf("attempt %s received %d", a.Status, a.AmountReceived)
+		}
+	})
+}
+
+// A capture below the amount is not a full payment: approving is refused and
+// the payment stays in review for a refund.
+func TestHoldApproveRefusesACaptureBelowTheAmount(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		under := authorized("pay_1", e.clk.Now().Add(48*time.Hour))
+		under.Amount = p.Amount - 1
+		e.setPayment(st.Attempt.ProviderRef, under)
+		if _, err := e.core.ApproveReview(ctx, audit.System, p.ID); !errors.Is(err, core.ErrInvalidState) {
+			t.Fatalf("approve: %v, want ErrInvalidState", err)
+		}
+		if got := e.get(p.ID); got.Status != "needs_review" {
+			t.Fatalf("payment %s", got.Status)
+		}
+	})
+}
+
 func TestHoldApproveCaptureFailureLeavesItHeld(t *testing.T) {
 	eachHold(t, func(t *testing.T, e *env) {
 		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))

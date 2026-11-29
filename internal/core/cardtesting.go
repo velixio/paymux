@@ -309,7 +309,10 @@ func (s *Service) ApproveReview(ctx context.Context, actor audit.Actor, paymentI
 				paid = a
 			}
 		}
-		if paid.ID == "" || paid.AmountReceived != p.Amount || paid.CurrencyReceived != p.Currency {
+		// The buyer paid in full when the capture is the payment's currency and
+		// at least its amount: a provider converting the buyer's currency can
+		// capture a cent more than the price (Whop's 50.41 on a 50.40 plan).
+		if paid.ID == "" || paid.AmountReceived < p.Amount || paid.CurrencyReceived != p.Currency {
 			return newErr(ErrInvalidState, "the payment has no captured attempt for its full amount")
 		}
 		before := ViewPayment(p)
