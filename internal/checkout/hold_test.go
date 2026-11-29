@@ -221,8 +221,8 @@ func TestHoldApproveCaptures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Status != "succeeded" {
-			t.Fatalf("payment %s", got.Status)
+		if got.Status != "succeeded" || got.AmountReceived != p.Amount {
+			t.Fatalf("payment %s received %d", got.Status, got.AmountReceived)
 		}
 		if c, v := e.holdCalls(); c != 1 || v != 0 {
 			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
@@ -251,6 +251,9 @@ func TestHoldApproveAcceptsACaptureAboveTheAmount(t *testing.T) {
 		}
 		if a := e.attempts(p.ID)[0]; a.Status != "captured" || a.AmountReceived != p.Amount+1 {
 			t.Fatalf("attempt %s received %d", a.Status, a.AmountReceived)
+		}
+		if got.AmountReceived != p.Amount+1 || e.get(p.ID).AmountReceived != p.Amount+1 {
+			t.Fatalf("payment received %d, want %d", e.get(p.ID).AmountReceived, p.Amount+1)
 		}
 	})
 }

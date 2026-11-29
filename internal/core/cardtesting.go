@@ -317,6 +317,9 @@ func (s *Service) ApproveReview(ctx context.Context, actor audit.Actor, paymentI
 		}
 		before := ViewPayment(p)
 		p.Status = string(state.PaymentSucceeded)
+		// The capture applied while the payment was in review did not book
+		// what was received; the approval does, as any success does.
+		p.AmountReceived = paid.AmountReceived
 		now := s.nowUTC()
 		if err := store.UpdatePayment(ctx, tx, &p, now); err != nil {
 			return err
