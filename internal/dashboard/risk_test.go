@@ -137,12 +137,12 @@ func TestPaymentsListAndPageShowRiskTags(t *testing.T) {
 func TestPaymentPageShowsCheckoutIPs(t *testing.T) {
 	e := riskEnv(t)
 	c := e.roleClient("viewer")
-	e.seedRiskPayment("pay_net", `{"score":30,"ip_address":"73.30.247.196","country":"IQ"}`)
+	e.seedRiskPayment("pay_net", `{"score":30,"ip_address":"198.51.100.196","country":"IQ"}`)
 	err := e.db.Write(ctx, func(tx store.Tx) error {
-		if err := store.NoteCheckoutIP(ctx, tx, "pay_net", "170.62.103.12", store.CheckoutIPApp, e.clk.Now()); err != nil {
+		if err := store.NoteCheckoutIP(ctx, tx, "pay_net", "203.0.113.12", store.CheckoutIPApp, e.clk.Now()); err != nil {
 			return err
 		}
-		if err := store.PutIPLookup(ctx, tx, "170.62.103.12", `{"country":"US","city":"Dallas","region":"Texas","org":"EXAMPLE-VPN","vpn":true}`, e.clk.Now()); err != nil {
+		if err := store.PutIPLookup(ctx, tx, "203.0.113.12", `{"country":"US","city":"Dallas","region":"Texas","org":"EXAMPLE-VPN","vpn":true}`, e.clk.Now()); err != nil {
 			return err
 		}
 		if err := store.NoteCheckoutIP(ctx, tx, "pay_net", "81.2.69.160", store.CheckoutIPPayPage, e.clk.Now()); err != nil {
@@ -155,12 +155,12 @@ func TestPaymentPageShowsCheckoutIPs(t *testing.T) {
 	}
 	body := e.pageOK(c, "/dashboard/payments/pay_net")
 	panel := regexpFind(t, `(?s)(pt-panel pt-risk".*?</div>)`, body)
-	has(t, panel, "Checkout IPs", `<span class="net-ip net-ip-bad">170.62.103.12</span>`, "🇺🇸", `risk-tag risk-tag-warn"`, ">VPN<",
-		"Dallas, Texas, United States · EXAMPLE-VPN", "sent by your app", `<span class="net-ip">73.30.247.196</span>`, ">Not a checkout IP<", `<span class="net-ip net-ip-ok">81.2.69.160</span>`)
+	has(t, panel, "Checkout IPs", `<span class="net-ip net-ip-bad">203.0.113.12</span>`, "🇺🇸", `risk-tag risk-tag-warn"`, ">VPN<",
+		"Dallas, Texas, United States · EXAMPLE-VPN", "sent by your app", `<span class="net-ip">198.51.100.196</span>`, ">Not a checkout IP<", `<span class="net-ip net-ip-ok">81.2.69.160</span>`)
 	lacks(t, panel, ">No VPN<", ">Relay<")
 
 	// No IP opened the checkout: no panel.
-	e.seedRiskPayment("pay_nonet", `{"score":30,"ip_address":"73.30.247.196"}`)
+	e.seedRiskPayment("pay_nonet", `{"score":30,"ip_address":"198.51.100.196"}`)
 	lacks(t, e.pageOK(c, "/dashboard/payments/pay_nonet"), "Checkout IPs")
 }
 

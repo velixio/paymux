@@ -195,7 +195,7 @@ func TestCardTestingAfterSuccessSaysTheCardMayBeStolen(t *testing.T) {
 
 func TestTheBuyerIPTheAppSentIsCompared(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
-		e.ips.set("170.62.103.12", iprep.Info{Country: "US", VPN: true})
+		e.ips.set("203.0.113.12", iprep.Info{Country: "US", VPN: true})
 		e.ips.set("198.51.100.1", iprep.Info{Country: "IN"})
 		e.ips.set("203.0.113.24", iprep.Info{Country: "IQ"})
 		pay := func(buyer, paid string) core.ApplyResult {
@@ -205,7 +205,7 @@ func TestTheBuyerIPTheAppSentIsCompared(t *testing.T) {
 			}
 			return e.apply(e.attempt(res.Payment.ID).ID, paidFromIP(500, paid))
 		}
-		if r := pay("170.62.103.12", "73.30.247.196"); r.Payment.Status != "needs_review" || !r.Payment.HasFlag(core.FlagVPN) {
+		if r := pay("203.0.113.12", "198.51.100.196"); r.Payment.Status != "needs_review" || !r.Payment.HasFlag(core.FlagVPN) {
 			t.Fatalf("VPN at the order page: %s %v", r.Payment.Status, r.Payment.Flags)
 		}
 		if r := pay("198.51.100.1", "203.0.113.24"); r.Payment.Status != "needs_review" || !r.Payment.HasFlag(core.FlagIPMismatch) {
@@ -269,14 +269,14 @@ func TestIPInAnotherCountryThanBillingGoesToReviewWhenNotBlocked(t *testing.T) {
 		e.live()
 		e.setOrg("block_country_mismatch", "false")
 		e.setOrg("ip_payment_limit", "0") // three payments from one IP
-		e.ips.set("190.24.187.83", iprep.Info{Country: "CO"})
+		e.ips.set("198.51.100.83", iprep.Info{Country: "CO"})
 		pay := func(email, country string) store.Payment {
 			t.Helper()
-			a, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", email, country))
+			a, flag := e.tryCheckout(e.buyerPayment("198.51.100.83", email, country))
 			if flag != "" {
 				t.Fatalf("refused with the block off: %q", flag)
 			}
-			r, err := e.svc.ApplyAttemptSnapshot(ctx, a.ID, paidFromIP(500, "190.24.187.83"))
+			r, err := e.svc.ApplyAttemptSnapshot(ctx, a.ID, paidFromIP(500, "198.51.100.83"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -289,11 +289,11 @@ func TestIPInAnotherCountryThanBillingGoesToReviewWhenNotBlocked(t *testing.T) {
 		if p := pay("b@example.com", "CO"); p.Status != "succeeded" {
 			t.Fatalf("same country: %s %v", p.Status, p.Flags)
 		}
-		a, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", "crypto@example.com", "US"))
+		a, flag := e.tryCheckout(e.buyerPayment("198.51.100.83", "crypto@example.com", "US"))
 		if flag != "" {
 			t.Fatalf("crypto refused: %q", flag)
 		}
-		snap := paidFromIP(500, "190.24.187.83")
+		snap := paidFromIP(500, "198.51.100.83")
 		snap.Method = "crypto"
 		if r, err := e.svc.ApplyAttemptSnapshot(ctx, a.ID, snap); err != nil || r.Payment.Status != "succeeded" {
 			t.Fatalf("crypto paid from another country: %s %v %v", r.Payment.Status, r.Payment.Flags, err)

@@ -320,7 +320,7 @@ reports it as a payment still waiting for the customer (`requires_action`), not
   debit's result is an ordinary payment notice keyed by the txnid Paymux sent.
   Posting notices signed with the test salt to the Paymux URL
   (`/hooks/pa_01m565tk8xfevv09tzde145ve6`) showed that the build deployed at
-  paymux.shimul.me predates this change: the card notice (bad hash too) was
+  paymux.example.com predates this change: the card notice (bad hash too) was
   accepted unverified, the UPI form was refused as "invalid signature". After a
   redeploy a signed notice must answer 200 and a bad hash 401. The hash formulas
   are from the documentation only: no real notice has arrived (the test

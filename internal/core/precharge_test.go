@@ -78,8 +78,8 @@ func (e *env) setOrg(key, value string) {
 func TestVPNCheckoutIsRefusedBeforeAnyCharge(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		e.live()
-		e.ips.set("170.62.103.12", iprep.Info{Country: "US", VPN: true})
-		p := e.buyerPayment("170.62.103.12", "", "")
+		e.ips.set("203.0.113.12", iprep.Info{Country: "US", VPN: true})
+		p := e.buyerPayment("203.0.113.12", "", "")
 		if _, flag := e.tryCheckout(p); flag != core.FlagBlockedVPN {
 			t.Fatalf("VPN buyer: %q", flag)
 		}
@@ -107,7 +107,7 @@ func TestVPNCheckoutIsRefusedBeforeAnyCharge(t *testing.T) {
 		}
 		// Off, a VPN buyer may pay.
 		e.setOrg("block_vpn_checkout", "false")
-		if _, flag := e.tryCheckout(e.buyerPayment("170.62.103.12", "", "")); flag != "" {
+		if _, flag := e.tryCheckout(e.buyerPayment("203.0.113.12", "", "")); flag != "" {
 			t.Fatalf("rule off: %q", flag)
 		}
 	})
@@ -118,8 +118,8 @@ func TestCryptoIsNotHeldToIPRules(t *testing.T) {
 		e.live()
 		e.setOrg("ip_payment_limit", "1")
 		crypto := e.cryptoAccount()
-		e.ips.set("170.62.103.12", iprep.Info{Country: "US", VPN: true})
-		p := e.buyerPayment("170.62.103.12", "", "")
+		e.ips.set("203.0.113.12", iprep.Info{Country: "US", VPN: true})
+		p := e.buyerPayment("203.0.113.12", "", "")
 		if _, flag := e.tryCheckout(p); flag != core.FlagBlockedVPN {
 			t.Fatalf("card from a VPN: %q", flag)
 		}
@@ -127,7 +127,7 @@ func TestCryptoIsNotHeldToIPRules(t *testing.T) {
 		for i := range 3 {
 			q := p
 			if i > 0 {
-				q = e.buyerPayment("170.62.103.12", "", "")
+				q = e.buyerPayment("203.0.113.12", "", "")
 			}
 			if _, err := e.svc.CreateAttempt(ctx, q.ID, crypto); err != nil {
 				t.Fatalf("crypto try %d: %v", i+1, err)
@@ -139,18 +139,18 @@ func TestCryptoIsNotHeldToIPRules(t *testing.T) {
 func TestCheckoutFromAnotherCountryThanBillingIsRefused(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		e.live()
-		e.ips.set("190.24.187.83", iprep.Info{Country: "CO"})
-		if _, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", "a@example.com", "US")); flag != core.FlagBlockedCountry {
+		e.ips.set("198.51.100.83", iprep.Info{Country: "CO"})
+		if _, flag := e.tryCheckout(e.buyerPayment("198.51.100.83", "a@example.com", "US")); flag != core.FlagBlockedCountry {
 			t.Fatalf("billed in the US, IP in Colombia: %q", flag)
 		}
-		if _, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", "b@example.com", "CO")); flag != "" {
+		if _, flag := e.tryCheckout(e.buyerPayment("198.51.100.83", "b@example.com", "CO")); flag != "" {
 			t.Fatalf("same country: %q", flag)
 		}
 		// An IP the lookup cannot place, or no billing country: not judged.
 		if _, flag := e.tryCheckout(e.buyerPayment("203.0.113.99", "c@example.com", "US")); flag != "" {
 			t.Fatalf("lookup failed: %q", flag)
 		}
-		if _, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", "", "")); flag != "" {
+		if _, flag := e.tryCheckout(e.buyerPayment("198.51.100.83", "", "")); flag != "" {
 			t.Fatalf("no billing: %q", flag)
 		}
 	})
@@ -256,8 +256,8 @@ func TestFraudLinkedBuyersAreRefused(t *testing.T) {
 
 func TestTestModeIsNeverRefused(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
-		e.ips.set("170.62.103.12", iprep.Info{Country: "US", VPN: true})
-		if _, flag := e.tryCheckout(e.buyerPayment("170.62.103.12", "a@example.com", "IN")); flag != "" {
+		e.ips.set("203.0.113.12", iprep.Info{Country: "US", VPN: true})
+		if _, flag := e.tryCheckout(e.buyerPayment("203.0.113.12", "a@example.com", "IN")); flag != "" {
 			t.Fatalf("test mode: %q", flag)
 		}
 	})
