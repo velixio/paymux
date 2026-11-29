@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/velixio/paymux/internal/config"
+	"github.com/velixio/paymux/internal/fxref"
 	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/jobs"
 	"github.com/velixio/paymux/internal/migrations"
@@ -24,8 +26,9 @@ const (
 	appTaxUsage = `usage: paymux app tax --app SLUG --tax-entity ID|GSTIN [--sac 998315] [--rate 1800] [--inclusive=true]
            [--issue-invoices=true] [--invoice-prefix P] [--credit-note-prefix P]`
 	reportUsage = `usage: paymux report gst --entity ID|GSTIN --month YYYY-MM --out DIR`
-	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--apply]`
-	fxUsage     = `usage: paymux fx set --currency USD --date YYYY-MM-DD --rate 83.2500 [--source manual|provider]`
+	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--apply]
+       paymux tax fx import FILE.csv   (rows of date,currency,rate: INR per one unit, from FBIL's archive)`
+	fxUsage = `usage: paymux fx set --currency USD --date YYYY-MM-DD --rate 83.2500 [--source manual|provider]`
 )
 
 // openInvoice loads the config, opens and migrates the store and builds an
@@ -250,6 +253,9 @@ func runFX(ctx context.Context, args []string, env func(string) (string, bool), 
 // numbered in payment order. Without --apply it is a dry run that writes
 // nothing.
 func runTax(ctx context.Context, args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "fx" {
+		return runTaxFX(ctx, args[1:], env, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "backfill-invoices" {
 		fmt.Fprintln(stderr, taxUsage)
 		return 2
@@ -294,5 +300,32 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	if !apply {
 		fmt.Fprintln(stdout, "dry run: nothing was written; add --apply to issue them")
 	}
+	return 0
+}
+
+// runTaxFX implements "paymux tax fx import FILE.csv": the FBIL reference
+// rates of past days, which the daily job cannot fetch. Invoices waiting for a
+// rate get it, holidays included; manual rates are kept.
+func runTaxFX(ctx context.Context, args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	if len(args) != 2 || args[0] != "import" {
+		fmt.Fprintln(stderr, taxUsage)
+		return 2
+	}
+	data, err := os.ReadFile(args[1])
+	if err != nil {
+		fmt.Fprintf(stderr, "paymux tax fx import: %v\n", err)
+		return 1
+	}
+	svc, db, ok := openInvoice(ctx, env, "tax fx import", stderr)
+	if !ok {
+		return 1
+	}
+	defer db.Close()
+	res, err := fxref.New(fxref.Options{DB: db, Invoices: svc}).ImportCSV(ctx, data)
+	if err != nil {
+		fmt.Fprintf(stdout, "stored %d rates before the error, kept %d manual rates\n", res.Stored, res.KeptManual)
+		return fail(stderr, "tax fx import", err)
+	}
+	fmt.Fprintf(stdout, "stored %d FBIL rates, kept %d manual rates\n", res.Stored, res.KeptManual)
 	return 0
 }

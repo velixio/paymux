@@ -448,14 +448,14 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 
 	fx, fxSource := "", ""
 	if cur != "INR" {
-		r, err := store.GetFXRate(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
+		r, src, ok, err := resolveFX(ctx, tx, p.OrgID, cur, issued.In(tax.IST).Format("2006-01-02"))
 		switch {
-		case err == nil:
-			fx, fxSource = r.Rate, r.Source
-		case errors.Is(err, store.ErrNotFound):
-			flags = append(flags, FlagFXPending) // alerted after the invoice is stored (alertInvoiceFlags)
-		default:
+		case err != nil:
 			return nil, err
+		case ok:
+			fx, fxSource = r, src
+		default:
+			flags = append(flags, FlagFXPending) // alerted after the invoice is stored (alertInvoiceFlags)
 		}
 	}
 

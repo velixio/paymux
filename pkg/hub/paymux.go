@@ -33,6 +33,7 @@ import (
 	"github.com/velixio/paymux/internal/events"
 	"github.com/velixio/paymux/internal/fees"
 	"github.com/velixio/paymux/internal/fxmarket"
+	"github.com/velixio/paymux/internal/fxref"
 	"github.com/velixio/paymux/internal/housekeeping"
 	"github.com/velixio/paymux/internal/httpapi"
 	"github.com/velixio/paymux/internal/inbound"
@@ -376,6 +377,9 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	market := fxmarket.New(fxmarket.Options{DB: db, Logger: a.log, Providers: map[string]fxmarket.Provider{fxmarket.ProviderFrankfurter: &fxmarket.Frankfurter{}}})
 	if err := market.Register(q); err != nil {
+		return err
+	}
+	if err := fxref.New(fxref.Options{DB: db, Invoices: inv, Logger: a.log}).Register(q); err != nil {
 		return err
 	}
 	if dbl != nil {

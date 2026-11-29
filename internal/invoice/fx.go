@@ -2,6 +2,7 @@ package invoice
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -123,9 +124,40 @@ func inrAmounts(a tax.Amounts, currency, rate string) (tax.Amounts, bool, error)
 	return out, true, nil
 }
 
+// ErrManualRateKept is returned by SetFXRate when an fbil rate would replace a
+// manual one: a rate somebody entered by hand always wins.
+var ErrManualRateKept = errors.New("invoice: a manual rate exists for that day and is kept")
+
+// resolveFX finds the rate that applies to an IST date: the rate of that date,
+// else, on a day nothing was published (a holiday), the last rate published
+// before it (Rule 34 CGST: the reference rate on the date of supply; practice
+// for non-publication days). The earlier rate is only used once a later one
+// exists, because until then the day may still get its own. source is the
+// stored source, followed by ":" and the date of the rate when it is not the
+// date asked for (fbil:2026-11-20). ok is false while the rate is pending.
+func resolveFX(ctx context.Context, q store.Queryer, org, currency, date string) (rate, source string, ok bool, err error) {
+	r, err := store.FXRateOnOrBefore(ctx, q, org, currency, date)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	if r.Date == date {
+		return r.Rate, r.Source, true, nil
+	}
+	later, err := store.HasFXRateAfter(ctx, q, org, currency, date)
+	if err != nil || !later {
+		return "", "", false, err
+	}
+	return r.Rate, r.Source + ":" + r.Date, true, nil
+}
+
 // SetFXRate records the RBI/FBIL reference rate (INR per 1 unit of currency)
-// for an IST calendar date (YYYY-MM-DD). Invoices of that day that were issued
-// with fx_pending get the rate, lose the flag and are rendered again.
+// for an IST calendar date (YYYY-MM-DD). Invoices still fx_pending that this
+// rate settles, those of that day and those of the holidays before the next
+// published day, get the rate, lose the flag and are rendered again. A rate
+// with source fbil never replaces a manual one (ErrManualRateKept).
 func (s *Service) SetFXRate(ctx context.Context, actor audit.Actor, currency, date, rate, source string) error {
 	if _, err := money.Exponent(currency); err != nil || currency == "INR" {
 		return invalid("%q is not a foreign currency", currency)
@@ -136,11 +168,18 @@ func (s *Service) SetFXRate(ctx context.Context, actor audit.Actor, currency, da
 	if _, err := parseRate(rate); err != nil {
 		return err
 	}
-	if source != "manual" && source != "provider" {
-		return invalid("source %q must be manual or provider", source)
+	if source != "manual" && source != "provider" && source != "fbil" {
+		return invalid("source %q must be manual, provider or fbil", source)
 	}
 	return s.db.Write(ctx, func(tx store.Tx) error {
 		now := s.now().UTC()
+		if source == "fbil" {
+			if old, err := store.GetFXRate(ctx, tx, store.DefaultOrgID, currency, date); err == nil && old.Source == "manual" {
+				return ErrManualRateKept
+			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
 		if err := store.UpsertFXRate(ctx, tx, store.FXRate{OrgID: store.DefaultOrgID, Currency: currency, Date: date, Rate: rate, Source: source}, now); err != nil {
 			return err
 		}
@@ -149,11 +188,15 @@ func (s *Service) SetFXRate(ctx context.Context, actor audit.Actor, currency, da
 			return err
 		}
 		for _, inv := range pending {
-			if inv.IssuedAt.In(tax.IST).Format("2006-01-02") != date {
+			r, src, ok, err := resolveFX(ctx, tx, store.DefaultOrgID, currency, inv.IssuedAt.In(tax.IST).Format("2006-01-02"))
+			if err != nil {
+				return err
+			}
+			if !ok {
 				continue
 			}
 			flags := slices.DeleteFunc(slices.Clone(inv.Flags), func(f string) bool { return f == FlagFXPending })
-			if err := store.SetInvoiceFX(ctx, tx, inv.ID, rate, source, flags); err != nil {
+			if err := store.SetInvoiceFX(ctx, tx, inv.ID, r, src, flags); err != nil {
 				return err
 			}
 			if err := s.jobs.Enqueue(ctx, tx, jobs.Job{Kind: JobRender, Payload: map[string]string{"kind": kindInvoice, "id": inv.ID},
