@@ -63,6 +63,9 @@ func holdSnapshot(live connectors.Live, snap connector.PaymentSnapshot) core.Sna
 // authorized snapshot and try again.
 func (s *Service) applySnapshot(ctx context.Context, live connectors.Live, a store.Attempt, snap connector.PaymentSnapshot) (core.ApplyResult, error) {
 	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live, snap))
+	if err == nil && res.Changed {
+		s.refreshCryptoInvoice(ctx, live, res.Attempt)
+	}
 	if err != nil || (!res.CaptureDue && !res.VoidDue) {
 		return res, err
 	}
@@ -76,6 +79,25 @@ func (s *Service) applySnapshot(ctx context.Context, live connectors.Live, a sto
 		return res, nil
 	}
 	return out, err
+}
+
+// refreshCryptoInvoice re-reads the crypto invoice of attempt a after its
+// payment moved (seen on chain, paid, expired), so the dashboard's crypto
+// address list shows where it stands and not what the buyer last saw. A
+// connector without crypto checkouts, or a failed read, changes nothing.
+func (s *Service) refreshCryptoInvoice(ctx context.Context, live connectors.Live, a store.Attempt) {
+	cc, ok := live.Connector.(connector.CryptoCheckout)
+	if !ok || a.ProviderRef == "" {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	st, err := cc.CryptoState(cctx, a.ProviderRef)
+	if err != nil {
+		s.o.Logger.Warn("checkout: crypto invoice not re-read after a payment change", "attempt", a.ID, "account", a.ProviderAccountID, "err", err)
+		return
+	}
+	s.o.Core.UpdateCryptoInvoiceStatus(ctx, a.ProviderAccountID, st.Invoice)
 }
 
 // settle captures (or voids) the authorization of attempt a at its provider
