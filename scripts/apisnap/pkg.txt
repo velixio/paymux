@@ -158,6 +158,10 @@ type ChargeRequest struct {
 	Currency    string     `json:"currency"`
 }
 
+type CheckoutCloser interface {
+	CloseCheckout(ctx context.Context, ref PaymentRef) error
+}
+
 type CheckoutHoster interface{ CheckoutHosts() CheckoutHosts }
 
 type CheckoutHosts struct {
