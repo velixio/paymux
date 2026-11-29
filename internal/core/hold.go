@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -188,13 +189,61 @@ func heldAttempt(attempts []store.Attempt) (a store.Attempt, captured bool) {
 	return a, false
 }
 
-// settleHold captures (or, with void, releases) the authorization of held
-// payment id at its provider, when an attempt of it is still authorized. It is
-// a no-op for any other payment.
-func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
+// AnyVersion is the expected version that matches every payment.
+const AnyVersion int64 = -1
+
+// ErrVersionChanged means the payment's version is not the one the caller
+// read: it changed since, and the caller must read it again before acting.
+var ErrVersionChanged = errors.New("the payment changed since it was read")
+
+// ErrNeedsHuman means the review is one only a person may settle: the
+// payment is tagged fraud or its customer is blocked.
+var ErrNeedsHuman = errors.New("this payment is tagged fraud or its customer is blocked: a person must decide")
+
+// ReviewGuard narrows an approve or reject. Version is the payment version
+// the caller read (AnyVersion: no check). HumanOnly refuses, with
+// ErrNeedsHuman, a payment a person must settle (an agent's request).
+type ReviewGuard struct {
+	Version   int64
+	HumanOnly bool
+}
+
+// NoGuard is the guard of a person's approve or reject.
+var NoGuard = ReviewGuard{Version: AnyVersion}
+
+func (g ReviewGuard) check(p store.Payment, version int64) error {
+	if g.Version != AnyVersion && version != g.Version {
+		return ErrVersionChanged
+	}
+	if g.HumanOnly && (p.HasFlag(FlagFraud) || p.HasFlag(FlagCustomerBlocked)) {
+		return ErrNeedsHuman
+	}
+	return nil
+}
+
+// after is the guard to check under the row lock once the provider was asked:
+// its snapshot moved the version to version (0: unknown, no version check).
+func (g ReviewGuard) after(acted bool, version int64) ReviewGuard {
+	if !acted || g.Version == AnyVersion {
+		return g
+	}
+	if version <= 0 {
+		g.Version = AnyVersion
+	} else {
+		g.Version = version
+	}
+	return g
+}
+
+// settleHoldAt captures (or, with void, releases) the authorization of held
+// payment id at its provider, when an attempt of it is still authorized; it is
+// a no-op for any other payment. It first refuses a payment the guard refuses,
+// before the provider is asked. acted reports whether the provider was asked;
+// version is the payment's version after the provider's snapshot (0: unknown).
+func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, g ReviewGuard) (acted bool, version int64, err error) {
 	var p store.Payment
 	var attempts []store.Attempt
-	err := s.db.Read(ctx, func(q store.Querier) (err error) {
+	err = s.db.Read(ctx, func(q store.Querier) (err error) {
 		if p, err = store.GetPayment(ctx, q, id); err != nil {
 			return err
 		}
@@ -202,30 +251,34 @@ func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
 		return err
 	})
 	if err != nil {
-		return mapStoreErr(err, "payment")
+		return false, 0, mapStoreErr(err, "payment")
+	}
+	if err := g.check(p, p.Version); err != nil {
+		return false, 0, err
 	}
 	if !Held(p) {
-		return nil
+		return false, 0, nil
 	}
 	a, captured := heldAttempt(attempts)
 	if captured || a.ID == "" {
-		return nil
+		return false, 0, nil
 	}
 	if s.holds == nil {
-		return newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
+		return false, 0, newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
 	}
+	var res ApplyResult
 	if void {
-		_, err = s.holds.VoidAttempt(ctx, a.ID)
-		return err
+		res, err = s.holds.VoidAttempt(ctx, a.ID)
+		return true, res.Payment.Version, err
 	}
-	res, err := s.holds.CaptureAttempt(ctx, a.ID)
+	res, err = s.holds.CaptureAttempt(ctx, a.ID)
 	if err != nil {
-		return err
+		return true, 0, err
 	}
 	if res.Attempt.Status != string(state.AttemptCaptured) {
-		return newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
+		return true, res.Payment.Version, newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
 	}
-	return nil
+	return true, res.Payment.Version, nil
 }
 
 // RejectReview voids a payment held with its money only authorized, on an
@@ -233,14 +286,26 @@ func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
 // charged, and the payment is canceled with the flag rejected. A void the
 // provider only confirms later settles when a later snapshot says canceled.
 func (s *Service) RejectReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
+	return s.RejectReviewGuarded(ctx, actor, paymentID, NoGuard)
+}
+
+// RejectReviewGuarded is RejectReview refusing what g refuses: before the
+// provider is asked, and again under the row lock (against the version the
+// provider's snapshot left when it was asked).
+func (s *Service) RejectReviewGuarded(ctx context.Context, actor audit.Actor, paymentID string, g ReviewGuard) (store.Payment, error) {
 	var p store.Payment
-	if err := s.settleHold(ctx, paymentID, true); err != nil {
+	acted, version, err := s.settleHoldAt(ctx, paymentID, true, g)
+	if err != nil {
 		return p, err
 	}
-	err := s.db.Write(ctx, func(tx store.Tx) error {
+	g = g.after(acted, version)
+	err = s.db.Write(ctx, func(tx store.Tx) error {
 		var err error
 		if p, err = store.GetPaymentForUpdate(ctx, tx, paymentID); err != nil {
 			return mapStoreErr(err, "payment")
+		}
+		if err := g.check(p, p.Version); err != nil {
+			return err
 		}
 		if !Held(p) {
 			return newErr(ErrInvalidState, "only a payment held with an authorized, uncaptured card can be rejected")

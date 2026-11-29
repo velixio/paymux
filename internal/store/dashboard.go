@@ -273,7 +273,7 @@ func SearchPayments(ctx context.Context, q Queryer, f PaymentFilter, afterID str
 	}
 	if f.Flag != "" {
 		// flags is a JSON array of strings; flag names have no quote or wildcard.
-		add(`flags LIKE ?`, `%"`+likeEscape(f.Flag)+`"%`)
+		add(`flags LIKE ? ESCAPE '\'`, `%"`+likeEscape(f.Flag)+`"%`)
 	}
 	if !f.From.IsZero() {
 		add("created_at >= ?", ms(f.From))
