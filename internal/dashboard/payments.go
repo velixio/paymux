@@ -283,6 +283,7 @@ func checkoutProxy(ips []store.CheckoutIP, infos map[string]iprep.Info) string {
 func paymentProviderMark(name string) string {
 	marks := map[string]string{
 		"cashfree":  "CF",
+		"paddle":    "PD",
 		"payu":      "PU",
 		"razorpay":  "RZ",
 		"remote":    "RM",
