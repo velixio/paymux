@@ -350,11 +350,48 @@ func DocumentSends(ctx context.Context, q Queryer, kind, docID string) ([]Docume
 	return out, rows.Err()
 }
 
-// PaymentTaxEntityID returns the tax entity the payment's app invoices under;
-// ErrNotFound when the payment or its app's tax profile does not exist.
-func PaymentTaxEntityID(ctx context.Context, q Queryer, paymentID string) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `SELECT t.tax_entity_id FROM payments p JOIN app_tax_profiles t ON t.app_id = p.app_id
-		WHERE p.id = ?`, paymentID).Scan(&id)
-	return id, notFound(err)
+// UninvoicedNoCountry is a paid live payment that has no invoice and no known
+// buyer country, as TaxNoCountryPayments lists it.
+type UninvoicedNoCountry struct {
+	PaymentID string
+	PaidAt    time.Time // when its attempt was captured
+	// The provider account that took the payment: a merchant-of-record account
+	// issues no invoice by design, which the caller decides from the connector.
+	Connector                             string
+	MerchantOfRecord, NotMerchantOfRecord bool
+}
+
+// TaxNoCountryPayments lists the succeeded live payments of the apps that
+// issue invoices under the tax entity, captured in [from, to), that have no
+// invoice because neither the customer's billing country nor the payment's own
+// country is known. It is derived from the data, so a payment drops out of the
+// list as soon as it gets an invoice or a country.
+func TaxNoCountryPayments(ctx context.Context, q Queryer, entityID string, from, to time.Time) ([]UninvoicedNoCountry, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, MIN(a.updated_at), pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+		FROM payments p
+		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.issue_invoices = 1 AND t.tax_entity_id = ?
+		JOIN payment_attempts a ON a.payment_id = p.id AND a.status = 'captured' AND a.duplicate = 0
+		JOIN provider_accounts pa ON pa.id = a.provider_account_id
+		LEFT JOIN customers c ON c.id = p.customer_id
+		WHERE p.mode = 'live' AND p.status = 'succeeded' AND p.kind <> 'mandate_setup'
+			AND COALESCE(p.country, '') = '' AND COALESCE(c.billing_country, '') = ''
+			AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_id = p.id)
+		GROUP BY p.id, pa.connector, pa.merchant_of_record, pa.not_merchant_of_record
+		HAVING MIN(a.updated_at) >= ? AND MIN(a.updated_at) < ?
+		ORDER BY MIN(a.updated_at), p.id`, entityID, ms(from), ms(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UninvoicedNoCountry
+	for rows.Next() {
+		var u UninvoicedNoCountry
+		var at int64
+		if err := rows.Scan(&u.PaymentID, &at, &u.Connector, &u.MerchantOfRecord, &u.NotMerchantOfRecord); err != nil {
+			return nil, err
+		}
+		u.PaidAt = fromMS(at)
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

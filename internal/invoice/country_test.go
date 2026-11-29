@@ -3,8 +3,8 @@ package invoice_test
 import (
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/velixio/paymux/internal/alertcenter"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/core/state"
 	"github.com/velixio/paymux/internal/store"
@@ -28,7 +28,7 @@ func TestForeignBuyerPayingInINRIsAnExport(t *testing.T) {
 
 // payIn pays like env.pay, with the payment's own country set (the country the
 // buyer's request came from, kept on the payment).
-func (e *env) payIn(amount int64, currency string, cust *core.CustomerInput, country string) store.Payment {
+func (e *env) payIn(amount int64, currency string, cust *core.CustomerInput, country string) (store.Payment, store.Attempt) {
 	e.t.Helper()
 	res, err := e.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: e.scope, Amount: amount, Currency: currency,
 		OrderRef: "ord", Description: "Voicestudio Pro - Oct 2026", Customer: cust, Country: country})
@@ -47,7 +47,23 @@ func (e *env) payIn(amount int64, currency string, cust *core.CustomerInput, cou
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return p
+	a, _ = e.core.GetAttempt(ctx, a.ID)
+	return p, a
+}
+
+func (e *env) exceptions(month string) string {
+	e.t.Helper()
+	set, err := e.inv.Reports(ctx, "te_1", month)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, f := range set.Files {
+		if f.Name == "exceptions.csv" {
+			return string(f.CSV)
+		}
+	}
+	e.t.Fatal("no exceptions.csv")
+	return ""
 }
 
 // With no billing country, the payment's country is the buyer's.
@@ -55,7 +71,7 @@ func TestRecipientFallsBackToPaymentCountry(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		e.setFX("USD", "2026-10-17", "83.0000")
-		p := e.payIn(5000, "USD", &core.CustomerInput{Name: "Bob", Email: "bob@example.com"}, "US")
+		p, _ := e.payIn(5000, "USD", &core.CustomerInput{Name: "Bob", Email: "bob@example.com"}, "US")
 		inv := only(t, e, p.ID)
 		if inv.SupplyType != "export_lut" || inv.PlaceOfSupply != "OUTSIDE_INDIA" || inv.IGST != 0 || inv.CGST != 0 {
 			t.Errorf("invoice = %+v", inv)
@@ -71,36 +87,16 @@ func TestRecipientFallsBackToPaymentCountry(t *testing.T) {
 func TestNoCountryIssuesNothingAndListsException(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		p := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
+		p, _ := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
 		if n := len(e.invoices(p.ID)); n != 0 {
 			t.Fatalf("invoices = %d, want none", n)
 		}
-		// The alert is recorded the way the running service does.
-		e.runJobs()
-		if k := e.alerts.kinds(); len(k) != 1 || k[0] != "tax.no_country" {
-			t.Fatalf("alerts = %v", k)
-		}
-		rec := alertcenter.New(db, e.clock)
-		for _, al := range e.alerts.got {
-			if err := rec.Record(ctx, al, e.clock()); err != nil {
-				t.Fatal(err)
-			}
-		}
 		// The series counter was not advanced: the next invoice is number 1.
 		q, _ := e.pay(118000, "INR", intraB2C, "pa_1")
-		if inv := only(t, e, q.ID); !strings.HasSuffix(inv.Number, "0001") && !strings.HasSuffix(inv.Number, "/1") {
-			t.Errorf("next number = %q, want the first of the series", inv.Number)
+		if inv := only(t, e, q.ID); inv.Number != "INV/2627/000001" {
+			t.Errorf("next number = %q, want INV/2627/000001", inv.Number)
 		}
-		set, err := e.inv.Reports(ctx, "te_1", "2026-10")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var csv string
-		for _, f := range set.Files {
-			if f.Name == "exceptions.csv" {
-				csv = string(f.CSV)
-			}
-		}
+		csv := e.exceptions("2026-10")
 		found := false
 		for _, line := range strings.Split(csv, "\n") {
 			if strings.Contains(line, p.ID) && strings.Contains(line, "no_country") {
@@ -109,6 +105,57 @@ func TestNoCountryIssuesNothingAndListsException(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("exceptions.csv lacks the payment %s with no_country:\n%s", p.ID, csv)
+		}
+	})
+}
+
+// The exceptions sheet is read from the payments: it lists a payment in the
+// month it was paid, whenever the alert was raised or acknowledged, and drops
+// it once the payment has an invoice.
+func TestNoCountryExceptionFollowsThePayment(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		p, a := e.payIn(118000, "INR", &core.CustomerInput{Name: "Nina", Email: "nina@example.com"}, "")
+		want := "no_country,payment:" + p.ID + ",2026-10-17"
+		e.setNow(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
+		e.runJobs() // the alert is raised in December
+		if csv := e.exceptions("2026-10"); !strings.Contains(csv, want) {
+			t.Errorf("October exceptions lack %q:\n%s", want, csv)
+		}
+		if csv := e.exceptions("2026-12"); strings.Contains(csv, p.ID) {
+			t.Errorf("December exceptions list an October payment:\n%s", csv)
+		}
+		// Acknowledging the alert does not hide the payment.
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE alerts SET acknowledged_at = 1")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if csv := e.exceptions("2026-10"); !strings.Contains(csv, want) {
+			t.Errorf("an acknowledged alert hid the payment:\n%s", csv)
+		}
+		// The country is learned and the invoice issued: no exception is left.
+		err := e.db.Write(ctx, func(tx store.Tx) error {
+			c, err := store.GetCustomer(ctx, tx, p.CustomerID)
+			if err != nil {
+				return err
+			}
+			c.Billing.Country = "US"
+			if err := store.UpdateCustomerBilling(ctx, tx, c.ID, c.Billing, e.clock()); err != nil {
+				return err
+			}
+			_, err = e.inv.IssueForPayment(ctx, tx, p, a, c)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(e.invoices(p.ID)); n != 1 {
+			t.Fatalf("invoices = %d, want 1", n)
+		}
+		if csv := e.exceptions("2026-10"); strings.Contains(csv, p.ID) {
+			t.Errorf("an invoiced payment is still an exception:\n%s", csv)
 		}
 	})
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -170,7 +169,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		invs    []store.Invoice
 		cns     []store.CreditNote
 		flagged []store.RefundFlag
-		noCtry  []store.Alert
+		noCtry  []store.UninvoicedNoCountry
 		fees    []store.SettlementFees
 		origin  = map[string]store.Invoice{}
 	)
@@ -200,7 +199,7 @@ func (s *Service) Reports(ctx context.Context, taxEntityID, month string) (Repor
 		if flagged, err = store.RefundFlagsInRange(ctx, q, ent.ID, from, to); err != nil {
 			return err
 		}
-		if noCtry, err = s.noCountryAlerts(ctx, q, ent, from, to); err != nil {
+		if noCtry, err = s.noCountryPayments(ctx, q, ent, from, to); err != nil {
 			return err
 		}
 		fees, err = store.SettlementFeesForEntity(ctx, q, ent.ID, from, to)
@@ -506,34 +505,26 @@ func documentsSheet(invs []store.Invoice, cns []store.CreditNote) csvTable {
 	return t
 }
 
-// noCountryAlerts returns the open tax.no_country alerts raised in [from, to)
-// for payments of the apps that invoice under ent.
-func (s *Service) noCountryAlerts(ctx context.Context, q store.Querier, ent store.TaxEntity, from, to time.Time) ([]store.Alert, error) {
-	all, err := store.ListAlerts(ctx, q, store.AlertFilter{OrgID: ent.OrgID, State: "open", Kind: AlertNoCountry, Limit: 100000})
+// noCountryPayments lists the paid payments of ent captured in [from, to) that
+// got no invoice because the buyer's country is unknown. It reads the payments,
+// not the alerts: acknowledging the ops alert must not hide the exception.
+func (s *Service) noCountryPayments(ctx context.Context, q store.Querier, ent store.TaxEntity, from, to time.Time) ([]store.UninvoicedNoCountry, error) {
+	all, err := store.TaxNoCountryPayments(ctx, q, ent.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
-	var out []store.Alert
-	for _, a := range all {
-		if a.RaisedAt.Before(from) || !a.RaisedAt.Before(to) || a.Refs["payment"] == "" {
+	var out []store.UninvoicedNoCountry
+	for _, u := range all {
+		// A merchant-of-record account's payments are invoiced by the provider.
+		if !u.NotMerchantOfRecord && (u.MerchantOfRecord || s.isMoR(u.Connector)) {
 			continue
 		}
-		entityID, err := store.PaymentTaxEntityID(ctx, q, a.Refs["payment"])
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if entityID == ent.ID {
-			out = append(out, a)
-		}
+		out = append(out, u)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].RaisedAt.Before(out[j].RaisedAt) })
 	return out, nil
 }
 
-func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.Alert, date func(time.Time) string) csvTable {
+func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.UninvoicedNoCountry, date func(time.Time) string) csvTable {
 	t := csvTable{name: "exceptions.csv"}
 	t.add("flag", "document", "date")
 	for _, d := range invs {
@@ -544,8 +535,8 @@ func exceptionsSheet(invs []doc, flagged []store.RefundFlag, noCountry []store.A
 	for _, f := range flagged {
 		t.add(f.Flag, "refund:"+f.RefundID, date(f.CreatedAt))
 	}
-	for _, a := range noCountry {
-		t.add("no_country", "payment:"+a.Refs["payment"], date(a.RaisedAt))
+	for _, u := range noCountry {
+		t.add("no_country", "payment:"+u.PaymentID, date(u.PaidAt))
 	}
 	return t
 }
