@@ -315,7 +315,7 @@ func (s *Service) createCheckout(ctx context.Context, pa store.ProviderAccount, 
 		PaymentID: p.ID, AttemptID: att.ID, AppID: p.AppID, ProviderRef: att.ProviderRef, Amount: p.Amount,
 		Currency: p.Currency, Description: p.Description, Metadata: p.Metadata,
 		Customer:   connector.Customer{Name: c.Name, Email: c.Email, Phone: c.Phone},
-		Require3DS: s.o.Core.CheckoutIPMasked(ctx, p.ID),
+		Require3DS: s.o.Core.CheckoutNeeds3DS(ctx, p.ID, c.Billing.Country),
 	})
 	if err != nil {
 		return connector.CheckoutResult{}, err
