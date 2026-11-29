@@ -188,6 +188,22 @@ func TestAgentAPIReadsAreScopedAndAudited(t *testing.T) {
 		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments?limit=500", tok, ""); status != http.StatusBadRequest {
 			t.Fatalf("limit: %d", status)
 		}
+		for _, bad := range []string{"status=needs-review", "flag=Declined%25"} {
+			if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments?"+bad, tok, ""); status != http.StatusBadRequest {
+				t.Fatalf("%s: %d", bad, status)
+			}
+		}
+		// A flag with an underscore matches on every database (LIKE escapes it).
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payments SET flags = '["declined_cards"]' WHERE id = 'pay_live'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		status, body, _ = e.agentReq("GET", "/dashboard/agent/v1/payments?flag=declined_cards", tok, "")
+		if list, _ := body["payments"].([]any); status != http.StatusOK || len(list) != 1 {
+			t.Fatalf("flag filter: %d %v", status, body)
+		}
 		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments/pay_test", tok, ""); status != http.StatusNotFound {
 			t.Fatalf("other mode: %d", status)
 		}
@@ -199,7 +215,7 @@ func TestAgentAPIReadsAreScopedAndAudited(t *testing.T) {
 		if n := auditCount(t, db, "agent.payment.read"); n != 1 {
 			t.Fatalf("agent.payment.read audit = %d", n)
 		}
-		if n := auditCount(t, db, "agent.payment.list"); n != 1 {
+		if n := auditCount(t, db, "agent.payment.list"); n != 2 {
 			t.Fatalf("agent.payment.list audit = %d", n)
 		}
 	})
@@ -227,6 +243,9 @@ func TestAgentAPIApprovesWithTheVersionItRead(t *testing.T) {
 		if status, _, _ := e.agentReq("POST", path, tok, `{"expected_version":1,"amount":5}`); status != http.StatusBadRequest {
 			t.Fatalf("unknown field: %d", status)
 		}
+		if status, _, _ := e.agentReq("POST", path, tok, `{"expected_version":1} {"expected_version":2}`); status != http.StatusBadRequest {
+			t.Fatalf("trailing data: %d", status)
+		}
 		status, body, _ := e.agentReq("POST", path, tok, `{"expected_version":999}`)
 		if status != http.StatusConflict || body["error"] != "version_conflict" {
 			t.Fatalf("stale version: %d %v", status, body)
@@ -236,7 +255,8 @@ func TestAgentAPIApprovesWithTheVersionItRead(t *testing.T) {
 		if status != http.StatusOK || body["status"] != "succeeded" {
 			t.Fatalf("approve: %d %v", status, body)
 		}
-		if auditCount(t, db, "payment.approve") != 1 || auditCount(t, db, "agent.payment.approve") != 1 {
+		if auditCount(t, db, "payment.approve") != 1 || auditCount(t, db, "agent.payment.approve") != 1 ||
+			auditCount(t, db, "agent.payment.approve.requested") != 1 {
 			t.Fatal("approve not audited")
 		}
 		status, body, _ = e.agentReq("POST", path, tok, `{"expected_version":`+jsonNum(body["version"])+`}`)
@@ -276,4 +296,68 @@ func TestAgentAPISyncsFromTheProvider(t *testing.T) {
 func jsonNum(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestAgentAPILeavesFraudToAPerson(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		app := e.seedApp("alpha")
+		p := e.seedPayment("pay_fraud", app.ID, "live", "needs_review", "ORD-F", 9900, e.clk.Now())
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payments SET amount_received = 9900, flags = '["declined_cards","fraud"]' WHERE id = ?`, p.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, tok := e.agentToken("op@example.com", "operator", "payments")
+		status, body, _ := e.agentReq("POST", "/dashboard/agent/v1/payments/pay_fraud/approve", tok, `{"expected_version":`+jsonNum(float64(p.Version))+`}`)
+		if status != http.StatusConflict || body["error"] != "needs_human" || auditCount(t, db, "payment.approve") != 0 {
+			t.Fatalf("fraud approve: %d %v", status, body)
+		}
+	})
+}
+
+func TestSigningOutEverywhereRevokesAgentTokens(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		_, tok := e.agentToken("op@example.com", "operator", "read")
+		_, other := e.agentToken("other@example.com", "operator", "read")
+		u, _ := db.UserByEmail(ctx, "op@example.com")
+		if err := db.DeleteUserSessions(ctx, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments", tok, ""); status != http.StatusUnauthorized {
+			t.Fatalf("after sign-out everywhere: %d", status)
+		}
+		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments", other, ""); status != http.StatusOK {
+			t.Fatalf("another user's token: %d", status)
+		}
+		_, tok = e.agentToken("op@example.com", "operator", "read")
+		if _, err := db.DeleteUserSessionsExcept(ctx, u.ID, "ses_none"); err != nil {
+			t.Fatal(err)
+		}
+		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments", tok, ""); status != http.StatusUnauthorized {
+			t.Fatalf("after sign-out of other sessions: %d", status)
+		}
+	})
+}
+
+func TestAgentAPIRateLimitsAToken(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		_, tok := e.agentToken("op@example.com", "operator", "read")
+		for i := 0; i < agentRequestsPerMinute; i++ {
+			if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments/pay_none", tok, ""); status != http.StatusNotFound {
+				t.Fatalf("request %d: %d", i, status)
+			}
+		}
+		status, _, h := e.agentReq("GET", "/dashboard/agent/v1/payments/pay_none", tok, "")
+		if status != http.StatusTooManyRequests || h.Get("Retry-After") == "" {
+			t.Fatalf("over the limit: %d", status)
+		}
+		e.clk.Add(time.Minute)
+		if status, _, _ := e.agentReq("GET", "/dashboard/agent/v1/payments/pay_none", tok, ""); status != http.StatusNotFound {
+			t.Fatalf("after a minute: %d", status)
+		}
+	})
 }

@@ -116,11 +116,19 @@ func (a AgentTokens) Create(ctx context.Context, in AgentTokenInput) (store.Agen
 	now := a.now()
 	row := store.AgentTokenRow{ID: ids.New("agt"), UserID: u.ID, Name: name, TokenHash: auth.HashToken(token),
 		Scopes: scopes, Mode: in.Mode, CreatedAt: now, ExpiresAt: now.Add(time.Duration(in.Days) * 24 * time.Hour)}
-	if err := a.DB.InsertAgentToken(ctx, row); err != nil {
+	org, err := a.DB.FirstOrgID(ctx)
+	if err != nil {
 		return store.AgentTokenRow{}, "", err
 	}
-	if err := a.record(ctx, "agent_token.create", row.ID, map[string]any{"user": u.ID, "name": name,
-		"scopes": scopes, "mode": in.Mode, "expires_at": row.ExpiresAt.UnixMilli()}); err != nil {
+	// The token and its audit entry commit together: no token exists that
+	// the audit log does not show.
+	if err := a.DB.Write(ctx, func(tx store.Tx) error {
+		if err := store.InsertAgentToken(ctx, tx, row); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{OrgID: org, Actor: audit.System, Action: "agent_token.create", Target: row.ID,
+			After: map[string]any{"user": u.ID, "name": name, "scopes": scopes, "mode": in.Mode, "expires_at": row.ExpiresAt.UnixMilli()}})
+	}); err != nil {
 		return store.AgentTokenRow{}, "", err
 	}
 	return row, token, nil

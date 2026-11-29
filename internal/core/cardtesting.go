@@ -282,19 +282,30 @@ func Approvable(p store.Payment) bool {
 // other review (an amount mismatch, a success after cancel), which an operator
 // settles with a refund.
 func (s *Service) ApproveReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
+	return s.ApproveReviewAt(ctx, actor, paymentID, AnyVersion)
+}
+
+// ApproveReviewAt is ApproveReview refusing with ErrVersionChanged a payment
+// whose version is not expect: before a held payment is captured, and again
+// under the row lock when nothing was captured (a capture moves the version).
+func (s *Service) ApproveReviewAt(ctx context.Context, actor audit.Actor, paymentID string, expect int64) (store.Payment, error) {
 	// A held payment is only authorized: capture it first, outside the
 	// transaction. The capture is safe to repeat, and once the captured
 	// snapshot is applied the payment is approved as any after-charge review.
-	if err := s.settleHold(ctx, paymentID, false); err != nil {
+	acted, err := s.settleHoldAt(ctx, paymentID, false, expect)
+	if err != nil {
 		return store.Payment{}, err
 	}
 	var p store.Payment
 	var alerts []notify.Alert
-	err := s.db.Write(ctx, func(tx store.Tx) error {
+	err = s.db.Write(ctx, func(tx store.Tx) error {
 		alerts = nil
 		var err error
 		if p, err = store.GetPaymentForUpdate(ctx, tx, paymentID); err != nil {
 			return mapStoreErr(err, "payment")
+		}
+		if !acted && expect != AnyVersion && p.Version != expect {
+			return ErrVersionChanged
 		}
 		if !Approvable(p) {
 			return newErr(ErrInvalidState, "only a payment held for a declined-cards review can be approved")

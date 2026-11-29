@@ -134,6 +134,9 @@ func runAgentToken(ctx context.Context, args []string, env func(string) (string,
 // checkTokenTarget refuses an existing file unless force, before a token is
 // minted for nothing.
 func checkTokenTarget(path string, force bool) error {
+	if dir, err := os.Stat(filepath.Dir(path)); err == nil && dir.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is writable by other users; put the token in a private directory", filepath.Dir(path))
+	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -151,12 +154,21 @@ func checkTokenTarget(path string, force bool) error {
 }
 
 // writeTokenFile writes the token with mode 0600, in a directory created 0700
-// when missing. It writes a new file and renames it into place, so no other
-// user can open it between create and chmod.
+// when missing and refused when other users may write to it (they could swap
+// the file). It writes a new file and links it into place, so no other user
+// can open it between create and chmod, and without --force an existing file
+// is never replaced, even one created meanwhile.
 func writeTokenFile(path, token string, force bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is writable by other users; put the token in a private directory", dir)
 	}
 	if err := checkTokenTarget(path, force); err != nil {
 		return err
@@ -177,5 +189,13 @@ func writeTokenFile(path, token string, force bool) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if force {
+		return os.Rename(tmp.Name(), path)
+	}
+	if err := os.Link(tmp.Name(), path); errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s exists; pass --force to replace it", path)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }

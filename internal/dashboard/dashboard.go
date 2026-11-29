@@ -176,6 +176,8 @@ type Dashboard struct {
 	// roles resolves custom roles from the roles table (short TTL cache).
 	roles *authz.Cache
 
+	agentLimit *limiter // requests per agent token and minute
+
 	dummyMu   sync.Mutex
 	dummyHash string
 
@@ -220,6 +222,7 @@ func New(o Options) (*Dashboard, error) {
 		// Cookies are Secure everywhere except plain-http local development.
 		secure: o.BaseURL.Scheme == "https"}
 	d.roles = authz.NewCache(d.loadRoles, rolesTTL, o.Now)
+	d.agentLimit = newLimiter(agentRequestsPerMinute, time.Minute)
 	d.routes()
 	d.SetupToken() // on a hub without users this logs the token that opens /setup
 	return d, nil

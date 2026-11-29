@@ -298,6 +298,9 @@ func (db *DB) DeleteUserSessions(ctx context.Context, userID string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 			return err
 		}
+		if err := revokeUserAgentTokens(ctx, tx, userID, time.Now()); err != nil {
+			return err
+		}
 		// A sign-in still on its way to a session is signed out too.
 		return endOpenSignins(ctx, tx, userID, time.Now())
 	})
@@ -359,6 +362,11 @@ func (db *DB) DeleteUserSessionsExcept(ctx context.Context, userID, keepID strin
 		}
 		d, _ := res.RowsAffected()
 		n = int(d)
+		// Signing out everywhere else ends the user's agent tokens too: they
+		// are sessions held on another machine.
+		if err := revokeUserAgentTokens(ctx, tx, userID, time.Now()); err != nil {
+			return err
+		}
 		return endOpenSignins(ctx, tx, userID, time.Now())
 	})
 	return n, err

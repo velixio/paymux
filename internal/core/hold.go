@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -192,9 +193,24 @@ func heldAttempt(attempts []store.Attempt) (a store.Attempt, captured bool) {
 // payment id at its provider, when an attempt of it is still authorized. It is
 // a no-op for any other payment.
 func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
+	_, err := s.settleHoldAt(ctx, id, void, AnyVersion)
+	return err
+}
+
+// AnyVersion is the expected version that matches every payment.
+const AnyVersion int64 = -1
+
+// ErrVersionChanged means the payment's version is not the one the caller
+// read: it changed since, and the caller must read it again before acting.
+var ErrVersionChanged = errors.New("the payment changed since it was read")
+
+// settleHoldAt is settleHold refusing, before the provider is asked, a
+// payment whose version is not expect (unless AnyVersion). acted reports
+// whether the provider was asked: the snapshot it returns moves the version.
+func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, expect int64) (acted bool, err error) {
 	var p store.Payment
 	var attempts []store.Attempt
-	err := s.db.Read(ctx, func(q store.Querier) (err error) {
+	err = s.db.Read(ctx, func(q store.Querier) (err error) {
 		if p, err = store.GetPayment(ctx, q, id); err != nil {
 			return err
 		}
@@ -202,30 +218,33 @@ func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
 		return err
 	})
 	if err != nil {
-		return mapStoreErr(err, "payment")
+		return false, mapStoreErr(err, "payment")
+	}
+	if expect != AnyVersion && p.Version != expect {
+		return false, ErrVersionChanged
 	}
 	if !Held(p) {
-		return nil
+		return false, nil
 	}
 	a, captured := heldAttempt(attempts)
 	if captured || a.ID == "" {
-		return nil
+		return false, nil
 	}
 	if s.holds == nil {
-		return newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
+		return false, newErr(ErrInvalidState, "this payment is held at its provider, which Paymux cannot settle here")
 	}
 	if void {
 		_, err = s.holds.VoidAttempt(ctx, a.ID)
-		return err
+		return true, err
 	}
 	res, err := s.holds.CaptureAttempt(ctx, a.ID)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if res.Attempt.Status != string(state.AttemptCaptured) {
-		return newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
+		return true, newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
 	}
-	return nil
+	return true, nil
 }
 
 // RejectReview voids a payment held with its money only authorized, on an
@@ -233,14 +252,25 @@ func (s *Service) settleHold(ctx context.Context, id string, void bool) error {
 // charged, and the payment is canceled with the flag rejected. A void the
 // provider only confirms later settles when a later snapshot says canceled.
 func (s *Service) RejectReview(ctx context.Context, actor audit.Actor, paymentID string) (store.Payment, error) {
+	return s.RejectReviewAt(ctx, actor, paymentID, AnyVersion)
+}
+
+// RejectReviewAt is RejectReview refusing with ErrVersionChanged a payment
+// whose version is not expect: before the provider is asked, and again under
+// the row lock when the provider was not asked.
+func (s *Service) RejectReviewAt(ctx context.Context, actor audit.Actor, paymentID string, expect int64) (store.Payment, error) {
 	var p store.Payment
-	if err := s.settleHold(ctx, paymentID, true); err != nil {
+	acted, err := s.settleHoldAt(ctx, paymentID, true, expect)
+	if err != nil {
 		return p, err
 	}
-	err := s.db.Write(ctx, func(tx store.Tx) error {
+	err = s.db.Write(ctx, func(tx store.Tx) error {
 		var err error
 		if p, err = store.GetPaymentForUpdate(ctx, tx, paymentID); err != nil {
 			return mapStoreErr(err, "payment")
+		}
+		if !acted && expect != AnyVersion && p.Version != expect {
+			return ErrVersionChanged
 		}
 		if !Held(p) {
 			return newErr(ErrInvalidState, "only a payment held with an authorized, uncaptured card can be rejected")

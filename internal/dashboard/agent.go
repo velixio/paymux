@@ -3,7 +3,9 @@ package dashboard
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/velixio/paymux/internal/auth"
 	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/core"
+	"github.com/velixio/paymux/internal/core/state"
 	"github.com/velixio/paymux/internal/store"
 )
 
@@ -25,6 +28,10 @@ const agentPrefix = prefix + "/agent/v1"
 
 // agentTouchEvery bounds how often a token's last use is written.
 const agentTouchEvery = time.Minute
+
+// agentRequestsPerMinute bounds one token's requests: every read writes an
+// audit row, so an agent polling in a loop must not grow the log unbounded.
+const agentRequestsPerMinute = 120
 
 type agentCall struct {
 	tok  store.AgentTokenRow
@@ -71,6 +78,7 @@ func (d *Dashboard) agent(scope string, h agentHandler) http.HandlerFunc {
 		}
 		tok, user, err := d.o.DB.AgentTokenByHash(ctx, auth.HashToken(raw))
 		if errors.Is(err, store.ErrNotFound) {
+			d.o.Logger.Warn("dashboard: unknown agent token", "ip", d.clientIP(r))
 			unauthorized()
 			return
 		}
@@ -80,9 +88,17 @@ func (d *Dashboard) agent(scope string, h agentHandler) http.HandlerFunc {
 		}
 		now := d.o.Now()
 		if !tok.RevokedAt.IsZero() || !now.Before(tok.ExpiresAt) || user.Disabled {
+			// Use of a revoked or expired token is worth noticing: it may have leaked.
+			d.o.Logger.Warn("dashboard: refused agent token", "token", tok.ID, "ip", d.clientIP(r))
 			unauthorized()
 			return
 		}
+		if d.agentLimit.locked(tok.ID, now) {
+			w.Header().Set("Retry-After", "60")
+			agentError(w, http.StatusTooManyRequests, "rate_limited", "too many requests with this token; wait a minute")
+			return
+		}
+		d.agentLimit.fail(tok.ID, now) // counts the request
 		org := d.sessionOrg(ctx)
 		if !slices.Contains(tok.Scopes, scope) {
 			agentError(w, http.StatusForbidden, "insufficient_scope", "the agent token lacks scope "+scope)
@@ -143,6 +159,13 @@ func agentSummary(p store.Payment) agentPaymentSummary {
 
 const agentListMax = 100
 
+// agentStatuses are the payment statuses a list may filter on.
+var agentStatuses = []string{string(state.PaymentCreated), string(state.PaymentRequiresAction), string(state.PaymentProcessing),
+	string(state.PaymentSucceeded), string(state.PaymentFailed), string(state.PaymentExpired), string(state.PaymentCanceled),
+	string(state.PaymentNeedsReview)}
+
+var agentFlagPattern = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)
+
 func (d *Dashboard) agentListPayments(w http.ResponseWriter, r *http.Request, c *agentCall) {
 	ctx := r.Context()
 	q := r.URL.Query()
@@ -156,6 +179,14 @@ func (d *Dashboard) agentListPayments(w http.ResponseWriter, r *http.Request, c 
 		limit = n
 	}
 	f := store.PaymentFilter{OrgID: c.org, Mode: c.tok.Mode, Status: q.Get("status"), Flag: q.Get("flag"), Search: q.Get("q")}
+	if f.Status != "" && !slices.Contains(agentStatuses, f.Status) {
+		agentError(w, http.StatusBadRequest, "invalid_request", "status must be one of "+strings.Join(agentStatuses, ", "))
+		return
+	}
+	if f.Flag != "" && !agentFlagPattern.MatchString(f.Flag) {
+		agentError(w, http.StatusBadRequest, "invalid_request", "flag must be a flag name such as declined_cards")
+		return
+	}
 	var rows []store.Payment
 	if err := d.o.DB.Read(ctx, func(qq store.Querier) (err error) {
 		rows, err = store.SearchPayments(ctx, qq, f, q.Get("cursor"), limit+1)
@@ -286,7 +317,7 @@ func (d *Dashboard) agentGetPayment(w http.ResponseWriter, r *http.Request, c *a
 	}
 	for _, dl := range deliveries {
 		row := agentDelivery{ID: dl.DeliveryID, EventType: dl.EventType, Status: dl.Status, Attempts: dl.AttemptCount,
-			LastStatus: dl.LastStatus, LastError: dl.LastError}
+			LastStatus: dl.LastStatus, LastError: urlPastHost.ReplaceAllString(dl.LastError, "$1$2")}
 		if !dl.DeliveredAt.IsZero() {
 			t := dl.DeliveredAt
 			row.DeliveredAt = &t
@@ -298,7 +329,10 @@ func (d *Dashboard) agentGetPayment(w http.ResponseWriter, r *http.Request, c *a
 
 // agentPaymentAction approves, rejects or syncs a payment through the same
 // calls as the dashboard's buttons. The body must carry the version the agent
-// last read, so it never acts on a payment that changed since.
+// last read: approve and reject check it in core before the provider is asked
+// and again under the row lock, so the agent never acts on a payment that
+// changed since. The request is audited before anything is done, so an action
+// can always be told apart from a person's even if the outcome entry is lost.
 func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 	return func(w http.ResponseWriter, r *http.Request, c *agentCall) {
 		ctx := r.Context()
@@ -307,10 +341,11 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil || body.ExpectedVersion == nil {
+		if err := dec.Decode(&body); err != nil || body.ExpectedVersion == nil || dec.Decode(&struct{}{}) != io.EOF {
 			agentError(w, http.StatusBadRequest, "invalid_request", `the body must be {"expected_version": N}, the version from get_payment`)
 			return
 		}
+		expect := *body.ExpectedVersion
 		var attempts []store.Attempt
 		p, ok := d.agentPayment(w, r, c, func(q store.Querier, p store.Payment) (err error) {
 			attempts, err = store.ListAttempts(ctx, q, p.ID)
@@ -319,21 +354,34 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 		if !ok {
 			return
 		}
-		if p.Version != *body.ExpectedVersion {
+		conflict := func(version int64) {
 			agentJSON(w, http.StatusConflict, map[string]any{"error": "version_conflict",
-				"message": "the payment changed since it was read; read it again", "version": p.Version})
+				"message": "the payment changed since it was read; read it again", "version": version})
+		}
+		if p.Version != expect {
+			conflict(p.Version)
+			return
+		}
+		// A payment tagged fraud, or whose customer is blocked, is a person's call.
+		if verb == "approve" && (p.HasFlag(core.FlagFraud) || p.HasFlag(core.FlagCustomerBlocked)) {
+			agentError(w, http.StatusConflict, "needs_human", "this payment is tagged fraud or its customer is blocked: approve it on the dashboard if it should be")
+			return
+		}
+		if err := d.agentRecord(r, c, "agent.payment."+verb+".requested", p.ID, map[string]any{"version": expect}); err != nil {
+			d.o.Logger.Error("dashboard: agent audit", "err", err)
+			agentError(w, http.StatusServiceUnavailable, "audit_unavailable", "the request could not be audited, so nothing was done")
 			return
 		}
 		var err error
 		switch verb {
 		case "approve":
-			_, err = d.o.Core.ApproveReview(ctx, c.actor(), p.ID)
+			_, err = d.o.Core.ApproveReviewAt(ctx, c.actor(), p.ID, expect)
 			if errors.Is(err, core.ErrInvalidState) {
 				agentError(w, http.StatusConflict, "invalid_state", "only a payment held for review can be approved, and a held one only once the provider confirms the capture")
 				return
 			}
 		case "reject":
-			_, err = d.o.Core.RejectReview(ctx, c.actor(), p.ID)
+			_, err = d.o.Core.RejectReviewAt(ctx, c.actor(), p.ID, expect)
 			if errors.Is(err, core.ErrInvalidState) {
 				agentError(w, http.StatusConflict, "invalid_state", "only a payment held with an authorized, uncaptured card can be rejected")
 				return
@@ -349,13 +397,23 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 				return
 			}
 		}
+		if errors.Is(err, core.ErrVersionChanged) {
+			var now store.Payment
+			_ = d.o.DB.Read(ctx, func(q store.Querier) (err error) { now, err = store.GetPayment(ctx, q, p.ID); return })
+			conflict(now.Version)
+			return
+		}
 		if err != nil {
-			d.agentFail(w, err)
+			// The provider may have acted before the error: read the payment
+			// again before trying anything else.
+			d.o.Logger.Error("dashboard: agent action", "verb", verb, "payment", p.ID, "err", err)
+			agentError(w, http.StatusInternalServerError, "internal", "the action failed; read the payment again before retrying, as the provider may have acted")
 			return
 		}
 		if err := d.agentRecord(r, c, "agent.payment."+verb, p.ID, map[string]any{"from_version": p.Version}); err != nil {
-			d.agentFail(w, err)
-			return
+			// The action is done and its requested entry is written; do not
+			// report a success as a failure.
+			d.o.Logger.Error("dashboard: agent audit of an outcome", "verb", verb, "payment", p.ID, "err", err)
 		}
 		var now store.Payment
 		if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { now, err = store.GetPayment(ctx, q, p.ID); return }); err != nil {

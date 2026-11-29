@@ -55,6 +55,15 @@ func TestAgentTokenCreateWritesAPrivateFileAndNeverPrintsTheToken(t *testing.T) 
 		t.Fatalf("overwrite without --force: %d %s", code, errs)
 	}
 
+	shared := filepath.Join(dir, "shared")
+	if err := os.Mkdir(shared, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(shared, 0o777)
+	if code, _, errs := runWithStdin(t, "", lookup, "agent-token", "create", "--email", "op@example.com", "--name", "x", "--out", filepath.Join(shared, "tok")); code == 0 || !strings.Contains(errs, "writable by other users") {
+		t.Fatalf("shared dir: %d %s", code, errs)
+	}
+
 	db = openDB(t, lookup)
 	rows, err := db.ListAgentTokens(context.Background())
 	db.Close()

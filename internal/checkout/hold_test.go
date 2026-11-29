@@ -483,3 +483,24 @@ func TestHoldOnlyDecidedWhenTheAccountHoldsAll(t *testing.T) {
 		}
 	})
 }
+
+// A caller holding a stale version asks the provider for nothing.
+func TestHoldApproveAndRejectRefuseAStaleVersion(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		held := e.get(p.ID)
+		if _, err := e.core.ApproveReviewAt(ctx, audit.System, p.ID, held.Version-1); !errors.Is(err, core.ErrVersionChanged) {
+			t.Fatalf("approve: %v", err)
+		}
+		if _, err := e.core.RejectReviewAt(ctx, audit.System, p.ID, held.Version+1); !errors.Is(err, core.ErrVersionChanged) {
+			t.Fatalf("reject: %v", err)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want none", c, v)
+		}
+		got, err := e.core.ApproveReviewAt(ctx, audit.System, p.ID, held.Version)
+		if err != nil || got.Status != "succeeded" {
+			t.Fatalf("approve at the read version: %v %+v", err, got)
+		}
+	})
+}

@@ -54,6 +54,14 @@ func TestReadTokenFileRefusesLooseModes(t *testing.T) {
 	if _, err := readTokenFile(filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("missing file accepted")
 	}
+	_ = os.WriteFile(p, []byte("pmat_abc"), 0o600)
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(p, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readTokenFile(link); err == nil {
+		t.Fatal("symlink followed")
+	}
 }
 
 type seen struct {
@@ -83,7 +91,7 @@ func TestCallMapsToolsToRoutes(t *testing.T) {
 	s := &server{base: srv.URL, token: "pmat_x", client: newClient()}
 
 	text, isErr := resultText(t, s.call(t.Context(), "list_payments", map[string]any{"status": "needs_review", "limit": float64(10)}))
-	if isErr || text != `{"ok":true}` || got.method != "GET" || got.path != "/dashboard/agent/v1/payments" ||
+	if isErr || text != untrustedNote+`{"ok":true}` || got.method != "GET" || got.path != "/dashboard/agent/v1/payments" ||
 		got.query != "limit=10&status=needs_review" || got.auth != "Bearer pmat_x" {
 		t.Fatalf("list: %q %+v", text, got)
 	}
@@ -116,7 +124,7 @@ func TestCallReportsHTTPErrorsAndNeverFollowsRedirects(t *testing.T) {
 	srv := fakeHub(t, 409, `{"error":"version_conflict"}`, &got)
 	s := &server{base: srv.URL, token: "pmat_x", client: newClient()}
 	text, isErr := resultText(t, s.call(t.Context(), "sync_payment", map[string]any{"id": "pay_1", "expected_version": float64(1)}))
-	if !isErr || !strings.HasPrefix(text, "HTTP 409") {
+	if !isErr || !strings.HasPrefix(text, untrustedNote+"HTTP 409") {
 		t.Fatalf("%q %v", text, isErr)
 	}
 
@@ -168,5 +176,38 @@ func TestServeSpeaksJSONRPC(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "pmat_x") {
 		t.Fatal("token in output")
+	}
+}
+
+func TestToolsCarrySafetyAnnotations(t *testing.T) {
+	for _, tl := range toolList() {
+		a := tl["annotations"].(map[string]any)
+		name := tl["name"].(string)
+		write := strings.HasPrefix(name, "approve_") || strings.HasPrefix(name, "reject_") || strings.HasPrefix(name, "sync_")
+		if a["readOnlyHint"].(bool) == write {
+			t.Errorf("%s readOnlyHint %v", name, a["readOnlyHint"])
+		}
+		if destructive := name == "approve_payment" || name == "reject_payment"; a["destructiveHint"].(bool) != destructive {
+			t.Errorf("%s destructiveHint %v", name, a["destructiveHint"])
+		}
+	}
+}
+
+func TestCallRefusesAnOversizedAnswer(t *testing.T) {
+	var got seen
+	srv := fakeHub(t, 200, strings.Repeat("x", maxResponse+1), &got)
+	s := &server{base: srv.URL, token: "pmat_x", client: newClient()}
+	if text, isErr := resultText(t, s.call(t.Context(), "list_payments", map[string]any{})); !isErr || !strings.Contains(text, "larger than") {
+		t.Fatalf("%.80q %v", text, isErr)
+	}
+}
+
+func TestInitializeEchoesASupportedVersion(t *testing.T) {
+	s := &server{}
+	for asked, want := range map[string]string{"2025-03-26": "2025-03-26", "1999-01-01": protocolLatest} {
+		r := s.handle([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + asked + `"}}`))
+		if got := r.Result.(map[string]any)["protocolVersion"]; got != want {
+			t.Errorf("%s: %v", asked, got)
+		}
 	}
 }

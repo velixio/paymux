@@ -41,16 +41,22 @@ func scanAgentToken(row interface{ Scan(...any) error }) (AgentTokenRow, error) 
 	return t, nil
 }
 
-// InsertAgentToken stores a new agent token.
-func (db *DB) InsertAgentToken(ctx context.Context, t AgentTokenRow) error {
-	return db.Write(ctx, func(tx Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO agent_tokens (`+agentTokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
-			t.ID, t.UserID, t.Name, t.TokenHash, strings.Join(t.Scopes, ","), t.Mode, ms(t.CreatedAt), ms(t.ExpiresAt))
-		if err != nil {
-			return fmt.Errorf("insert agent token: %w", err)
-		}
-		return nil
-	})
+// InsertAgentToken stores a new agent token inside tx.
+func InsertAgentToken(ctx context.Context, tx Tx, t AgentTokenRow) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO agent_tokens (`+agentTokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
+		t.ID, t.UserID, t.Name, t.TokenHash, strings.Join(t.Scopes, ","), t.Mode, ms(t.CreatedAt), ms(t.ExpiresAt))
+	if err != nil {
+		return fmt.Errorf("insert agent token: %w", err)
+	}
+	return nil
+}
+
+// revokeUserAgentTokens revokes every active token of the user: whatever
+// signs the user out everywhere (a password change, a 2FA reset, "sign out
+// other sessions") ends them too.
+func revokeUserAgentTokens(ctx context.Context, tx Tx, userID string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE agent_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at = 0`, ms(at), userID)
+	return err
 }
 
 // AgentTokenByHash returns the token with this hash and its user, or
