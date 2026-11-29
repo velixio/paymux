@@ -279,6 +279,29 @@ func TestCreateCheckoutBodyAndRedirect(t *testing.T) {
 	}
 }
 
+// A buyer on a VPN, proxy or Tor IP gets a 3DS challenge; others keep the
+// account's own policy (no three_ds_level sent).
+func TestCreateCheckoutAsksFor3DSWhenRequired(t *testing.T) {
+	for _, want := range []bool{false, true} {
+		f := newFake("")
+		c := newConn(t, f)
+		if _, err := c.CreateCheckout(context.Background(), connector.CheckoutRequest{ProviderRef: "pay_ref_01", Amount: 500, Currency: "USD", Require3DS: want}); err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			ThreeDS *string `json:"three_ds_level"`
+			Variant struct {
+				ThreeDS *string `json:"three_ds_level"`
+			} `json:"variant"`
+		}
+		_ = json.Unmarshal(f.bodies["POST /api/v1/checkout_configurations"], &body)
+		got := body.Variant.ThreeDS != nil && *body.Variant.ThreeDS == "mandate_challenge"
+		if got != want || body.ThreeDS != nil || (!want && body.Variant.ThreeDS != nil) {
+			t.Errorf("Require3DS=%v: body = %s", want, f.bodies["POST /api/v1/checkout_configurations"])
+		}
+	}
+}
+
 func TestBadAPIKey(t *testing.T) {
 	srv := httptest.NewServer(newFake(""))
 	defer srv.Close()
