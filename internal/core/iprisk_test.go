@@ -278,6 +278,15 @@ func TestIPInAnotherCountryThanBillingGoesToReviewWhenNotBlocked(t *testing.T) {
 		if p := pay("b@example.com", "CO"); p.Status != "succeeded" {
 			t.Fatalf("same country: %s %v", p.Status, p.Flags)
 		}
+		a, flag := e.tryCheckout(e.buyerPayment("190.24.187.83", "crypto@example.com", "US"))
+		if flag != "" {
+			t.Fatalf("crypto refused: %q", flag)
+		}
+		snap := paidFromIP(500, "190.24.187.83")
+		snap.Method = "crypto"
+		if r, err := e.svc.ApplyAttemptSnapshot(ctx, a.ID, snap); err != nil || r.Payment.Status != "succeeded" {
+			t.Fatalf("crypto paid from another country: %s %v %v", r.Payment.Status, r.Payment.Flags, err)
+		}
 		e.setOrg("review_country_mismatch", "false")
 		if p := pay("c@example.com", "US"); p.Status != "succeeded" {
 			t.Fatalf("rule off: %s %v", p.Status, p.Flags)
