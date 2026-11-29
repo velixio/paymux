@@ -25,7 +25,7 @@ func IPDeclinedCards(ctx context.Context, q Queryer, appID, ip string, since tim
 	rows, err := q.QueryContext(ctx, `SELECT pp.provider_payment_id, COALESCE(pp.method_details,'')
 		FROM provider_payment_attempts pp JOIN payment_attempts a ON a.id = pp.attempt_id
 		JOIN payments p ON p.id = a.payment_id
-		WHERE p.app_id = ? AND pp.status = 'failed' AND a.created_at >= ?
+		WHERE p.app_id = ? AND `+declinedTry("pp")+` AND a.created_at >= ?
 		AND a.payment_id IN (SELECT payment_id FROM checkout_ips WHERE ip = ?)`, appID, ms(since), ip)
 	if err != nil {
 		return 0, err

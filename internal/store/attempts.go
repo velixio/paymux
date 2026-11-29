@@ -358,7 +358,7 @@ func SetAttemptRiskChecked(ctx context.Context, tx Tx, id, risk string, checkedA
 func DeclinedCards(ctx context.Context, q Queryer, paymentID string) (map[string]int, error) {
 	return declinedCards(ctx, q, `SELECT p.provider_payment_id, COALESCE(p.method_details,'')
 		FROM provider_payment_attempts p JOIN payment_attempts a ON a.id = p.attempt_id
-		WHERE a.payment_id = ? AND p.status = 'failed'`, paymentID)
+		WHERE a.payment_id = ? AND `+declinedTry("p"), paymentID)
 }
 
 // CustomerDeclinedCards is DeclinedCards over every payment of a customer.
@@ -366,7 +366,14 @@ func CustomerDeclinedCards(ctx context.Context, q Queryer, customerID string) (m
 	return declinedCards(ctx, q, `SELECT p.provider_payment_id, COALESCE(p.method_details,'')
 		FROM provider_payment_attempts p JOIN payment_attempts a ON a.id = p.attempt_id
 		JOIN payments y ON y.id = a.payment_id
-		WHERE y.customer_id = ? AND p.status = 'failed'`, customerID)
+		WHERE y.customer_id = ? AND `+declinedTry("p"), customerID)
+}
+
+// declinedTry is the SQL condition, on provider_payment_attempts aliased t,
+// that a try declined a card: it failed, took no crypto, and did not merely
+// expire unpaid (an open crypto invoice or checkout that ran out of time).
+func declinedTry(t string) string {
+	return t + ".status = 'failed' AND COALESCE(" + t + ".method,'') <> 'crypto' AND COALESCE(" + t + ".failure_code,'') <> 'expired'"
 }
 
 func declinedCards(ctx context.Context, q Queryer, query string, arg string) (map[string]int, error) {

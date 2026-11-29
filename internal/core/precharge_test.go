@@ -2,12 +2,14 @@ package core_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/core"
+	"github.com/velixio/paymux/internal/core/state"
 	"github.com/velixio/paymux/internal/iprep"
 	"github.com/velixio/paymux/internal/store"
 )
@@ -158,8 +160,18 @@ func TestDeclinedCardsFromOneIPBlockIt(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		e.live()
 		e.setOrg("ip_payment_limit", "0")
+		e.setOrg("ip_decline_limit", "2")
 		ip := "198.51.100.8"
 		e.ips.set(ip, iprep.Info{Country: "IN"})
+		// Crypto invoices that expired unpaid declined no card.
+		for i := range 3 {
+			a, flag := e.tryCheckout(e.buyerPayment(ip, "", ""))
+			if flag != "" {
+				t.Fatalf("crypto try %d: %q", i+1, flag)
+			}
+			e.apply(a.ID, core.Snapshot{Status: state.AttemptFailed, FailureCode: "expired", Method: "crypto",
+				ProviderPaymentID: fmt.Sprintf("inv_expired_%d", i)})
+		}
 		p := e.buyerPayment(ip, "", "")
 		for i, last4 := range []string{"4034", "8621"} {
 			a, flag := e.tryCheckout(p)
