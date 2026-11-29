@@ -119,6 +119,9 @@ type Snapshot struct {
 	// failed snapshot of a hold that was released, which is not a declined card.
 	Holdable, Voided bool
 	CaptureBy        int64
+	// Fee and Net are the provider's fee and what the account keeps, as the
+	// provider reports them with the payment; zero when it does not say.
+	Fee, Net int64
 }
 
 // ApplyResult reports what ApplyAttemptSnapshot did. Changed is false when
@@ -329,6 +332,13 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 				a.RiskDetails = raw
 				enriched = true
 			}
+			// A provider often knows its fee only after the capture, so a later
+			// look at the same paid try fills it in.
+			if sameTry && a.Status == string(state.AttemptCaptured) && snap.Status == state.AttemptCaptured {
+				if err := recordProviderFee(ctx, tx, a.ID, snap); err != nil {
+					return err
+				}
+			}
 			if isDecline(snap) {
 				if err := s.guardDeclines(ctx, tx, &p, a.ID, hist, &alerts); err != nil {
 					return err
@@ -389,6 +399,9 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			a.FailureCode, a.FailureMessage = snap.FailureCode, snap.FailureMessage
 		}
 		if snap.Status == state.AttemptCaptured {
+			if err := recordProviderFee(ctx, tx, a.ID, snap); err != nil {
+				return err
+			}
 			a.AmountReceived, a.CurrencyReceived = snap.Amount, snap.Currency
 			a.FailureCode, a.FailureMessage = "", ""
 			if err := store.InsertLedgerEntry(ctx, tx, store.LedgerEntry{ID: ids.New("led"), OrgID: p.OrgID, Mode: p.Mode,
@@ -517,6 +530,8 @@ func (s *Service) applyPaymentTransition(ctx context.Context, tx store.Tx, p *st
 			msg = fmt.Sprintf("Payment %s was paid after several declined cards, a sign of card testing. Check the card tries, then approve it or refund it.", p.ID)
 		case FlagCustomerBlocked:
 			msg = fmt.Sprintf("Payment %s was paid by a blocked customer. Check it, then approve it or refund it.", p.ID)
+		case FlagRefundHistory:
+			msg = fmt.Sprintf("Payment %s was paid by a customer whose earlier payments were refunded or disputed. Check them, then approve it or refund it.", p.ID)
 		}
 		*alerts = append(*alerts, notify.Alert{Severity: sev, Kind: "payment.needs_review", Message: msg,
 			Refs: map[string]string{"payment": p.ID, "attempt": attemptID, "app": p.AppID, "reason": po.Reason}})
@@ -604,4 +619,16 @@ func (s *Service) markRiskCheckedIfScored(ctx context.Context, tx store.Tx, a st
 		return nil
 	}
 	return store.SetAttemptRiskChecked(ctx, tx, a.ID, a.RiskDetails, s.nowUTC())
+}
+
+// recordProviderFee keeps the fee a provider reported with a captured
+// payment, unless it reported none. A settlement's fee, once attached, is
+// exact and is kept instead.
+func recordProviderFee(ctx context.Context, tx store.Tx, attemptID string, snap Snapshot) error {
+	// What a provider's amount includes (the buyer's tax, say) differs, so
+	// the net is only what the provider states, never the amount less the fee.
+	if snap.Fee <= 0 {
+		return nil
+	}
+	return store.SetAttemptProviderFee(ctx, tx, attemptID, snap.Fee, snap.Net)
 }

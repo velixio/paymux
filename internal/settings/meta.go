@@ -56,6 +56,8 @@ var metas = map[string]Meta{
 		Help: "Different cards declined before a success that sends the payment to review instead of succeeded. 0 turns this off."},
 	"customer_decline_limit": {Kind: KindInt, Unit: "cards", Min: 0, Max: 100,
 		Help: "Different cards declined across one customer's payments before the customer is blocked from paying. 0 turns this off."},
+	"review_after_refunds": {Kind: KindInt, Unit: "payments", Min: 0, Max: 20,
+		Help: "Earlier payments of the same customer, or of any customer with the same email address, that were refunded or disputed before a success goes to review. 0 turns this off."},
 	"review_vpn": {Kind: KindBool,
 		Help: "A success paid from, or started on the pay page from, a VPN, proxy or Tor IP goes to review. Needs PAYMUX_VPNAPI_KEY."},
 	"review_ip_mismatch": {Kind: KindBool,

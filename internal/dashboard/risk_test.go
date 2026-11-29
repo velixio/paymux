@@ -154,14 +154,14 @@ func TestPaymentPageShowsCheckoutIPs(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := e.pageOK(c, "/dashboard/payments/pay_net")
-	panel := regexpFind(t, `(?s)(pt-network".*?</div>)`, body)
+	panel := regexpFind(t, `(?s)(pt-panel pt-risk".*?</div>)`, body)
 	has(t, panel, "Checkout IPs", `<span class="net-ip net-ip-bad">203.0.113.12</span>`, "🇺🇸", `risk-tag risk-tag-warn"`, ">VPN<",
 		"Dallas, Texas, United States · EXAMPLE-VPN", "sent by your app", `<span class="net-ip">198.51.100.196</span>`, ">Not a checkout IP<", `<span class="net-ip net-ip-ok">81.2.69.160</span>`)
 	lacks(t, panel, ">No VPN<", ">Relay<")
 
 	// No IP opened the checkout: no panel.
 	e.seedRiskPayment("pay_nonet", `{"score":30,"ip_address":"198.51.100.196"}`)
-	lacks(t, e.pageOK(c, "/dashboard/payments/pay_nonet"), `pt-network"`)
+	lacks(t, e.pageOK(c, "/dashboard/payments/pay_nonet"), "Checkout IPs")
 }
 
 func TestPaymentPageSaysTheCardWasBilledElsewhere(t *testing.T) {

@@ -39,12 +39,13 @@ Register that exact account URL in the provider dashboard. A provider account's 
 
 Start with the payment ID or your order reference in **Payments**. Inspect:
 
-The payment page is one screen. The tiles at the top give the last failure, the tries, the risk score, webhook health and the amount received. Below them:
+The payment page is one screen. The header gives the amount, status, ID, order reference, app and creation time, with **Refund**, **Tag as fraud**, **Sync from provider**, **Send status webhook** and the payment's logs beside it. A banner says what needs you: a payment under review (with **Approve** and **Reject**), a checkout fraud protection blocked (with **Allow checkout**), a failure, or webhook deliveries that are failing. A strip then shows the fee, the net, the card or method that paid, the customer and the risk. Below it:
 
-1. **Timeline**: created, checkout started, each try with its error, card, bank, name on card and 3D Secure result, refunds and webhooks, in time order. **Provider IDs and logs** opens within a try. **All events** adds ledger records and events with no webhook endpoints to the same list.
-2. **Customer**: name, email, phone and address, and the merchant reference, legal name and GSTIN if present.
-3. **Risk**: the provider's checks as ticks and crosses, for the latest try that has them.
-4. **Payment**: app, refunded total, order reference, description and flags, then **Sync from provider**, **Refund**, **Send status webhook** and the payment's logs.
+1. **Timeline**: one line per step, to the second, in time order: created, checkout started, each try (captured, authorized or its error, with card, bank and 3D Secure result), under review with the reason, approved, rejected or tagged as fraud and by whom, refunds and who made them. Who acted is named to roles that can read the audit log, and reads "a team member" to others. **Provider IDs and logs** opens within a try. **All events** adds ledger records and other events to the same list.
+2. **Webhooks**: each event sent for the payment, with each endpoint's result. A failing one is open, with **Retry** per endpoint and **Redeliver to all**.
+3. **Money**: amount, received, the provider's fee and tax on the fee, net, and refunded. The fee is the provider's own figure: from the settlement once one lists the payment, otherwise as the provider reported it at capture (Whop does). The note under it says which. A provider that itemizes its fees (Whop, from its ledger) shows them grouped instead, processing, refund and dispute fees, each opening to its lines, and Net is what the payment left in the account: received less refunds and every fee, so a fully refunded payment shows the fees it still cost. The `fees.sync` job reads these every 10 minutes, 40 payments a run, newest first: once after capture, again for an hour after a refund or dispute changes, and back through older payments until all are read. **Sync from provider** reads them at once.
+4. **Customer**: name, email, phone and address, the merchant reference, legal name and GSTIN if present, and their other payments in the same mode.
+5. **Risk**: the provider's checks as ticks and crosses for the latest try that has them, and the IPs that opened the checkout and paid.
 
 Anything a provider didn't send is left out, and is never shown as a failed check. Simulator payments also have **Test tools**.
 

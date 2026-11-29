@@ -22,18 +22,33 @@ type glanceView struct {
 	RiskText, RiskTone           string
 	Webhooks, WebhooksTone       string
 	Received                     string
+	// PaidWith is the instrument of the try that paid, or else of the latest
+	// try; PaidWithNote its 3D Secure result.
+	PaidWith, PaidWithNote string
+	// WebhooksFailing counts deliveries that failed and can be retried.
+	WebhooksFailing int
 }
 
-// timelineItem is one row of the payment's timeline. System rows stay hidden
-// until "All events" is opened.
+// timelineItem is one step of the payment's timeline: what happened, a
+// detail, and who did it. System rows stay hidden until "All events" is
+// opened.
 type timelineItem struct {
-	Kind, At, Title, Meta, Tone string
-	System                      bool
-	Try                         *tryRow
-	Refund                      *refundRow
-	Webhook                     *webhookGroup
+	Kind, At, Title, Meta, By, Tone string
+	// Icon names the step's symbol in the page's icon sprite.
+	Icon   string
+	System bool
+	Try    *tryRow
+	Refund *refundRow
+	// Group holds the declined tries a "declines" row stands for.
+	Group []timelineItem
 
 	when time.Time
+}
+
+// webhookRow is one event the payment sent to the app's endpoints.
+type webhookRow struct {
+	At string
+	*webhookGroup
 }
 
 // tryRow is one go at the provider. Fields the provider did not send stay empty.
@@ -44,8 +59,10 @@ type tryRow struct {
 	AttemptID, ProviderRef, Status, Method    string
 	TryID                                     string
 	MethodMeta                                string
-	Duplicate                                 bool
-	Risk                                      *riskView
+	// Reason is the provider's own words for a failed try, shown under it.
+	Reason    string
+	Duplicate bool
+	Risk      *riskView
 }
 
 // webhookGroup is one event and where it went. SendCount is what "Redeliver to
@@ -57,6 +74,7 @@ type webhookGroup struct {
 	// Failing opens the group on the page; Summary stands for it when closed.
 	Failing bool
 	Summary string
+	Tone    string
 }
 
 type webhookTarget struct {
@@ -81,14 +99,114 @@ type timelineData struct {
 	Targets map[string][]outbound.ResendTarget
 	// Provider names provider accounts, by account ID.
 	Provider map[string]string
-	FmtTime  func(time.Time) string
+	// Audit is the audit log of the payment (rows whose target is its ID).
+	// Users names dashboard users, by user ID; nil when the viewer may not
+	// read the audit log, and then a user reads as "a team member".
+	Audit   []store.AuditRow
+	Users   map[string]string
+	FmtTime func(time.Time) string
 }
 
 const (
 	toneNone = "none"
 	tonePass = "pass"
 	toneFail = "fail"
+	toneWarn = "warn"
 )
+
+// who names an actor of the audit log for the "by" of a timeline row.
+func (in timelineData) who(actorType, actorID string) string {
+	switch actorType {
+	case "user":
+		if email := in.Users[actorID]; email != "" {
+			return email
+		}
+		if in.Users != nil && actorID != "" {
+			return actorID
+		}
+		return "a team member"
+	case "api_key":
+		return "your app (API)"
+	}
+	return "system"
+}
+
+// refundBy names who started a refund.
+func (in timelineData) refundBy(rf store.Refund) string {
+	switch rf.InitiatedBy {
+	case "dashboard":
+		return in.who("user", rf.Actor)
+	case "api":
+		return "your app (API)"
+	case "provider":
+		return "the provider's dashboard"
+	}
+	return "system"
+}
+
+// reviewWhy says in words why a payment went to review. reason is the
+// payment.needs_review event's reason, usually one of core's review flags.
+func reviewWhy(reason string) string {
+	switch reason {
+	case "vpn":
+		return "Paid from, or checkout opened from, a VPN, proxy or Tor IP"
+	case "ip_mismatch":
+		return "Paid from an IP that never opened checkout"
+	case "country_mismatch":
+		return "IP country differs from the billing country"
+	case "address_mismatch":
+		return "Card billing country differs from the billing address"
+	case "declined_cards":
+		return "Other cards were declined before this one paid"
+	case "card_testing":
+		return "Card testing: several cards were declined on it"
+	case "customer_blocked":
+		return "The customer is blocked"
+	case "refund_history":
+		return "This customer or email has refunded or disputed payments before"
+	case "capture_refused":
+		return "The provider refused the capture"
+	case "":
+		return ""
+	}
+	return humanWords(reason)
+}
+
+// eventSteps names the events that are a step of the payment's life; others
+// show only under "All events" unless they sent a webhook.
+var eventSteps = map[string]struct{ title, tone string }{
+	"payment.processing":         {"Processing", toneNone},
+	"payment.requires_action":    {"Waiting for the buyer", toneNone},
+	"payment.succeeded":          {"Succeeded", tonePass},
+	"payment.needs_review":       {"Under review", toneWarn},
+	"payment.failed":             {"Failed", toneFail},
+	"payment.canceled":           {"Canceled", toneNone},
+	"payment.expired":            {"Expired", toneNone},
+	"payment.risk_blocked":       {"Blocked before charge", toneFail},
+	"payment.card_testing":       {"Stopped for card testing", toneFail},
+	"payment.duplicate_success":  {"Paid twice", toneWarn},
+	"payment.duplicate_refunded": {"Extra payment refunded", toneNone},
+}
+
+// auditSteps names what an operator (or Paymux) did to the payment.
+var auditSteps = map[string]struct{ title, tone string }{
+	"payment.approve":      {"Approved", tonePass},
+	"payment.reject":       {"Rejected and voided", toneFail},
+	"payment.cancel":       {"Canceled", toneNone},
+	"payment.fraud_mark":   {"Tagged as fraud", toneFail},
+	"payment.fraud_unmark": {"Fraud tag removed", toneNone},
+	"payment.risk_block":   {"Blocked before charge", toneFail},
+	"payment.risk_allow":   {"Checkout allowed", tonePass},
+}
+
+// eventReason reads the reason an event's data gives, "" when none.
+func eventReason(data []byte) string {
+	var d struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(data, &d)
+	return d.Reason
+}
 
 // allTries is every try in time order, plus a stand-in for each attempt with an
 // outcome but no try: a checkout error, or a payment from before tries were kept.
@@ -219,19 +337,30 @@ func (in timelineData) tryItem(t store.ProviderPaymentAttempt) timelineItem {
 	case connector.ThreeDSNotVerified:
 		row.ThreeDS, row.ThreeDSTone = "3D Secure not verified", toneNone
 	}
-	item := timelineItem{Kind: "try", At: in.FmtTime(t.CreatedAt), Try: row, when: t.CreatedAt, Tone: toneNone}
+	// The provider charged (or declined) it; an operator's approval of a held
+	// payment is its own row.
+	item := timelineItem{Kind: "try", At: in.FmtTime(t.CreatedAt), Try: row, By: row.Provider, when: t.CreatedAt, Tone: toneNone}
 	switch t.Status {
 	case string(state.AttemptFailed):
-		item.Title, item.Tone = tryFailureReason(t), toneFail
-		if item.Title == noReason {
-			item.Title = "Payment failed"
-		}
+		item.Tone = toneFail
 		// Only a provider's stated reason makes it a decline: a failure we know
 		// nothing about, or an error before the bank, must not read as one.
 		row.Declined = t.ThreeDS != connector.ThreeDSFailed && t.FailureCode != "checkout_error" &&
 			(t.FailureMessage != "" || row.FailureCode != "")
+		// The title stays short; the provider's sentence goes on a line of its own.
+		switch reason := tryFailureReason(t); {
+		case t.ThreeDS == connector.ThreeDSFailed:
+			item.Title = "3D Secure failed"
+		case row.Declined:
+			item.Title, row.Reason = "Declined", reason
+		default:
+			item.Title = "Payment failed"
+			if reason != noReason {
+				row.Reason = reason
+			}
+		}
 	case string(state.AttemptCaptured):
-		item.Title, item.Tone = "Paid", tonePass
+		item.Title, item.Tone = "Captured", tonePass
 	case string(state.AttemptAuthorized):
 		item.Title, item.Tone = "Authorized", tonePass
 	default:
@@ -322,19 +451,18 @@ func nameSharedHosts(rows []webhookTarget) []webhookTarget {
 	return rows
 }
 
-func (in timelineData) eventItem(ev store.EventRow) timelineItem {
-	item := timelineItem{Kind: "event", At: in.FmtTime(ev.CreatedAt), Title: ev.Type, Meta: strings.TrimSpace(ev.ObjectType + " " + ev.ObjectID), Tone: toneNone, System: true, when: ev.CreatedAt}
+// hookGroup is where event ev went, nil when it went nowhere.
+func (in timelineData) hookGroup(ev store.EventRow) *webhookGroup {
 	rows := in.webhookRows(ev.ID)
 	if len(rows) == 0 {
-		return item
+		return nil
 	}
-	group := &webhookGroup{EventID: ev.ID, EventType: ev.Type, Targets: rows}
+	group := &webhookGroup{EventID: ev.ID, EventType: ev.Type, Targets: rows, Tone: toneNone}
 	for _, t := range in.Targets[ev.ID] {
 		if !t.InFlight {
 			group.SendCount++
 		}
 	}
-	item.Kind, item.Title, item.Meta, item.System, item.Webhook = "webhook", "Webhook", "", false, group
 	var failing, delivered, added, other int
 	for _, r := range rows {
 		switch {
@@ -360,17 +488,52 @@ func (in timelineData) eventItem(ev store.EventRow) timelineItem {
 	group.Summary, group.Failing = strings.Join(parts, " · "), failing > 0
 	switch {
 	case failing > 0:
-		item.Tone = toneFail
+		group.Tone = toneFail
 	case delivered > 0:
-		item.Tone = tonePass
+		group.Tone = tonePass
+	}
+	return group
+}
+
+// eventItem is the row of an event: a step of the payment's life, or,
+// hidden under "All events", any other event.
+func (in timelineData) eventItem(ev store.EventRow) timelineItem {
+	item := timelineItem{Kind: "event", At: in.FmtTime(ev.CreatedAt), Title: ev.Type, Tone: toneNone, System: true, when: ev.CreatedAt}
+	step, ok := eventSteps[ev.Type]
+	if !ok {
+		if ev.ObjectType != "payment" {
+			item.Meta = strings.TrimSpace(ev.ObjectType + " " + ev.ObjectID)
+		}
+		return item
+	}
+	item.Title, item.Tone, item.System = step.title, step.tone, false
+	switch ev.Type {
+	case "payment.needs_review", "payment.risk_blocked", "payment.card_testing":
+		item.Meta, item.By = reviewWhy(eventReason(ev.Data)), "system"
 	}
 	return item
 }
 
+// buildWebhooks lists the events that went to endpoints, in time order.
+func buildWebhooks(in timelineData) []webhookRow {
+	var out []webhookRow
+	for _, ev := range in.Events {
+		if g := in.hookGroup(ev); g != nil {
+			out = append(out, webhookRow{At: in.FmtTime(ev.CreatedAt), webhookGroup: g})
+		}
+	}
+	return out
+}
+
 // buildTimeline merges everything that happened to the payment in time order.
+// Webhooks are listed apart (buildWebhooks).
 func buildTimeline(in timelineData) []timelineItem {
 	p := in.Payment
-	items := []timelineItem{{Kind: "created", At: in.FmtTime(p.CreatedAt), Title: "Created", Tone: toneNone, when: p.CreatedAt}}
+	created := timelineItem{Kind: "created", At: in.FmtTime(p.CreatedAt), Title: "Created", Tone: toneNone, when: p.CreatedAt}
+	if p.Kind == "renewal" {
+		created.Meta, created.By = "Subscription renewal", "system"
+	}
+	items := []timelineItem{created}
 	for _, a := range in.Attempts {
 		// We only know a checkout was created, not that anyone opened it, and a
 		// subscription's renewal has no checkout at all.
@@ -391,17 +554,136 @@ func buildTimeline(in timelineData) []timelineItem {
 		case string(state.RefundFailed):
 			tone = toneFail
 		}
-		items = append(items, timelineItem{Kind: "refund", At: in.FmtTime(rf.CreatedAt), Title: "Refund " + fmtMoney(rf.Amount, rf.Currency), Meta: rf.Status, Tone: tone, when: rf.CreatedAt,
+		meta := humanWords(rf.Status)
+		if rf.Reason != "" {
+			meta += " · " + rf.Reason
+		}
+		items = append(items, timelineItem{Kind: "refund", At: in.FmtTime(rf.CreatedAt), Title: "Refund " + fmtMoney(rf.Amount, rf.Currency), Meta: meta,
+			By: in.refundBy(rf), Tone: tone, when: rf.CreatedAt,
 			Refund: &refundRow{ID: rf.ID, Amount: fmtMoney(rf.Amount, rf.Currency), Status: rf.Status, Reason: rf.Reason, InitiatedBy: rf.InitiatedBy, Actor: rf.Actor, Created: in.FmtTime(rf.CreatedAt)}})
 	}
+	for _, a := range in.Audit {
+		step, ok := auditSteps[a.Action]
+		if !ok {
+			continue
+		}
+		items = append(items, timelineItem{Kind: "action", At: in.FmtTime(a.At), Title: step.title, By: in.who(a.ActorType, a.ActorID), Tone: step.tone, when: a.At})
+	}
 	for _, ev := range in.Events {
+		// Created and each refund have their own row already.
+		if ev.Type == "payment.created" || ev.ObjectType == "refund" && in.hasRefund(ev.ObjectID) {
+			continue
+		}
 		items = append(items, in.eventItem(ev))
 	}
 	for _, l := range in.Ledger {
+		// The Captured and Refund rows already say what a charge or refund
+		// entry would.
+		if l.Kind == "charge" || l.Kind == "refund" {
+			continue
+		}
 		items = append(items, timelineItem{Kind: "ledger", At: in.FmtTime(l.OccurredAt), Title: humanWords(l.Kind), Meta: fmtMoney(l.Amount, l.Currency), Tone: toneNone, System: true, when: l.OccurredAt})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].when.Before(items[j].when) })
+	items = collapseDeclines(items)
+	for i := range items {
+		items[i].Icon = stepIcon(items[i])
+	}
 	return items
+}
+
+// declineRun is how many declined tries in a row become one row.
+const declineRun = 3
+
+// collapseDeclines folds each run of declineRun or more declined tries, card
+// testing as a rule, into one row that lists them.
+func collapseDeclines(items []timelineItem) []timelineItem {
+	declined := func(it timelineItem) bool { return it.Kind == "try" && it.Tone == toneFail }
+	out := items[:0:0]
+	for i := 0; i < len(items); {
+		j := i
+		for j < len(items) && declined(items[j]) {
+			j++
+		}
+		if j-i < declineRun {
+			if j == i {
+				j++
+			}
+			out = append(out, items[i:j]...)
+			i = j
+			continue
+		}
+		run := append([]timelineItem(nil), items[i:j]...)
+		cards := map[string]bool{}
+		for _, it := range run {
+			if it.Try.Card != "" {
+				cards[it.Try.Card] = true
+			}
+		}
+		title := fmt.Sprintf("%d tries declined", len(run))
+		if len(cards) > 1 {
+			title = fmt.Sprintf("%d cards declined", len(cards))
+		}
+		out = append(out, timelineItem{Kind: "declines", At: run[0].At, Title: title, Tone: toneFail,
+			Meta: "last " + run[len(run)-1].At, By: run[0].By, when: run[0].when, Group: run})
+		i = j
+	}
+	return out
+}
+
+// stepIcon picks a timeline step's symbol from what happened.
+func stepIcon(it timelineItem) string {
+	switch it.Kind {
+	case "created":
+		return "receipt"
+	case "checkout":
+		return "cart"
+	case "refund":
+		return "undo"
+	case "declines":
+		return "ban"
+	case "ledger":
+		return "book"
+	case "try":
+		switch {
+		case it.Title == "Authorized":
+			return "lock"
+		case it.Tone == tonePass:
+			return "check"
+		case it.Tone == toneFail:
+			return "x"
+		}
+		return "card"
+	}
+	switch it.Title {
+	case "Under review", "Paid twice":
+		return "eye"
+	case "Approved", "Checkout allowed":
+		return "user-check"
+	case "Tagged as fraud", "Fraud tag removed":
+		return "flag"
+	case "Blocked before charge", "Stopped for card testing", "Rejected and voided":
+		return "ban"
+	}
+	switch it.Tone {
+	case tonePass:
+		return "check"
+	case toneFail:
+		return "x"
+	}
+	if it.Kind == "action" {
+		return "user"
+	}
+	return "dot"
+}
+
+func (in timelineData) hasRefund(id string) bool {
+	for _, rf := range in.Refunds {
+		if rf.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // latestRisk is the risk review of the latest try that has one, or, for
@@ -439,7 +721,12 @@ func buildGlance(in timelineData) glanceView {
 
 	var failed, paid, waiting, expired int
 	lastStatus := ""
-	for _, t := range allTries(in) {
+	tries := allTries(in)
+	if t, ok := payingTry(tries); ok {
+		card, bank, _ := tryInstrument(t.Method, t.MethodDetails)
+		g.PaidWith, g.PaidWithNote = strings.TrimSpace(card+" "+bank), threeDSLabel(t.ThreeDS)
+	}
+	for _, t := range tries {
 		lastStatus = t.Status
 		switch t.Status {
 		case string(state.AttemptFailed):
@@ -496,6 +783,7 @@ func buildGlance(in timelineData) glanceView {
 			}
 		}
 	}
+	g.WebhooksFailing = failing
 	switch {
 	case failing > 0:
 		g.Webhooks, g.WebhooksTone = fmt.Sprintf("%d failing", failing), toneFail
@@ -521,4 +809,31 @@ func latestRiskJSON(in timelineData) string {
 		return a.RiskDetails
 	}
 	return ""
+}
+
+// threeDSLabel says how 3D Secure went, "" when the provider said nothing.
+func threeDSLabel(v string) string {
+	switch v {
+	case connector.ThreeDSPassed:
+		return "3D Secure passed"
+	case connector.ThreeDSFailed:
+		return "3D Secure failed"
+	case connector.ThreeDSNotVerified:
+		return "3D Secure not verified"
+	}
+	return ""
+}
+
+// payingTry is the latest try that paid (captured or authorized), or else
+// the latest try.
+func payingTry(tries []store.ProviderPaymentAttempt) (store.ProviderPaymentAttempt, bool) {
+	for i := len(tries) - 1; i >= 0; i-- {
+		if s := tries[i].Status; s == string(state.AttemptCaptured) || s == string(state.AttemptAuthorized) {
+			return tries[i], true
+		}
+	}
+	if len(tries) == 0 {
+		return store.ProviderPaymentAttempt{}, false
+	}
+	return tries[len(tries)-1], true
 }

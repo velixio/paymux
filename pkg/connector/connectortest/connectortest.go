@@ -291,6 +291,7 @@ func Run(t *testing.T, factory connector.Factory, fx Fixtures) {
 			connector.CapOAuth:               isA[connector.OAuthConnector](c),
 			connector.CapWebhookConfig:       isA[connector.WebhookConfigurator](c),
 			connector.CapCapture:             isA[connector.Capturer](c),
+			connector.CapFees:                isA[connector.FeeLister](c),
 		}
 		for cap, has := range impl {
 			if has != info.Has(cap) {

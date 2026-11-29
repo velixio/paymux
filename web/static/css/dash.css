@@ -2246,129 +2246,318 @@ button.risk-close {
   color: var(--color-muted);
 }
 
-/* Payment page: one timeline, no tabs. Sized by its own width, not the
-   window's, because the peek pane shows the same page in a narrow column. */
-.pt-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  overflow-wrap: anywhere;
-}
-.pt-amount {
-  margin-left: auto;
-  font-feature-settings: "tnum";
-}
+/* Payment page: a header with the actions, alerts, then the timeline beside
+   the money, customer, webhooks and risk panels, compact enough to fit one
+   screen. Sized by its own width, not the window's, because the peek pane
+   shows the same page in a narrow column. */
 .payment-timeline {
   container-type: inline-size;
   display: block;
-  margin-top: 12px;
+  margin-top: 0;
+  font-size: 13px;
+  --pt-pad: 12px;
+  --pt-radius: 10px;
+  --pt-ok: var(--status-ok-fg, var(--color-ok));
+  --pt-bad: var(--destructive, var(--color-bad));
+  --pt-warn: var(--status-warn-fg, var(--color-warn));
+  --pt-soft: color-mix(in srgb, var(--color-fg) 4%, var(--surface, transparent));
 }
-.pt-tiles {
-  display: grid;
-  grid-template-columns: 1.7fr repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0 0 12px;
+.pt-i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
 }
-.pt-tile {
+.pt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 10px;
+}
+.pt-head-main {
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--surface, transparent);
 }
-.pt-tile dt {
-  font-size: 12px;
-  color: var(--color-muted);
-}
-.pt-tile dd {
-  margin: 2px 0 0;
-  font-size: 15px;
-  font-weight: 500;
+.pt-heading,
+.app-shell .react-content .pt-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.5px;
   overflow-wrap: anywhere;
 }
-.pt-tile-alert {
-  border-color: var(--destructive, var(--color-bad));
-  background: color-mix(in srgb, var(--destructive, var(--color-bad)) 14%, transparent);
+.pt-amount {
+  font-weight: 650;
+  font-feature-settings: "tnum";
 }
+.pt-id,
+.app-shell .react-content .pt-id {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.pt-id code {
+  font-size: 12px;
+  color: var(--color-fg);
+}
+.pt-chips,
+.app-shell .react-content .pt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.pt-hchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--pt-soft);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pt-hchip .pt-i {
+  color: var(--color-muted);
+}
+.pt-hchip small {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.pt-country {
+  font-size: 14px;
+  line-height: 1;
+  cursor: default;
+}
+
+/* Toolbar: one filled action, the rest quiet. */
+.pt-toolbar,
+.pt-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pt-toolbar form,
+.pt-alert-actions form {
+  margin: 0;
+}
+.payment-timeline .pt-action,
+.payment-timeline .pt-ghost,
+.app-shell .react-content .payment-timeline .pt-action,
+.app-shell .react-content .payment-timeline .pt-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--color-line);
+  box-shadow: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.payment-timeline .pt-action,
+.app-shell .react-content .payment-timeline .pt-action {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--primary-foreground, #fff);
+}
+.payment-timeline .pt-action:hover,
+.app-shell .react-content .payment-timeline .pt-action:hover {
+  background: color-mix(in srgb, var(--color-fg) 12%, var(--color-accent));
+}
+.payment-timeline .pt-ghost,
+.app-shell .react-content .payment-timeline .pt-ghost {
+  background: transparent;
+  color: var(--color-fg);
+}
+.payment-timeline .pt-ghost:hover,
+.app-shell .react-content .payment-timeline .pt-ghost:hover {
+  background: color-mix(in srgb, var(--color-fg) 7%, transparent);
+}
+.payment-timeline .pt-danger,
+.app-shell .react-content .payment-timeline .pt-danger {
+  color: var(--pt-bad);
+  border-color: color-mix(in srgb, var(--pt-bad) 40%, var(--color-line));
+}
+.payment-timeline .pt-action:focus-visible,
+.payment-timeline .pt-ghost:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* What needs a person now, one line each. */
+.pt-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+  padding: 6px 8px 6px var(--pt-pad);
+  border: 1px solid var(--color-line);
+  border-radius: var(--pt-radius);
+  background: var(--pt-soft);
+}
+.pt-alert-warn {
+  border-color: color-mix(in srgb, var(--pt-warn) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--pt-warn) 9%, var(--surface, transparent));
+}
+.pt-alert-fail {
+  border-color: color-mix(in srgb, var(--pt-bad) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--pt-bad) 9%, var(--surface, transparent));
+}
+.pt-alert-text,
+.app-shell .react-content .payment-timeline .pt-alert-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  margin: 0;
+}
+.pt-alert-warn .pt-alert-text .pt-i {
+  color: var(--pt-warn);
+}
+.pt-alert-fail .pt-alert-text .pt-i {
+  color: var(--pt-bad);
+}
+.pt-alert-text span {
+  color: var(--color-muted);
+}
+
 .pt-tone-pass {
-  color: var(--status-ok-fg, var(--color-ok));
+  color: var(--pt-ok);
 }
 .pt-tone-fail {
-  color: var(--destructive, var(--color-bad));
+  color: var(--pt-bad);
+}
+.pt-tone-warn {
+  color: var(--pt-warn);
 }
 .pt-tone-none,
 .pt-risk-none {
   color: var(--color-muted);
 }
 .pt-risk-low {
-  color: var(--status-ok-fg, var(--color-ok));
+  color: var(--pt-ok);
 }
 .pt-risk-medium {
-  color: var(--status-warn-fg, var(--color-warn));
+  color: var(--pt-warn);
 }
 .pt-risk-high {
-  color: var(--destructive, var(--color-bad));
+  color: var(--pt-bad);
 }
+.pt-hchip.pt-risk-low .pt-i,
+.pt-hchip.pt-risk-medium .pt-i,
+.pt-hchip.pt-risk-high .pt-i {
+  color: inherit;
+}
+
+/* Wide: timeline | money, customer | webhooks, risk. */
 .pt-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "main side side2";
+  gap: 10px;
   align-items: start;
+}
+.pt-mainc {
+  grid-area: main;
+}
+.pt-side {
+  grid-area: side;
+}
+.pt-side2 {
+  grid-area: side2;
+}
+.pt-mainc,
+.pt-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 .pt-panel {
   min-width: 0;
-  padding: 12px 14px;
+  padding: 10px var(--pt-pad) var(--pt-pad);
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--pt-radius);
   background: var(--surface, transparent);
 }
 .payment-timeline .pt-panel h2,
 .app-shell .react-content .payment-timeline .pt-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 0 8px;
-  padding: 0;
-  border: 0;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 600;
+}
+.payment-timeline .pt-panel h2 .pt-i {
   color: var(--color-muted);
 }
 .payment-timeline .pt-panel p,
 .app-shell .react-content .payment-timeline .pt-panel p {
-  margin: 2px 0;
-  overflow-wrap: anywhere;
+  margin: 0 0 2px;
 }
-.pt-panel .risk-checks {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  gap: 6px 12px;
+.payment-timeline .pt-subhead,
+.app-shell .react-content .payment-timeline .pt-subhead {
+  margin: 10px 0 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
 }
-.pt-panel .risk-source {
-  margin-top: 8px;
+.payment-timeline .pt-note,
+.app-shell .react-content .payment-timeline .pt-note {
+  margin: 6px 0 0;
   font-size: 12px;
   color: var(--color-muted);
 }
+.pt-panel .risk-checks {
+  margin: 0;
+}
 .pt-customer-name {
-  font-weight: 500;
+  font-weight: 600;
 }
-.pt-side {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.pt-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+.pt-address {
+  color: var(--color-muted);
 }
 .pt-facts {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 12px;
-  margin: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 6px 0 0;
+  font-size: 12px;
 }
 .pt-facts dt {
   color: var(--color-muted);
@@ -2377,17 +2566,38 @@ button.risk-close {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.pt-meta-facts {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+}
+
+/* Timeline: an icon per step on a rail; one line per step where it fits. */
 .pt-list {
-  display: grid;
-  gap: 10px;
+  list-style: none;
   margin: 0;
   padding: 0;
-  list-style: none;
 }
 .pt-item {
+  position: relative;
   display: grid;
-  gap: 6px;
-  min-width: 0;
+  grid-template-columns: 30px minmax(0, 1fr);
+  padding: 0 0 8px;
+}
+.pt-item::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  left: 10px;
+  width: 1px;
+  background: var(--color-line);
+}
+.pt-item:last-child {
+  padding-bottom: 0;
+}
+.pt-item:last-child::before {
+  display: none;
 }
 .pt-system {
   display: none;
@@ -2395,138 +2605,224 @@ button.risk-close {
 .pt-main:has(.pt-all[open]) .pt-system {
   display: grid;
 }
-.pt-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
 .pt-dot {
-  flex: none;
-  width: 9px;
-  height: 9px;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
   border-radius: 50%;
-  background: var(--color-muted);
+  border: 1px solid var(--color-line);
+  background: var(--surface, var(--color-bg));
+  color: var(--color-muted);
+}
+.pt-dot .pt-i {
+  width: 12px;
+  height: 12px;
 }
 .pt-dot-pass {
-  background: var(--status-ok-fg, var(--color-ok));
+  border-color: color-mix(in srgb, var(--pt-ok) 45%, transparent);
+  background: color-mix(in srgb, var(--pt-ok) 16%, var(--surface, var(--color-bg)));
+  color: var(--pt-ok);
 }
 .pt-dot-fail {
-  background: var(--destructive, var(--color-bad));
+  border-color: color-mix(in srgb, var(--pt-bad) 45%, transparent);
+  background: color-mix(in srgb, var(--pt-bad) 16%, var(--surface, var(--color-bg)));
+  color: var(--pt-bad);
+}
+.pt-dot-warn {
+  border-color: color-mix(in srgb, var(--pt-warn) 45%, transparent);
+  background: color-mix(in srgb, var(--pt-warn) 16%, var(--surface, var(--color-bg)));
+  color: var(--pt-warn);
+}
+.pt-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  padding-top: 2px;
 }
 .pt-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.pt-when {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--color-muted);
-  text-align: right;
-}
-.pt-card {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  margin-left: 19px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-}
-.payment-timeline .pt-card p,
-.app-shell .react-content .payment-timeline .pt-card p {
-  margin: 0;
-}
-.pt-card .risk-checks {
-  margin-top: 8px;
-}
-.pt-instrument > span + span::before {
-  content: " · ";
-  color: var(--color-muted);
-}
-.pt-instrument span {
-  color: var(--color-muted);
-}
-.pt-instrument .pt-card-name {
-  font-weight: 500;
-  color: var(--color-fg);
-}
-.pt-chips {
+.pt-line {
+  grid-column: 2;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.pt-chips code {
-  font-size: 12px;
+  align-items: baseline;
+  min-width: 0;
   color: var(--color-muted);
-  overflow-wrap: anywhere;
-}
-.pt-chip {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 6px;
   font-size: 12px;
-  font-weight: 500;
+}
+.pt-line > * + *::before {
+  content: "·";
+  margin: 0 5px;
+}
+.pt-line code {
+  font-size: 11px;
+}
+.pt-sublist {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 5px 10px;
+  align-items: baseline;
+  list-style: none;
+  margin: 4px 0 2px;
+  padding: 0;
+  font-size: 12px;
+}
+.pt-sublist li {
+  display: contents;
+}
+.pt-sub-reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-muted);
-  background: rgba(127, 127, 127, 0.14);
 }
-.pt-chip-pass {
-  color: var(--status-ok-fg, var(--color-ok));
-  background: var(--status-ok-bg, color-mix(in srgb, var(--color-ok) 16%, transparent));
+.pt-sub-when {
+  color: var(--color-muted);
+  white-space: nowrap;
 }
-.pt-chip-fail {
-  color: var(--destructive, var(--color-bad));
-  background: color-mix(in srgb, var(--destructive, var(--color-bad)) 14%, transparent);
+.pt-risk .risk-flag .pill-dot {
+  display: none;
+}
+.pt-reason {
+  grid-column: 1 / -1;
+  margin: 1px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pt-card-name {
+  color: var(--color-fg);
+}
+.pt-by {
+  font-style: italic;
+}
+.pt-step > .pt-more {
+  grid-column: 3;
+  grid-row: 1;
+}
+.pt-when {
+  grid-column: 4;
+  grid-row: 1;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-feature-settings: "tnum";
+  white-space: nowrap;
+}
+.pt-step > .pt-more[open] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--pt-soft);
 }
 .pt-more > summary,
 .pt-all > summary,
-.pt-hook > summary {
+.pt-hook > summary,
+.pt-panel.pt-more > summary {
   cursor: pointer;
-  font-size: 13px;
+  list-style: none;
 }
-.pt-more > summary,
-.pt-all > summary {
+.pt-more > summary::-webkit-details-marker,
+.pt-all > summary::-webkit-details-marker,
+.pt-hook > summary::-webkit-details-marker {
+  display: none;
+}
+.pt-step > .pt-more > summary {
+  display: inline-flex;
   color: var(--color-muted);
 }
-.pt-more[open] > summary {
-  margin-bottom: 6px;
+.pt-step > .pt-more > summary:hover,
+.pt-step > .pt-more[open] > summary {
+  color: var(--color-accent);
+}
+.pt-all > summary,
+.pt-panel.pt-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-accent);
+}
+.pt-all > summary::after {
+  content: "▸";
+}
+.pt-all[open] > summary::after {
+  content: "▾";
 }
 .pt-all {
-  margin-top: 10px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-line);
+}
+.pt-empty {
+  margin-top: 8px;
+  color: var(--color-muted);
+}
+
+/* Webhooks: one line per event; open one to retry. */
+.pt-hooks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pt-hooks > li + li {
+  border-top: 1px solid var(--color-line);
 }
 .pt-hook > summary {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+.pt-hook-mark {
+  font-weight: 700;
+  text-align: center;
 }
 .pt-event {
-  font-weight: 500;
-  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.pt-redeliver {
-  display: block;
-  margin-top: 8px;
+.pt-hook-sum {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pt-hook[open] {
+  padding-bottom: 6px;
 }
 .pt-targets {
-  display: grid;
-  margin: 8px 0 0;
-  padding: 0;
   list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .pt-targets li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
-  padding: 6px 0;
-  border-top: 1px solid var(--color-line);
+  gap: 4px 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--pt-soft);
+  font-size: 12px;
+}
+.pt-targets li + li {
+  margin-top: 4px;
 }
 .pt-endpoint {
   min-width: 0;
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .pt-target-result {
@@ -2534,24 +2830,172 @@ button.risk-close {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
 }
-.pt-target-result .pt-when {
-  margin-left: 0;
+.pt-target-result form {
+  margin: 0;
 }
-.pt-empty {
-  margin-top: 10px;
+.app-shell .react-content .payment-timeline .pt-target-result .pt-ghost,
+.app-shell .react-content .payment-timeline .pt-redeliver .pt-ghost,
+.pt-target-result .pt-ghost,
+.pt-redeliver .pt-ghost {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pt-hook .pt-redeliver {
+  display: block;
+  margin: 6px 0 0;
+}
+.pt-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--color-fg) 8%, transparent);
+  white-space: nowrap;
+}
+.pt-chip-pass {
+  color: var(--pt-ok);
+  background: color-mix(in srgb, var(--pt-ok) 14%, transparent);
+}
+.pt-chip-fail {
+  color: var(--pt-bad);
+  background: color-mix(in srgb, var(--pt-bad) 14%, transparent);
+}
+
+/* Money: a receipt, amount down to net. */
+.pt-receipt {
+  margin: 0;
+  font-feature-settings: "tnum";
+}
+.pt-receipt > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.pt-receipt dt {
   color: var(--color-muted);
 }
+.pt-receipt dd {
+  margin: 0;
+  text-align: right;
+}
+.pt-receipt .pt-receipt-total {
+  margin: 4px 0 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-line);
+  font-size: 15px;
+  font-weight: 600;
+}
+.pt-receipt .pt-receipt-total dt {
+  color: var(--color-fg);
+}
+.pt-receipt .pt-neg dd {
+  color: var(--color-bad);
+}
+/* Itemized fees: one row per kind, its lines on click. */
+.pt-feegroup > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.pt-feegroup > summary::-webkit-details-marker {
+  display: none;
+}
+.pt-feegroup > summary dt::after {
+  content: " ▸";
+  font-size: 10px;
+}
+.pt-feegroup[open] > summary dt::after {
+  content: " ▾";
+}
+.pt-feeline {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 1px 0 1px 12px;
+  font-size: 12px;
+}
+
+/* Customer: their other payments. */
+.pt-others-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pt-others-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.pt-others-list a {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-others-amount {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  font-feature-settings: "tnum";
+}
+.pt-others-list .status {
+  grid-column: 3;
+  grid-row: 1;
+}
+.pt-others-list .pt-when {
+  display: none;
+}
+.pt-block {
+  margin: 8px 0 0;
+}
+.app-shell .react-content .payment-timeline .pt-block .pt-ghost,
+.pt-block .pt-ghost {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Medium: the side panels stack in one column beside the timeline. */
+@container (max-width: 1100px) {
+  .pt-columns {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-areas: "main side" "main side2";
+  }
+}
 @container (max-width: 720px) {
-  .pt-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .pt-tile-wide {
-    grid-column: 1 / -1;
-  }
   .pt-columns {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "side" "side2";
+  }
+  .pt-step {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .pt-step > .pt-more {
+    grid-column: 2;
+  }
+  .pt-when {
+    grid-column: 3;
+  }
+  .pt-line {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .pt-step > .pt-more[open] {
+    grid-row: 3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-timeline .pt-action,
+  .payment-timeline .pt-ghost {
+    transition: none;
   }
 }
 

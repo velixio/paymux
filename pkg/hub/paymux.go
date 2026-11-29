@@ -31,6 +31,7 @@ import (
 	"github.com/velixio/paymux/internal/disputes"
 	"github.com/velixio/paymux/internal/domains"
 	"github.com/velixio/paymux/internal/events"
+	"github.com/velixio/paymux/internal/fees"
 	"github.com/velixio/paymux/internal/fxmarket"
 	"github.com/velixio/paymux/internal/housekeeping"
 	"github.com/velixio/paymux/internal/httpapi"
@@ -359,6 +360,10 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	rec := reconcile.New(reconcile.Options{DB: db, Core: svc, Conns: conns, Settings: set, Alerts: alerts, Loc: a.cfg.Location, Logger: a.log,
 		KnownSubscription: knownSubscription(db), LinkRenewal: linkRenewal(conns, subs), Subscriptions: subs})
+	feeSync := fees.New(fees.Options{DB: db, Conns: conns, Logger: a.log})
+	if err := feeSync.Register(q); err != nil {
+		return err
+	}
 	if err := rec.Register(q); err != nil {
 		return err
 	}
@@ -519,7 +524,7 @@ func (a *App) Start(ctx context.Context) error {
 		updater = selfupdate.New(selfupdate.Config{Repo: su.repo, Exe: su.exe, Current: func() string { return Version },
 			Restart: a.requestRestart, Logger: a.log})
 	}
-	dash, err := dashboard.New(dashboard.Options{Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Holds: flow,
+	dash, err := dashboard.New(dashboard.Options{Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
 		Subscriptions: subs, PaymentLinks: links, Alerts: alertCenter, Location: a.cfg.Location,

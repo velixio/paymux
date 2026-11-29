@@ -26,6 +26,7 @@ const (
 	CapOAuth               Capability = "oauth"
 	CapWebhookConfig       Capability = "webhook_config"
 	CapCapture             Capability = "capture"
+	CapFees                Capability = "fees"
 )
 
 // BillingMode is how recurring renewals are driven.
@@ -373,12 +374,19 @@ type PaymentSnapshot struct {
 	Method         string               `json:"method,omitempty"`
 	MethodDetails  PaymentMethodDetails `json:"method_details,omitempty"`
 	Risk           PaymentRisk          `json:"risk,omitempty"`
-	Fee            int64                `json:"fee,omitempty"`
-	Tax            int64                `json:"tax,omitempty"`
-	AmountRefunded int64                `json:"amount_refunded,omitempty"`
-	ErrorCode      string               `json:"error_code,omitempty"`
-	ErrorMessage   string               `json:"error_message,omitempty"`
-	CreatedAt      int64                `json:"created_at,omitempty"` // unix ms
+	// Fee is the provider's fee on the payment, as far as it says at the
+	// time; zero when it does not. A settlement report later gives the exact
+	// fee. Tax means different things to different providers (the tax on the
+	// fee, or the buyer's sales tax), so Paymux does not read it as a fee.
+	Fee int64 `json:"fee,omitempty"`
+	Tax int64 `json:"tax,omitempty"`
+	// Net is what the account keeps of the payment after the provider's
+	// fees, when the provider says; zero when it does not.
+	Net            int64  `json:"net,omitempty"`
+	AmountRefunded int64  `json:"amount_refunded,omitempty"`
+	ErrorCode      string `json:"error_code,omitempty"`
+	ErrorMessage   string `json:"error_message,omitempty"`
+	CreatedAt      int64  `json:"created_at,omitempty"` // unix ms
 	// TryID identifies one go at paying when a provider retries within one
 	// provider payment id. Empty means ProviderPaymentID identifies the try.
 	TryID string `json:"try_id,omitempty"`
@@ -766,4 +774,32 @@ type PayoutSnapshot struct {
 	ErrorCode    string `json:"error_code,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
+}
+
+// FeeKind says what a provider fee was charged for.
+type FeeKind string
+
+// Fee kinds.
+const (
+	FeePayment FeeKind = "payment" // processing the payment
+	FeeRefund  FeeKind = "refund"  // refunding it
+	FeeDispute FeeKind = "dispute" // a chargeback, dispute alert or representment
+	FeeOther   FeeKind = "other"
+)
+
+// FeeLine is one fee the provider charged the account for a payment, as its
+// own books show it.
+type FeeLine struct {
+	Kind FeeKind `json:"kind"`
+	// Code is the provider's name for the fee; Label a readable one.
+	Code  string `json:"code"`
+	Label string `json:"label,omitempty"`
+	// Amount is in minor units of Currency: positive when charged, negative
+	// when the provider gave it back.
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// SourceID is the provider's id of what it was charged on: the payment,
+	// a refund or a dispute.
+	SourceID string `json:"source_id,omitempty"`
+	At       int64  `json:"at,omitempty"` // unix ms
 }

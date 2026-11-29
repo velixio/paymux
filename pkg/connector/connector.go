@@ -48,6 +48,13 @@ type Settler interface {
 	ListSettlements(ctx context.Context, tr TimeRange) ([]SettlementSnapshot, error)
 }
 
+// FeeLister is optional (CapFees): every fee the provider charged for a
+// payment, refund and dispute fees included. ref names one provider-side
+// payment (ProviderPaymentID).
+type FeeLister interface {
+	ListPaymentFees(ctx context.Context, ref PaymentRef) ([]FeeLine, error)
+}
+
 // Canceler is optional (CapCancel).
 type Canceler interface {
 	CancelCheckout(ctx context.Context, ref PaymentRef) error

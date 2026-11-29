@@ -72,7 +72,7 @@ var info = connector.Info{
 	ReportsPaymentRisk: true,
 	// Checkout is the purchase page on whop.com.
 	CheckoutHosts: &connector.CheckoutHosts{Redirect: []string{"https://whop.com"}},
-	Capabilities:  []connector.Capability{connector.CapRefund, connector.CapSubscriptionManager, connector.CapDisputeRead, connector.CapDisputeRespond, connector.CapWebhookConfig, connector.CapCapture},
+	Capabilities:  []connector.Capability{connector.CapRefund, connector.CapSubscriptionManager, connector.CapDisputeRead, connector.CapDisputeRespond, connector.CapWebhookConfig, connector.CapCapture, connector.CapFees},
 	WebhookEvents: whopWebhookEvents,
 	ConfigSchema:  json.RawMessage(configSchema),
 	// Two-decimal currencies only; Whop settles in the organisation currency,
@@ -299,16 +299,19 @@ func minor(n number, cur string) (int64, error) {
 }
 
 type paymentEntity struct {
-	ID             string            `json:"id"`
-	Status         string            `json:"status"`
-	Substatus      string            `json:"substatus"`
-	Total          number            `json:"total"`
-	Currency       string            `json:"currency"`
-	RefundedAmount number            `json:"refunded_amount"`
-	Metadata       map[string]string `json:"metadata"`
-	CheckoutConfig string            `json:"checkout_configuration_id"`
-	MembershipID   string            `json:"membership_id"`
-	Membership     *struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	Substatus string `json:"substatus"`
+	Total     number `json:"total"`
+	// AmountAfterFees is what the account keeps: the total less Whop's fees.
+	// Null until Whop knows it, and when read as the buyer.
+	AmountAfterFees number            `json:"amount_after_fees"`
+	Currency        string            `json:"currency"`
+	RefundedAmount  number            `json:"refunded_amount"`
+	Metadata        map[string]string `json:"metadata"`
+	CheckoutConfig  string            `json:"checkout_configuration_id"`
+	MembershipID    string            `json:"membership_id"`
+	Membership      *struct {
 		ID string `json:"id"`
 	} `json:"membership"`
 	PaymentMethod     string `json:"payment_method_type"`
@@ -447,6 +450,15 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 			threeDS = connector.ThreeDSPassed
 		}
 	}
+	// Whop's fee is the total less what the account keeps. Unknown (zero)
+	// until Whop reports what it keeps.
+	var fee, net int64
+	if p.AmountAfterFees != "" {
+		if net, err = minor(p.AmountAfterFees, firstNonEmpty(cur, "USD")); err != nil {
+			return connector.PaymentSnapshot{}, err
+		}
+		fee = max(amt-net, 0)
+	}
 	status := mapPaymentStatus(p.Status, p.Substatus)
 	var captureBy int64
 	if status == connector.PaymentAuthorized {
@@ -457,7 +469,7 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 		ThreeDS:     threeDS,
 		ProviderRef: p.Metadata["ref"], ProviderOrderID: p.CheckoutConfig, ProviderPaymentID: p.ID,
 		Status: status, RawStatus: firstNonEmpty(p.Substatus, p.Status),
-		Amount: amt, Currency: cur, Method: p.PaymentMethod, MethodDetails: details, Risk: risk, AmountRefunded: ref,
+		Amount: amt, Currency: cur, Method: p.PaymentMethod, MethodDetails: details, Risk: risk, AmountRefunded: ref, Fee: fee, Net: net,
 		ErrorMessage: p.FailureMessage, CreatedAt: parseTime(p.CreatedAt),
 	}, nil
 }
