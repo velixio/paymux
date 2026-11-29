@@ -65,6 +65,7 @@ type CheckoutHosts struct {
 	Form    []string `json:"form,omitempty"`    // form-action: where a form_post goes
 	Connect []string `json:"connect,omitempty"` // connect-src: the SDK's own API calls
 	Img     []string `json:"img,omitempty"`     // img-src: logos and icons the SDK shows
+	Style   []string `json:"style,omitempty"`   // style-src: stylesheets the SDK loads
 	// Redirect lists where a redirect action may send the buyer (the provider's
 	// hosted checkout page). It is not part of the page policy: a redirect
 	// leaves the page.

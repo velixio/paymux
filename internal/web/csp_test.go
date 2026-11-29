@@ -45,10 +45,11 @@ func TestHostedCSPBase(t *testing.T) {
 func TestHostedCSPHasOnlyTheDeclaredHosts(t *testing.T) {
 	h := connector.CheckoutHosts{Script: []string{"https://sdk.example.com"}, Form: []string{"https://pay.example.com"},
 		Frame: []string{"https://frames.example.com"}, Connect: []string{"https://api.example.com"}, Img: []string{"https://img.example.com"},
-		Redirect: []string{"https://redirect.example.com"}}
+		Style: []string{"https://css.example.com"}, Redirect: []string{"https://redirect.example.com"}}
 	p := web.HostedCSP("n", h)
 	for name, want := range map[string]string{"script-src": "'self' 'nonce-n' https://sdk.example.com", "form-action": "'self' https://pay.example.com",
-		"frame-src": "https://frames.example.com", "connect-src": "'self' https://api.example.com", "img-src": "'self' data: https://img.example.com"} {
+		"frame-src": "https://frames.example.com", "connect-src": "'self' https://api.example.com", "img-src": "'self' data: https://img.example.com",
+		"style-src": "'self' 'unsafe-inline' https://css.example.com"} {
 		if got := directive(t, p, name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}

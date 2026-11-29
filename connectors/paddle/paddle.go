@@ -177,11 +177,15 @@ func (p *paddle) CheckoutHosts() connector.CheckoutHosts {
 	if p.cfg.ClientToken != "" {
 		// Paddle.js on the pay page: the script, the checkout frame and the
 		// checkout service it talks to, for live and the sandbox.
+		// In the sandbox Paddle.js loads its stylesheet and assets from
+		// sandbox-cdn.paddle.com.
+		cdn := []string{"https://cdn.paddle.com", "https://sandbox-cdn.paddle.com"}
 		return connector.CheckoutHosts{
-			Script:  []string{"https://cdn.paddle.com"},
+			Script:  cdn,
 			Frame:   []string{"https://buy.paddle.com", "https://sandbox-buy.paddle.com"},
-			Connect: []string{"https://checkout-service.paddle.com", "https://sandbox-checkout-service.paddle.com", "https://cdn.paddle.com"},
-			Img:     []string{"https://cdn.paddle.com"},
+			Connect: append([]string{"https://checkout-service.paddle.com", "https://sandbox-checkout-service.paddle.com"}, cdn...),
+			Img:     cdn,
+			Style:   cdn,
 		}
 	}
 	return connector.CheckoutHosts{Redirect: []string{p.origin}}

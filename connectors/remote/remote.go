@@ -78,7 +78,7 @@ func checkCheckoutHosts(h *connector.CheckoutHosts) error {
 		return errors.New("remote: checkout_hosts is required (the origins the service may send the customer to)")
 	}
 	n := 0
-	for name, list := range map[string][]string{"script": h.Script, "frame": h.Frame, "form": h.Form, "connect": h.Connect, "img": h.Img, "redirect": h.Redirect} {
+	for name, list := range map[string][]string{"script": h.Script, "frame": h.Frame, "form": h.Form, "connect": h.Connect, "img": h.Img, "style": h.Style, "redirect": h.Redirect} {
 		for _, o := range list {
 			if !connector.ValidOrigin(o) {
 				return fmt.Errorf("remote: checkout_hosts.%s: %q is not an https origin (https://host or https://*.host)", name, o)

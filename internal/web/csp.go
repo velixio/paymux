@@ -34,7 +34,7 @@ func HostedCSP(nonce string, h connector.CheckoutHosts) string {
 		"default-src 'self'",
 		"script-src " + sources("'self' 'nonce-"+nonce+"'", h.Script),
 		// The accent colour is an inline <style>; script is what the policy guards.
-		"style-src 'self' 'unsafe-inline'",
+		"style-src " + sources("'self' 'unsafe-inline'", h.Style),
 		"img-src " + sources("'self' data:", h.Img),
 		"frame-src " + sources("'none'", h.Frame),
 		"connect-src " + sources("'self'", h.Connect),

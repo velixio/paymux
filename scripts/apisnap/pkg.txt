@@ -165,6 +165,7 @@ type CheckoutHosts struct {
 	Form     []string `json:"form,omitempty"`
 	Connect  []string `json:"connect,omitempty"`
 	Img      []string `json:"img,omitempty"`
+	Style    []string `json:"style,omitempty"`
 	Redirect []string `json:"redirect,omitempty"`
 	Self     string   `json:"-"`
 }
