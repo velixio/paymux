@@ -182,3 +182,31 @@ func TestPaymentPageSaysTheCardWasBilledElsewhere(t *testing.T) {
 	has(t, e.pageOK(c, "/dashboard/payments/pay_addr"), "<dt>Card billing address</dt>", "Racheltown, North Carolina, IQ",
 		`risk-tag risk-tag-warn">Order billed to US</span>`)
 }
+
+func TestPaymentPageListsEveryCryptoAddress(t *testing.T) {
+	e := riskEnv(t)
+	c := e.roleClient("viewer")
+	e.seedRiskPayment("pay_cry", `{"score":30}`)
+	err := e.db.Write(ctx, func(tx store.Tx) error {
+		for i, inv := range []store.CryptoInvoice{
+			{InvoiceID: "inv_a", Currency: "USDT", Network: "TRC20", Address: "TQaddrOne", Amount: "10.000000", Status: "expired"},
+			{InvoiceID: "inv_b", Currency: "DOT", Network: "DOT", Address: "15dotAddrTwo", Amount: "2.5", Status: "pending"},
+		} {
+			inv.ProviderAccountID, inv.PaymentID, inv.AttemptID = "pa_x", "pay_cry", "att_pay_cry"
+			if err := store.NoteCryptoInvoice(ctx, tx, inv, e.clk.Now().Add(time.Duration(i)*time.Minute)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := regexpFind(t, `(?s)(pt-crypto".*?</div>)`, e.pageOK(c, "/dashboard/payments/pay_cry"))
+	has(t, panel, "Crypto addresses", "TQaddrOne", "TRC20", "10.000000", "expired", "15dotAddrTwo", "2.5", "pending")
+	if strings.Index(panel, "TQaddrOne") > strings.Index(panel, "15dotAddrTwo") {
+		t.Fatal("addresses not in issue order")
+	}
+	e.seedRiskPayment("pay_nocry", `{"score":30}`)
+	lacks(t, e.pageOK(c, "/dashboard/payments/pay_nocry"), `pt-crypto"`)
+}

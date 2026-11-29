@@ -39,7 +39,10 @@ type prechargeBlock struct {
 
 // prechargeCheck applies the pre-charge block rules to p, from the IPs that
 // opened its checkout (the app's Paymux-Buyer-IP and the pay page) and its
-// customer. Only live payments are checked. Like the review rules it is observational: what cannot be read is
+// customer. Only live payments are checked. A crypto checkout skips every IP
+// rule (VPN, proxy, country, per-IP counts and fraud-linked IPs): crypto has no
+// chargeback, so a masked IP costs nothing, and many genuine crypto buyers use
+// one. Its email rules still apply. Like the review rules it is observational: what cannot be read is
 // logged and skipped, never fatal, so an outage never stops every checkout.
 func (s *Service) prechargeCheck(ctx context.Context, p store.Payment, accountID string) prechargeBlock {
 	// Test mode charges no card, so it pays no fee and is never refused.
@@ -52,9 +55,13 @@ func (s *Service) prechargeCheck(ctx context.Context, p store.Payment, accountID
 	var cust store.Customer
 	var vpnOn, countryOn bool
 	err := s.db.Read(ctx, func(q store.Querier) error {
+		crypto := takesNoCards(ctx, q, accountID)
 		checkout, err := store.CheckoutIPs(ctx, q, p.ID)
 		if err != nil {
 			return err
+		}
+		if crypto {
+			checkout = nil // no IP rule applies
 		}
 		for _, c := range checkout {
 			if iprep.Public(c.IP) {
@@ -194,6 +201,21 @@ func (s *Service) recordPrechargeBlock(ctx context.Context, paymentID string, bl
 // Blocked reports whether p was refused by a pre-charge rule and not allowed since.
 func Blocked(p store.Payment) bool {
 	return p.HasFlag(FlagRiskBlocked) && !p.HasFlag(FlagRiskAllowed)
+}
+
+// cryptoPassesBlock reports whether a crypto checkout of p at accountID may
+// start although p was refused before: it may when only an IP rule refused it,
+// since crypto is held to none (see prechargeCheck).
+func (s *Service) cryptoPassesBlock(ctx context.Context, p store.Payment, accountID string) bool {
+	if p.HasFlag(FlagBlockedFraudLink) || p.HasFlag(FlagBlockedEmailLimit) {
+		return false
+	}
+	crypto := false
+	_ = s.db.Read(ctx, func(q store.Querier) error {
+		crypto = takesNoCards(ctx, q, accountID)
+		return nil
+	})
+	return crypto
 }
 
 // AllowCheckout lets payment paymentID be paid despite the pre-charge rules,
