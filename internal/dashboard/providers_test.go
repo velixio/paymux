@@ -22,7 +22,8 @@ const providerSchema = `{"type":"object","required":["key_id","key_secret"],"add
 "webhook_secret":{"type":"string","title":"Webhook secret","x-secret":true,"x-webhook-secret":true,"x-generate":true},
 "region":{"type":"string","title":"Region","enum":["in","sg"]},
 "test_mode":{"type":"boolean","title":"Use the sandbox"},
-"retries":{"type":"integer","title":"Retries"}}}`
+"retries":{"type":"integer","title":"Retries"},
+"coins":{"type":"array","title":"Coins","items":{"anyOf":[{"const":"USDT_BEP20","title":"USDT","x-group":"BNB Chain"},{"const":"USDT_POL","title":"USDT","x-group":"Polygon"}]}}}}`
 
 // openConfig decrypts the stored config of a provider account.
 func (e *env) openConfig(id string) map[string]any {
@@ -70,7 +71,8 @@ func TestProviderCreateRendersTheSchemaForm(t *testing.T) {
 		body := e.pageOK(admin, "/dashboard/providers/new?connector="+st.Name)
 		has(t, body, `name="cfg_key_id"`, `Key id`, `name="cfg_key_secret"`, `type="password"`, `name="cfg_region"`, `<option value="in"`, `<option value="sg"`,
 			`name="cfg_test_mode"`, `type="checkbox"`, `name="cfg_retries"`, `name="currency" value="INR"`, `name="currency" value="USD"`,
-			`name="cfg_webhook_secret"`, `data-generate-secret="cfg_webhook_secret"`, `name="purpose" value="one_time"`, `name="purpose" value="subscription"`, `name="app_id"`, app.ID)
+			`name="cfg_webhook_secret"`, `data-generate-secret="cfg_webhook_secret"`, `name="purpose" value="one_time"`, `name="purpose" value="subscription"`, `name="app_id"`, app.ID,
+			`<legend>Coins</legend>`, `<strong>BNB Chain</strong>`, `name="cfg_coins" value="USDT_BEP20"`, `<strong>Polygon</strong>`, `name="cfg_coins" value="USDT_POL"`)
 		if r, _ := e.get(admin, "/dashboard/providers/new?connector=nope"); r.StatusCode != 404 {
 			t.Errorf("unknown connector: %d", r.StatusCode)
 		}
@@ -421,5 +423,33 @@ func TestShortTitle(t *testing.T) {
 		if title, hint := shortTitle(c.in); title != c.title || hint != c.hint {
 			t.Errorf("shortTitle(%q) = %q, %q", c.in, title, hint)
 		}
+	}
+}
+
+func TestChoiceListIsGroupedTickedAndSavedAsAList(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"coins":{"type":"array","title":"Coins","default":["USDT_BEP20"],"items":{"anyOf":[
+{"const":"USDT_BEP20","title":"USDT","x-group":"BNB Chain"},{"const":"USDC_BEP20","title":"USDC","x-group":"BNB Chain"},
+{"const":"USDT_POL","title":"USDT","x-group":"Polygon"}]}}}}`)
+	fields := schemaFields(schema)
+	if len(fields) != 1 || len(fields[0].Groups) != 2 || fields[0].Groups[0].Name != "BNB Chain" || len(fields[0].Groups[0].Choices) != 2 {
+		t.Fatalf("groups: %+v", fields)
+	}
+	if g := fields[0].Groups; !g[0].Choices[0].Checked || g[0].Choices[1].Checked || g[1].Choices[0].Checked {
+		t.Fatalf("default ticks: %+v", g)
+	}
+	// A stored comma separated string (the older form) ticks the same choices.
+	filled := fillFields(fields, map[string]any{"coins": "usdc_bep20, USDT_POL"}, nil)
+	if g := filled[0].Groups; g[0].Choices[0].Checked || !g[0].Choices[1].Checked || !g[1].Choices[0].Checked {
+		t.Fatalf("stored ticks: %+v", g)
+	}
+	cfg, err := buildConfig(fields, url.Values{"cfg_coins": {"USDT_POL", "USDC_BEP20"}}, nil)
+	if err != nil || string(cfg) != `{"coins":["USDC_BEP20","USDT_POL"]}` {
+		t.Fatalf("saved: %s %v", cfg, err)
+	}
+	if cfg, err := buildConfig(fields, url.Values{}, nil); err != nil || string(cfg) != `{}` {
+		t.Fatalf("none ticked: %s %v", cfg, err)
+	}
+	if _, err := buildConfig(fields, url.Values{"cfg_coins": {"DOGE_DOGE"}}, nil); err == nil {
+		t.Fatal("an unlisted choice was saved")
 	}
 }

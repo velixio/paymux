@@ -364,6 +364,14 @@ label.inline {
   display: inline-block;
   margin-right: 10px;
 }
+.choice-group {
+  margin: 4px 0;
+}
+.choice-group strong {
+  display: inline-block;
+  min-width: 8em;
+  margin-right: 6px;
+}
 ul.checklist {
   list-style: none;
   padding-left: 0;

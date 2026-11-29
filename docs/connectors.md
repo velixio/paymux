@@ -119,6 +119,14 @@ secure Generate button and a manual fallback. Provider-issued secrets (Stripe,
 Whop) and secrets derived from API credentials (Cashfree) must not opt into
 generation.
 
+A config property can be a list of choices the operator ticks, such as the
+coins a crypto gateway offers. Give it `"type": "array"` and list each choice
+in `items.anyOf` as `{"const": "<value>", "title": "<label>", "x-group": "<row>"}`.
+The provider form shows one row of checkboxes per `x-group`, in the order
+listed, and saves the ticked values as a list of strings. A `default` list is
+ticked on a new account. Read the property as a list; the form also ticks the
+values of a comma separated string stored by an older form.
+
 Razorpay's webhook API is account-scoped. Configure `account_id` (`acc_...`)
 on the provider account before using the button. Paymux lists
 `/v2/accounts/{account_id}/webhooks`, updates an endpoint already using its URL,
