@@ -390,7 +390,34 @@ func declinedCards(ctx context.Context, q Queryer, query string, arg string) (ma
 		}
 		out[CardKey(details, providerPaymentID)]++
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return dropCardlessTries(out), nil
+}
+
+// dropCardlessTries removes the tries that reported no card (keyed by their
+// provider payment id) when another declined try reported one: a provider
+// that leaves the card off some tries (one dropped before 3D Secure, say) is
+// usually showing the same card again, and counting each such try as another
+// card blocks a buyer retrying one card. A provider that never reports the
+// card still has each try counted.
+func dropCardlessTries(cards map[string]int) map[string]int {
+	hasCard := false
+	for k := range cards {
+		if strings.HasPrefix(k, "card:") {
+			hasCard = true
+			break
+		}
+	}
+	if hasCard {
+		for k := range cards {
+			if !strings.HasPrefix(k, "card:") {
+				delete(cards, k)
+			}
+		}
+	}
+	return cards
 }
 
 // CardKey identifies the card of a try from its stored method details. Two

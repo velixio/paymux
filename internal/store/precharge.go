@@ -31,15 +31,18 @@ func IPDeclinedCards(ctx context.Context, q Queryer, appID, ip string, since tim
 		return 0, err
 	}
 	defer rows.Close()
-	cards := map[string]bool{}
+	cards := map[string]int{}
 	for rows.Next() {
 		var providerPaymentID, details string
 		if err := rows.Scan(&providerPaymentID, &details); err != nil {
 			return 0, err
 		}
-		cards[CardKey(details, providerPaymentID)] = true
+		cards[CardKey(details, providerPaymentID)]++
 	}
-	return len(cards), rows.Err()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return len(dropCardlessTries(cards)), nil
 }
 
 // EmailPaidPayments counts the payments of app appID paid (succeeded or held
