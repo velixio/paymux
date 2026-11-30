@@ -240,3 +240,43 @@ func (e *env) cryptoAccount() string {
 	}
 	return "pa_crypto"
 }
+
+// cardless is a declined try whose provider reported no card.
+func cardless(try int) core.Snapshot {
+	s := decline(try, "")
+	s.MethodDetails = connector.PaymentMethodDetails{}
+	return s
+}
+
+// A buyer retrying one card, with some tries reported without the card, is not
+// blocked for many cards; a provider that never reports cards still counts
+// each try.
+func TestCardlessTriesAreTheReportedCardAgain(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		if err := e.set.SetOrg(ctx, audit.System, store.DefaultOrgID, "customer_decline_limit", json.RawMessage(`3`)); err != nil {
+			t.Fatal(err)
+		}
+		a := e.attempt(e.customerPayment(500, "u-1").ID)
+		e.apply(a.ID, decline(1, "8083"))
+		for i := 2; i <= 6; i++ {
+			e.apply(a.ID, cardless(i))
+		}
+		e.apply(a.ID, decline(7, "8083"))
+		if slices.Contains(e.alertKinds(), "customer.blocked") {
+			t.Fatalf("one card retried blocked the customer: %v", e.alertKinds())
+		}
+		e.apply(a.ID, decline(8, "2222"))
+		e.apply(a.ID, decline(9, "3333"))
+		if !slices.Contains(e.alertKinds(), "customer.blocked") {
+			t.Fatalf("no block at three cards: %v", e.alertKinds())
+		}
+
+		b := e.attempt(e.customerPayment(500, "u-2").ID)
+		for i := 1; i <= 3; i++ {
+			e.apply(b.ID, cardless(i))
+		}
+		if _, err := e.svc.CreateAttempt(ctx, e.customerPayment(500, "u-2").ID, e.pa); !errors.Is(err, core.ErrBlocked) {
+			t.Fatalf("three tries with no card reported did not block: %v", err)
+		}
+	})
+}
