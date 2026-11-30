@@ -49,13 +49,13 @@ func TestRiskScoreBands(t *testing.T) {
 	}
 }
 
-func TestRiskWithoutAScoreIsPendingUntilTheAttemptFails(t *testing.T) {
+func TestRiskWithoutAScoreIsPendingOnlyWhileTheAttemptIsOpen(t *testing.T) {
 	risk := `{"cvv_check":"match"}`
-	if v := paymentRiskView(store.Attempt{Status: "captured", RiskDetails: risk}); v == nil || v.Score != "Pending" {
-		t.Fatalf("captured: %+v", v)
-	}
-	if v := paymentRiskView(store.Attempt{Status: "failed", RiskDetails: risk}); v == nil || v.Score != "Not scored" {
-		t.Fatalf("failed: %+v", v)
+	for status, want := range map[string]string{"pending": "Pending", "created": "Pending",
+		"captured": "Not scored", "authorized": "Not scored", "failed": "Not scored"} {
+		if v := paymentRiskView(store.Attempt{Status: status, RiskDetails: risk}); v == nil || v.Score != want {
+			t.Fatalf("%s: %+v, want %q", status, v, want)
+		}
 	}
 }
 

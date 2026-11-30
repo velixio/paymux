@@ -128,7 +128,9 @@ func riskViewFromJSON(raw, status string) *riskView {
 	v := &riskView{DialogID: "risk-review", Tone: "none", Score: "Pending", IPAddress: r.IPAddress, AuthorizationCode: r.AuthorizationCode}
 	if r.Score != nil {
 		v.Score, v.Tone = riskBand(*r.Score)
-	} else if status == string(state.AttemptFailed) {
+	} else if status != string(state.AttemptCreated) && status != string(state.AttemptPending) {
+		// Settled with no score: the provider gave none (a later risk check
+		// that finds one replaces this).
 		v.Score = "Not scored"
 	}
 	location := make([]string, 0, 3)
