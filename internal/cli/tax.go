@@ -22,7 +22,8 @@ import (
 const (
 	taxEntityUsage = `usage: paymux tax-entity add --gstin GSTIN --legal-name NAME [--state CODE] [--trade-name N] [--pan PAN]
            [--address TEXT] [--lut NUMBER --lut-from YYYY-MM-DD --lut-to YYYY-MM-DD]
-           [--invoice-prefix INV] [--credit-note-prefix CN] [--signatory NAME] [--footer TEXT] [--support-email EMAIL]`
+           [--invoice-prefix INV] [--credit-note-prefix CN] [--number-format '{prefix}/{fy}/{seq:6}']
+           [--series-reset fiscal_year|never] [--signatory NAME] [--footer TEXT] [--support-email EMAIL]`
 	appTaxUsage = `usage: paymux app tax --app SLUG --tax-entity ID|GSTIN [--sac 998315] [--rate 1800] [--inclusive=true]
            [--issue-invoices=true] [--invoice-prefix P] [--credit-note-prefix P]`
 	reportUsage = `usage: paymux report gst --entity ID|GSTIN --month YYYY-MM --out DIR`
@@ -94,6 +95,8 @@ func runTaxEntity(ctx context.Context, args []string, env func(string) (string, 
 	fs.StringVar(&lutTo, "lut-to", "", "LUT valid to (YYYY-MM-DD)")
 	fs.StringVar(&in.InvoicePrefix, "invoice-prefix", "", "invoice number prefix (default INV)")
 	fs.StringVar(&in.CreditNotePrefix, "credit-note-prefix", "", "credit note number prefix (default CN)")
+	fs.StringVar(&in.NumberFormat, "number-format", "", "document number format: {prefix}, {fy}, {seq:N} (default {prefix}/{fy}/{seq:6})")
+	fs.StringVar(&in.SeriesReset, "series-reset", "", "fiscal_year (default: restart at 1 each April) or never")
 	fs.StringVar(&in.SignatoryName, "signatory", "", "authorised signatory printed on documents")
 	fs.StringVar(&in.FooterNote, "footer", "", "footer note")
 	fs.StringVar(&in.SupportEmail, "support-email", "", "support email")

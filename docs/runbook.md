@@ -123,7 +123,10 @@ Codes cannot be reused, and five wrong sign-in attempts per email and address lo
 
 Everything below is in the dashboard (admin role); the same can be scripted with `paymux app create`, `paymux provider add`, `paymux tax-entity add`, `paymux app tax`, `paymux domain add` and `paymux fx set`.
 
-1. **Tax entity** (*Tax entities*): the legal entity and GSTIN that issues invoices, with its invoice prefix, signatory, logo and LUT. Skip this if no app issues invoices.
+1. **Tax entity** (*Tax entities*): the legal entity and GSTIN that issues invoices, with its invoice prefix, signatory, logo and LUT. Skip this if no app issues invoices. Every app of the entity without a prefix of its own shares one invoice series and one credit note series.
+   - **Number format.** `{prefix}/{fy}/{seq:6}` by default (`INV/2627/000123`). `{prefix}` is the series prefix, `{fy}` the fiscal year, `{seq:N}` the number padded to N digits: `{prefix}-{seq:4}` gives `INV-0001`. A number is at most 16 characters of A-Z, a-z, 0-9, `/` and `-`.
+   - **Numbering restarts** every fiscal year (1 April, the default) or never (one running count). If it restarts and the format has no `{fy}`, numbers repeat from year to year, which GST allows but which can confuse; add `{fy}` if that matters.
+   - A change applies to documents issued from then on, and continues the count of the prefix: no number is reused.
 2. **App** (*Apps → Create an app*): name, slug and a default return URL. On the app page:
    - *Keys*: create a **test** and a **live** API key. The token is shown once; store it in the app's secret store. Revoke keys here too.
    - *Webhooks*: add the app's endpoint URL; copy the signing secret (shown once, `whsec_...`, Standard Webhooks). Test with *Deliveries* and *Replay*.
@@ -216,7 +219,7 @@ This section collects the tax-record features that sit on top of the invoicing a
 Use this when invoicing starts part-way through a financial year and the earlier payments must be invoiced too. The examples use placeholders; substitute your own. Run the commands on the host that runs Paymux, as the service user, with the same environment as the service. On SQLite the `paymux tax ...` commands (steps 5 to 7) take the data-directory lock, so stop `paymux serve` while they run and start it again afterwards; with Postgres the service can keep running (the backfill locks the series).
 
 1. **Back up first.** Take a `pg_dump` of the database (SQLite: copy the data directory while the service is stopped, or use your Litestream snapshot), and keep it until the checks at the end pass.
-2. **Create the tax entity** (*Tax entities* page, as an operator): GSTIN (`22AAAAA0000A1Z5` is the placeholder shape), legal name, registered address with its state and a 6-digit PIN, the LUT number with its validity dates, and the invoice prefix. The series starts at 1 for the financial year.
+2. **Create the tax entity** (*Tax entities* page, as an operator): GSTIN (`22AAAAA0000A1Z5` is the placeholder shape), legal name, registered address with its state and a 6-digit PIN, the LUT number with its validity dates, and the invoice prefix and number format. The series starts at 1 for the financial year (or once, if numbering never restarts).
 3. **Give your live app a tax profile** on its page, with the entity, SAC and GST rate, and `issue_invoices` **off**.
 4. **Set the override** on any provider account that is not a merchant of record in your case (see above), if it applies. Test-mode payments never get invoices or register rows.
 5. **Load the exchange rates** for the months you will backfill: `paymux tax fx import rates.csv`, with FBIL's archive rates for each currency and day (`date,currency,rate`). The hourly job only sees the latest two days.

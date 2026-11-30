@@ -463,29 +463,31 @@ func sacSummary(invs, cns []doc) csvTable {
 func documentsSheet(invs []store.Invoice, cns []store.CreditNote) csvTable {
 	type key struct{ kind, prefix, fy string }
 	type span struct {
-		first, last string
-		n           int
+		first, last       string
+		firstSeq, lastSeq int64
+		n                 int
 	}
 	spans := map[key]*span{}
-	note := func(k key, number string) {
+	// Order by sequence, not by text: "YPC-10000" follows "YPC-9999".
+	note := func(k key, number string, seq int64) {
 		s := spans[k]
 		if s == nil {
-			s = &span{first: number, last: number}
+			s = &span{first: number, last: number, firstSeq: seq, lastSeq: seq}
 			spans[k] = s
 		}
-		if number < s.first {
-			s.first = number
+		if seq < s.firstSeq {
+			s.first, s.firstSeq = number, seq
 		}
-		if number > s.last {
-			s.last = number
+		if seq > s.lastSeq {
+			s.last, s.lastSeq = number, seq
 		}
 		s.n++
 	}
 	for _, i := range invs {
-		note(key{"invoice", i.SeriesPrefix, i.FiscalYear}, i.Number)
+		note(key{"invoice", i.SeriesPrefix, i.FiscalYear}, i.Number, i.Seq)
 	}
 	for _, c := range cns {
-		note(key{"credit_note", c.SeriesPrefix, c.FiscalYear}, c.Number)
+		note(key{"credit_note", c.SeriesPrefix, c.FiscalYear}, c.Number, c.Seq)
 	}
 	keys := make([]key, 0, len(spans))
 	for k := range spans {
@@ -538,7 +540,7 @@ func (s *Service) uninvoicedPayments(ctx context.Context, q store.Querier, ent s
 			}
 			profiles[u.AppID] = prof
 		}
-		latest, ok, err := store.LatestInvoiceDate(ctx, q, ent.ID, invoicePrefix(prof, ent, "live"), tax.FiscalYear(u.PaidAt))
+		latest, ok, err := store.LatestInvoiceDate(ctx, q, ent.ID, invoicePrefix(prof, ent, "live"), ent.SeriesYear(tax.FiscalYear(u.PaidAt)))
 		if err != nil {
 			return nil, nil, err
 		}

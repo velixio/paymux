@@ -168,15 +168,86 @@ var prefixRE = regexp.MustCompile(`^[A-Z0-9]{1,5}$`)
 // ErrDocumentNumber is returned for invalid numbering inputs.
 var ErrDocumentNumber = errors.New("tax: invalid document number")
 
-// DocumentNumber formats "{PREFIX}/{FY}/{seq:06}" and enforces Rule 46(b):
-// at most 16 characters from [A-Z0-9/-].
+// DefaultNumberFormat is the number format of an entity that sets none:
+// "{PREFIX}/{FY}/{seq:06}", e.g. INV/2627/000123.
+const DefaultNumberFormat = "{prefix}/{fy}/{seq:6}"
+
+// DocumentNumber formats a number in DefaultNumberFormat.
 func DocumentNumber(prefix, fy string, seq int64) (string, error) {
+	return FormatDocumentNumber(DefaultNumberFormat, prefix, fy, seq)
+}
+
+var (
+	numberTokenRE   = regexp.MustCompile(`\{[^}]*\}`)
+	numberLiteralRE = regexp.MustCompile(`^[A-Za-z0-9/-]*$`)
+	seqTokenRE      = regexp.MustCompile(`^\{seq(?::([1-9]))?\}$`)
+)
+
+// FormatDocumentNumber renders format with the series prefix, the fiscal year
+// (e.g. 2627) and the sequence number. Tokens: {prefix}, {fy} and {seq} or
+// {seq:N}, the sequence zero-padded to at least N digits. It enforces Rule
+// 46(b): at most 16 characters from [A-Za-z0-9/-].
+func FormatDocumentNumber(format, prefix, fy string, seq int64) (string, error) {
 	if !prefixRE.MatchString(prefix) || len(fy) != 4 || seq < 1 {
 		return "", ErrDocumentNumber
 	}
-	n := fmt.Sprintf("%s/%s/%06d", prefix, fy, seq)
+	var bad error
+	n := numberTokenRE.ReplaceAllStringFunc(format, func(tok string) string {
+		switch tok {
+		case "{prefix}":
+			return prefix
+		case "{fy}":
+			return fy
+		}
+		if m := seqTokenRE.FindStringSubmatch(tok); m != nil {
+			width := 1
+			if m[1] != "" {
+				width = int(m[1][0] - '0')
+			}
+			return fmt.Sprintf("%0*d", width, seq)
+		}
+		bad = fmt.Errorf("%w: unknown token %s", ErrDocumentNumber, tok)
+		return ""
+	})
+	if bad != nil {
+		return "", bad
+	}
+	if !numberLiteralRE.MatchString(n) {
+		return "", fmt.Errorf("%w: %q has characters outside A-Z, a-z, 0-9, / and -", ErrDocumentNumber, n)
+	}
 	if len(n) > 16 {
 		return "", fmt.Errorf("%w: %q exceeds 16 characters", ErrDocumentNumber, n)
 	}
 	return n, nil
+}
+
+// ValidNumberFormat checks a number format: exactly one {prefix} and one
+// sequence token, at most one {fy}, literals from [A-Za-z0-9/-], not starting
+// with / or -, and room for a 1-character prefix and sequence 999999 within
+// 16 characters. Whether a given prefix fits is checked with that prefix.
+func ValidNumberFormat(format string) error {
+	counts := map[string]int{}
+	for _, tok := range numberTokenRE.FindAllString(format, -1) {
+		switch {
+		case tok == "{prefix}" || tok == "{fy}":
+			counts[tok]++
+		case seqTokenRE.MatchString(tok):
+			counts["seq"]++
+		default:
+			return fmt.Errorf("unknown token %s (use {prefix}, {fy} and {seq} or {seq:N} with N 1-9)", tok)
+		}
+	}
+	if counts["{prefix}"] != 1 || counts["seq"] != 1 || counts["{fy}"] > 1 {
+		return errors.New("the format needs exactly one {prefix} and one {seq} or {seq:N}, and at most one {fy}")
+	}
+	if !numberLiteralRE.MatchString(numberTokenRE.ReplaceAllString(format, "")) {
+		return errors.New("outside its tokens the format may only use A-Z, a-z, 0-9, / and -")
+	}
+	if strings.HasPrefix(format, "/") || strings.HasPrefix(format, "-") {
+		return errors.New("a document number may not start with / or -")
+	}
+	if _, err := FormatDocumentNumber(format, "A", "2627", 999999); err != nil {
+		return fmt.Errorf("number 999999 must fit: %w", err)
+	}
+	return nil
 }

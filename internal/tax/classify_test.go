@@ -150,3 +150,47 @@ func TestAmountInWords(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatDocumentNumber(t *testing.T) {
+	cases := []struct {
+		format, prefix, fy string
+		seq                int64
+		want               string
+	}{
+		{DefaultNumberFormat, "INV", "2627", 123, "INV/2627/000123"},
+		{"{prefix}-{seq:4}", "YPC", "2627", 1, "YPC-0001"},
+		{"{prefix}-{seq:4}", "YPC", "2627", 12345, "YPC-12345"},
+		{"{prefix}/{fy}-{seq:3}", "YPC", "2627", 55, "YPC/2627-055"},
+		{"{prefix}{seq}", "A", "2627", 7, "A7"},
+	}
+	for _, c := range cases {
+		if got, err := FormatDocumentNumber(c.format, c.prefix, c.fy, c.seq); err != nil || got != c.want {
+			t.Errorf("%s %s %d: got %q %v want %q", c.format, c.prefix, c.seq, got, err, c.want)
+		}
+	}
+	if _, err := FormatDocumentNumber("{prefix}-{seq:4}", "ABCDE", "2627", 1234567890123); err == nil {
+		t.Error("over 16 characters accepted")
+	}
+}
+
+func TestValidNumberFormat(t *testing.T) {
+	for _, ok := range []string{DefaultNumberFormat, "{prefix}-{seq:4}", "{prefix}{seq}", "{prefix}/{fy}/{seq:1}"} {
+		if err := ValidNumberFormat(ok); err != nil {
+			t.Errorf("%q rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"", "{seq:4}", // no prefix: invoice and credit note numbers would collide
+		"{prefix}-0001",            // no sequence
+		"{prefix}-{seq:4}-{seq:4}", // two sequences
+		"{prefix}_{seq:4}",         // character outside [A-Za-z0-9/-]
+		"{prefix}-{seq:0}", "{prefix}-{seq:10}",
+		"{prefix}-{year}-{seq:4}",       // unknown token
+		"-{prefix}{seq}",                // may not start with / or -
+		"{prefix}/{fy}/ABCDEFG/{seq:6}", // seq 999999 passes 16 characters
+	} {
+		if err := ValidNumberFormat(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
