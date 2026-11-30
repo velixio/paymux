@@ -52,7 +52,9 @@ func (d *Dashboard) recent(h authedHandler) authedHandler {
 			unsaved = "&unsaved=1"      // the confirmation page says the change was not made
 			back = prefix + "/overview" // the form that was posted is not replayed
 			if ref, err := url.Parse(r.Referer()); err == nil && ref.Path != "" {
-				back = ref.Path
+				// Keep the query: a form page such as providers/new?connector=x
+				// is not found without it.
+				back = (&url.URL{Path: ref.Path, RawQuery: ref.RawQuery}).String()
 			}
 		}
 		http.Redirect(w, r, prefix+"/reauth?next="+url.QueryEscape(safeNext(back, prefix+"/overview"))+unsaved, http.StatusSeeOther)
