@@ -35,24 +35,28 @@ type TaxEntityInput struct {
 	LUTFrom, LUTTo   time.Time
 	InvoicePrefix    string // default INV
 	CreditNotePrefix string // default CN
-	SignatoryName    string
-	FooterNote       string
-	SupportEmail     string
-	TurnoverBand     string
+	// NumberFormat is the template of document numbers, default
+	// tax.DefaultNumberFormat ({prefix}/{fy}/{seq:6}); SeriesReset is
+	// store.SeriesResetFiscalYear (default) or store.SeriesResetNever.
+	NumberFormat, SeriesReset string
+	SignatoryName             string
+	FooterNote                string
+	SupportEmail              string
+	TurnoverBand              string
 	// LogoBlobID sets the logo; on update an empty value keeps the current one
 	// unless RemoveLogo is set.
 	LogoBlobID string
 	RemoveLogo bool
 }
 
-// checkPrefix rejects a prefix that could push a document number past 16
-// characters or outside [A-Z0-9/-].
-func checkPrefix(kind, p string) error {
+// checkPrefix rejects a prefix that could push a document number in format
+// past 16 characters or outside [A-Za-z0-9/-].
+func checkPrefix(format, kind, p string) error {
 	if !prefixRE.MatchString(p) {
 		return invalid("%s prefix %q must be 1-5 characters of A-Z and 0-9", kind, p)
 	}
-	if _, err := tax.DocumentNumber(p, "2627", 999999); err != nil {
-		return invalid("%s prefix %q: %v", kind, p, err)
+	if _, err := tax.FormatDocumentNumber(format, p, "2627", 999999); err != nil {
+		return invalid("%s prefix %q with number format %s: %v", kind, p, format, err)
 	}
 	return nil
 }
@@ -83,8 +87,22 @@ func (in *TaxEntityInput) normalize() error {
 	if in.CreditNotePrefix == "" {
 		in.CreditNotePrefix = "CN"
 	}
-	for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix} {
-		if err := checkPrefix(kind, p); err != nil {
+	in.NumberFormat = strings.TrimSpace(in.NumberFormat)
+	if in.NumberFormat == "" {
+		in.NumberFormat = tax.DefaultNumberFormat
+	}
+	if err := tax.ValidNumberFormat(in.NumberFormat); err != nil {
+		return invalid("number format %q: %v", in.NumberFormat, err)
+	}
+	switch in.SeriesReset {
+	case "":
+		in.SeriesReset = store.SeriesResetFiscalYear
+	case store.SeriesResetFiscalYear, store.SeriesResetNever:
+	default:
+		return invalid("series reset %q must be %s or %s", in.SeriesReset, store.SeriesResetFiscalYear, store.SeriesResetNever)
+	}
+	for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix, "test": testSeriesPrefix} {
+		if err := checkPrefix(in.NumberFormat, kind, p); err != nil {
 			return err
 		}
 	}
@@ -105,7 +123,7 @@ func (s *Service) AddTaxEntity(ctx context.Context, actor audit.Actor, in TaxEnt
 		TradeName: in.TradeName, GSTIN: in.GSTIN, PAN: in.PAN, Address: in.Address, StateCode: in.StateCode,
 		LUTNumber: in.LUTNumber, LUTValidFrom: in.LUTFrom, LUTValidTo: in.LUTTo,
 		InvoicePrefix: in.InvoicePrefix, CreditNotePrefix: in.CreditNotePrefix, SignatoryName: in.SignatoryName,
-		FooterNote: in.FooterNote, SupportEmail: in.SupportEmail, TurnoverBand: in.TurnoverBand, LogoBlobID: in.LogoBlobID,
+		NumberFormat: in.NumberFormat, SeriesReset: in.SeriesReset, FooterNote: in.FooterNote, SupportEmail: in.SupportEmail, TurnoverBand: in.TurnoverBand, LogoBlobID: in.LogoBlobID,
 		CreatedAt: now, UpdatedAt: now}
 	err := s.db.Write(ctx, func(tx store.Tx) error {
 		if err := store.InsertTaxEntity(ctx, tx, e); err != nil {
@@ -142,6 +160,22 @@ func (s *Service) UpdateTaxEntity(ctx context.Context, actor audit.Actor, id str
 		out.LegalName, out.TradeName, out.PAN, out.Address = strings.TrimSpace(in.LegalName), in.TradeName, in.PAN, in.Address
 		out.LUTNumber, out.LUTValidFrom, out.LUTValidTo = in.LUTNumber, in.LUTFrom, in.LUTTo
 		out.InvoicePrefix, out.CreditNotePrefix = in.InvoicePrefix, in.CreditNotePrefix
+		out.NumberFormat, out.SeriesReset = in.NumberFormat, in.SeriesReset
+		// The apps' own prefixes must still fit the entity's number format.
+		appInv, appCN, err := store.AppPrefixesOfEntity(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, p := range appInv {
+			if err := checkPrefix(out.NumberFormat, "an app's invoice", p); err != nil {
+				return err
+			}
+		}
+		for _, p := range appCN {
+			if err := checkPrefix(out.NumberFormat, "an app's credit note", p); err != nil {
+				return err
+			}
+		}
 		out.SignatoryName, out.FooterNote, out.SupportEmail, out.TurnoverBand = in.SignatoryName, in.FooterNote, in.SupportEmail, in.TurnoverBand
 		switch {
 		case in.RemoveLogo:
@@ -198,10 +232,8 @@ func (s *Service) SetAppTaxProfile(ctx context.Context, actor audit.Actor, in Ap
 		return store.AppTaxProfile{}, invalid("rate %d must be 0..2800 basis points", in.GSTRateBP)
 	}
 	for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix} {
-		if p != "" {
-			if err := checkPrefix(kind, p); err != nil {
-				return store.AppTaxProfile{}, err
-			}
+		if p != "" && !prefixRE.MatchString(p) {
+			return store.AppTaxProfile{}, invalid("%s prefix %q must be 1-5 characters of A-Z and 0-9", kind, p)
 		}
 	}
 	p := store.AppTaxProfile{AppID: in.AppID, TaxEntityID: in.TaxEntityID, IssueInvoices: in.IssueInvoices, SACCode: in.SACCode,
@@ -211,8 +243,17 @@ func (s *Service) SetAppTaxProfile(ctx context.Context, actor audit.Actor, in Ap
 		if err != nil {
 			return invalid("no app %q", in.AppID)
 		}
-		if _, err := store.GetTaxEntity(ctx, tx, in.TaxEntityID); err != nil {
+		ent, err := store.GetTaxEntity(ctx, tx, in.TaxEntityID)
+		if err != nil {
 			return invalid("no tax entity %q", in.TaxEntityID)
+		}
+		// The app's own prefixes are numbered in its entity's format.
+		for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix} {
+			if p != "" {
+				if err := checkPrefix(firstNonEmpty(ent.NumberFormat, tax.DefaultNumberFormat), kind, p); err != nil {
+					return err
+				}
+			}
 		}
 		if err := store.UpsertAppTaxProfile(ctx, tx, p, s.now().UTC()); err != nil {
 			return err

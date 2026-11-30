@@ -160,14 +160,17 @@ func TestTaxEntityCreateEditAndLogo(t *testing.T) {
 		body = e.pageOK(admin, page)
 		has(t, body, `action="`+page+`"`, `value="Voicestudio"`, `value="AD270226000001A"`, `value="2027-03-31"`, `value="VS"`, supplierGSTIN, "logo")
 		tok = csrfOf(t, body)
-		edit := e.createEntityForm(tok, map[string]string{"trade_name": "VS Pay", "address": "New HQ", "lut_number": "", "lut_from": "", "lut_to": "", "invoice_prefix": "VSI"})
+		edit := e.createEntityForm(tok, map[string]string{"trade_name": "VS Pay", "address": "New HQ", "lut_number": "", "lut_from": "", "lut_to": "", "invoice_prefix": "VSI",
+			"number_format": "{prefix}-{seq:4}", "series_reset": "never"})
 		if r, b := e.postMultipart(admin, page, edit, "", "", nil); r.StatusCode != 303 {
 			t.Fatalf("edit: %d\n%s", r.StatusCode, b)
 		}
 		got, _ := e.inv.FindTaxEntity(ctx, ent.ID)
-		if got.TradeName != "VS Pay" || got.Address != "New HQ" || got.InvoicePrefix != "VSI" || got.LUTNumber != "" || !got.LUTValidTo.IsZero() || got.LogoBlobID != ent.LogoBlobID {
+		if got.TradeName != "VS Pay" || got.Address != "New HQ" || got.InvoicePrefix != "VSI" || got.LUTNumber != "" || !got.LUTValidTo.IsZero() || got.LogoBlobID != ent.LogoBlobID ||
+			got.NumberFormat != "{prefix}-{seq:4}" || got.SeriesReset != store.SeriesResetNever {
 			t.Fatalf("after edit %+v", got)
 		}
+		has(t, e.pageOK(admin, page), `value="{prefix}-{seq:4}"`, `<option value="never" selected>`)
 		// the logo is removed on request, the GSTIN cannot change
 		rm := e.createEntityForm(tok, map[string]string{"remove_logo": "1"})
 		if r, _ := e.postMultipart(admin, page, rm, "", "", nil); r.StatusCode != 303 {

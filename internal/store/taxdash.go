@@ -28,13 +28,15 @@ func ListTaxEntities(ctx context.Context, q Queryer, orgID string) ([]TaxEntity,
 // and creation time are kept. A GSTIN that belongs to another entity returns
 // ErrConflict, an unknown id ErrNotFound.
 func UpdateTaxEntity(ctx context.Context, tx Tx, e TaxEntity, now time.Time) error {
+	e = e.withNumberingDefaults()
 	res, err := tx.ExecContext(ctx, `UPDATE tax_entities SET legal_name = ?, trade_name = ?, gstin = ?, pan = ?, address = ?,
 		state_code = ?, lut_number = ?, lut_valid_from = ?, lut_valid_to = ?, invoice_prefix = ?, credit_note_prefix = ?,
-		logo_blob_id = ?, signatory_name = ?, footer_note = ?, support_email = ?, turnover_band = ?, updated_at = ?
+		logo_blob_id = ?, signatory_name = ?, footer_note = ?, support_email = ?, turnover_band = ?, number_format = ?,
+		series_reset = ?, updated_at = ?
 		WHERE id = ?`,
 		e.LegalName, e.TradeName, e.GSTIN, e.PAN, e.Address, e.StateCode, nullIfEmpty(e.LUTNumber), zeroMS(e.LUTValidFrom),
 		zeroMS(e.LUTValidTo), e.InvoicePrefix, e.CreditNotePrefix, nullIfEmpty(e.LogoBlobID), e.SignatoryName, e.FooterNote,
-		e.SupportEmail, e.TurnoverBand, ms(now), e.ID)
+		e.SupportEmail, e.TurnoverBand, e.NumberFormat, e.SeriesReset, ms(now), e.ID)
 	if IsUniqueViolation(err) {
 		return ErrConflict
 	}

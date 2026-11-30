@@ -42,6 +42,7 @@ type taxEntForm struct {
 	ID, LegalName, TradeName, GSTIN, PAN, Address, State                  string
 	LUTNumber, LUTFrom, LUTTo, InvoicePrefix, CreditNotePrefix, Signatory string
 	Footer, SupportEmail, TurnoverBand                                    string
+	NumberFormat, SeriesReset                                             string
 	HasLogo, Editing                                                      bool
 	// The digital signature certificate that signs the entity's PDFs, if any.
 	DSCSubject, DSCNotAfter string
@@ -259,7 +260,8 @@ func parseISTDate(label, s string) (time.Time, error) {
 func entForm(e store.TaxEntity) taxEntForm {
 	f := taxEntForm{ID: e.ID, LegalName: e.LegalName, TradeName: e.TradeName, GSTIN: e.GSTIN, PAN: e.PAN, Address: e.Address, LUTNumber: e.LUTNumber,
 		InvoicePrefix: e.InvoicePrefix, CreditNotePrefix: e.CreditNotePrefix, Signatory: e.SignatoryName, Footer: e.FooterNote,
-		SupportEmail: e.SupportEmail, TurnoverBand: e.TurnoverBand, HasLogo: e.LogoBlobID != "", Editing: true}
+		SupportEmail: e.SupportEmail, TurnoverBand: e.TurnoverBand, HasLogo: e.LogoBlobID != "", Editing: true,
+		NumberFormat: e.NumberFormat, SeriesReset: e.SeriesReset}
 	f.State, _ = tax.StateName(e.StateCode)
 	f.DSCSubject = e.DSCSubject
 	if !e.DSCNotAfter.IsZero() {
@@ -280,10 +282,10 @@ func formEntity(r *http.Request) (invoice.TaxEntityInput, taxEntForm, error) {
 	f := taxEntForm{LegalName: g("legal_name"), TradeName: g("trade_name"), GSTIN: strings.ToUpper(g("gstin")), PAN: strings.ToUpper(g("pan")), Address: g("address"),
 		LUTNumber: g("lut_number"), LUTFrom: g("lut_from"), LUTTo: g("lut_to"), InvoicePrefix: strings.ToUpper(g("invoice_prefix")),
 		CreditNotePrefix: strings.ToUpper(g("credit_note_prefix")), Signatory: g("signatory_name"), Footer: g("footer_note"),
-		SupportEmail: g("support_email"), TurnoverBand: g("turnover_band")}
+		SupportEmail: g("support_email"), TurnoverBand: g("turnover_band"), NumberFormat: g("number_format"), SeriesReset: g("series_reset")}
 	in := invoice.TaxEntityInput{LegalName: f.LegalName, TradeName: f.TradeName, GSTIN: f.GSTIN, PAN: f.PAN, Address: f.Address, LUTNumber: f.LUTNumber,
 		InvoicePrefix: f.InvoicePrefix, CreditNotePrefix: f.CreditNotePrefix, SignatoryName: f.Signatory, FooterNote: f.Footer, SupportEmail: f.SupportEmail,
-		TurnoverBand: f.TurnoverBand, RemoveLogo: r.PostForm.Get("remove_logo") != ""}
+		TurnoverBand: f.TurnoverBand, RemoveLogo: r.PostForm.Get("remove_logo") != "", NumberFormat: f.NumberFormat, SeriesReset: f.SeriesReset}
 	var err error
 	if in.LUTFrom, err = parseISTDate("LUT valid-from", f.LUTFrom); err != nil {
 		return in, f, err
@@ -345,7 +347,7 @@ func (d *Dashboard) renderTaxEntities(w http.ResponseWriter, r *http.Request, s 
 		}
 		v.TaxEnts = append(v.TaxEnts, row)
 	}
-	form := taxEntForm{InvoicePrefix: "INV", CreditNotePrefix: "CN"}
+	form := taxEntForm{InvoicePrefix: "INV", CreditNotePrefix: "CN", NumberFormat: tax.DefaultNumberFormat, SeriesReset: store.SeriesResetFiscalYear}
 	if echo != nil {
 		form = *echo
 	}
@@ -432,6 +434,7 @@ func (d *Dashboard) renderTaxEntity(w http.ResponseWriter, r *http.Request, s *s
 		form.LUTNumber, form.LUTFrom, form.LUTTo = echo.LUTNumber, echo.LUTFrom, echo.LUTTo
 		form.InvoicePrefix, form.CreditNotePrefix, form.Signatory, form.Footer = echo.InvoicePrefix, echo.CreditNotePrefix, echo.Signatory, echo.Footer
 		form.SupportEmail, form.TurnoverBand = echo.SupportEmail, echo.TurnoverBand
+		form.NumberFormat, form.SeriesReset = echo.NumberFormat, echo.SeriesReset
 	}
 	v := d.shell(r, s, "tax-entities", firstNonBlank(e.TradeName, e.LegalName))
 	v.Error, v.CanManage, v.TaxForm = errMsg, s.can(authz.SettingsWrite), &form

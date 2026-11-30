@@ -301,11 +301,11 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 		} else if country == "" {
 			return nil, reasonNoCountry, s.alertNoCountry(ctx, tx, p)
 		}
-		prefix, fy := invoicePrefix(prof, ent, p.Mode), tax.FiscalYear(issued)
-		if err := store.LockDocumentSeries(ctx, tx, ent.ID, kindInvoice, prefix, fy); err != nil {
+		prefix, sy := invoicePrefix(prof, ent, p.Mode), ent.SeriesYear(tax.FiscalYear(issued))
+		if err := store.LockDocumentSeries(ctx, tx, ent.ID, kindInvoice, prefix, sy); err != nil {
 			return nil, "", err
 		}
-		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, prefix, fy)
+		latest, ok, err := store.LatestInvoiceDate(ctx, tx, ent.ID, prefix, sy)
 		if err != nil {
 			return nil, "", err
 		}
@@ -344,6 +344,11 @@ func buyerCountry(ctx context.Context, q store.Queryer, p store.Payment, c store
 		country = "IN"
 	}
 	return country, nil
+}
+
+// documentNumber formats a document number in the entity's number format.
+func documentNumber(ent store.TaxEntity, prefix, fy string, seq int64) (string, error) {
+	return tax.FormatDocumentNumber(firstNonEmpty(ent.NumberFormat, tax.DefaultNumberFormat), prefix, fy, seq)
 }
 
 // invoicePrefix is the series prefix of a payment's invoices; test documents
@@ -491,11 +496,11 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 
 	fy := tax.FiscalYear(issued)
 	prefix := invoicePrefix(prof, ent, p.Mode)
-	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindInvoice, prefix, fy)
+	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindInvoice, prefix, ent.SeriesYear(fy))
 	if err != nil {
 		return nil, err
 	}
-	number, err := tax.DocumentNumber(prefix, fy, seq)
+	number, err := documentNumber(ent, prefix, fy, seq)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
 	}
@@ -723,11 +728,11 @@ func (s *Service) insertCreditNote(ctx context.Context, tx store.Tx, inv store.I
 	if inv.Mode == "test" {
 		prefix = testSeriesPrefix
 	}
-	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindCreditNote, prefix, fy)
+	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindCreditNote, prefix, ent.SeriesYear(fy))
 	if err != nil {
 		return nil, err
 	}
-	number, err := tax.DocumentNumber(prefix, fy, seq)
+	number, err := documentNumber(ent, prefix, fy, seq)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
 	}

@@ -276,7 +276,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		paymentAttempts := attemptsByPayment[p.ID]
 		row.Attempts = providerAttemptCounts[p.ID]
 		if row.Attempts == 0 {
-			row.Attempts = len(paymentAttempts)
+			row.Attempts = triedAttempts(paymentAttempts)
 		}
 		if selected, ok := paymentListAttempt(p, paymentAttempts); ok {
 			connectorName := accountConnectors[selected.ProviderAccountID]
@@ -1418,4 +1418,20 @@ func addressLines(b store.Billing) []string {
 		out = append(out, place)
 	}
 	return out
+}
+
+// triedAttempts counts the attempts a buyer paid on or a provider settled,
+// for providers that record no tries of their own. An attempt still created or
+// pending is a checkout the buyer opened without trying a card: it is not a
+// payment attempt yet.
+func triedAttempts(atts []store.Attempt) int {
+	n := 0
+	for _, a := range atts {
+		switch state.AttemptStatus(a.Status) {
+		case state.AttemptCreated, state.AttemptPending:
+		default:
+			n++
+		}
+	}
+	return n
 }

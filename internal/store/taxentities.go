@@ -8,6 +8,35 @@ import (
 	"time"
 )
 
+// Series reset policies of a tax entity.
+const (
+	SeriesResetFiscalYear = "fiscal_year" // each fiscal year starts at 1
+	SeriesResetNever      = "never"       // the count runs on across years
+)
+
+// DefaultNumberFormat mirrors tax.DefaultNumberFormat and the column default.
+const DefaultNumberFormat = "{prefix}/{fy}/{seq:6}"
+
+// withNumberingDefaults fills an unset number format and reset policy.
+func (e TaxEntity) withNumberingDefaults() TaxEntity {
+	if e.NumberFormat == "" {
+		e.NumberFormat = DefaultNumberFormat
+	}
+	if e.SeriesReset == "" {
+		e.SeriesReset = SeriesResetFiscalYear
+	}
+	return e
+}
+
+// SeriesYear is the fiscal_year key of a document series: fy, or "" for a
+// series that never resets.
+func (e TaxEntity) SeriesYear(fy string) string {
+	if e.SeriesReset == SeriesResetNever {
+		return ""
+	}
+	return fy
+}
+
 // TaxEntity is a row of tax_entities: one legal entity / GSTIN.
 type TaxEntity struct {
 	ID, OrgID, LegalName, TradeName, GSTIN, PAN, Address, StateCode string
@@ -16,7 +45,10 @@ type TaxEntity struct {
 	LUTValidFrom, LUTValidTo                              time.Time
 	InvoicePrefix, CreditNotePrefix, LogoBlobID           string
 	SignatoryName, FooterNote, SupportEmail, TurnoverBand string
-	CreatedAt, UpdatedAt                                  time.Time
+	// NumberFormat is the template of document numbers (tax.FormatDocumentNumber);
+	// SeriesReset is SeriesResetFiscalYear or SeriesResetNever.
+	NumberFormat, SeriesReset string
+	CreatedAt, UpdatedAt      time.Time
 	// DSCSubject and DSCNotAfter describe the digital signature certificate
 	// uploaded for the entity, if any; the sealed file is EntityDSC.
 	DSCSubject  string
@@ -25,7 +57,8 @@ type TaxEntity struct {
 
 const taxEntityCols = `id, org_id, legal_name, trade_name, gstin, pan, address, state_code, COALESCE(lut_number,''),
 	COALESCE(lut_valid_from,0), COALESCE(lut_valid_to,0), invoice_prefix, credit_note_prefix, COALESCE(logo_blob_id,''),
-	signatory_name, footer_note, support_email, turnover_band, created_at, updated_at, dsc_subject, COALESCE(dsc_not_after,0)`
+	signatory_name, footer_note, support_email, turnover_band, created_at, updated_at, dsc_subject, COALESCE(dsc_not_after,0),
+	number_format, series_reset`
 
 func zeroMS(t time.Time) any {
 	if t.IsZero() {
@@ -46,7 +79,7 @@ func scanTaxEntity(row interface{ Scan(...any) error }) (TaxEntity, error) {
 	var from, to, created, updated, dscNotAfter int64
 	err := row.Scan(&e.ID, &e.OrgID, &e.LegalName, &e.TradeName, &e.GSTIN, &e.PAN, &e.Address, &e.StateCode, &e.LUTNumber,
 		&from, &to, &e.InvoicePrefix, &e.CreditNotePrefix, &e.LogoBlobID, &e.SignatoryName, &e.FooterNote,
-		&e.SupportEmail, &e.TurnoverBand, &created, &updated, &e.DSCSubject, &dscNotAfter)
+		&e.SupportEmail, &e.TurnoverBand, &created, &updated, &e.DSCSubject, &dscNotAfter, &e.NumberFormat, &e.SeriesReset)
 	if err != nil {
 		return TaxEntity{}, notFound(err)
 	}
@@ -59,13 +92,15 @@ func scanTaxEntity(row interface{ Scan(...any) error }) (TaxEntity, error) {
 // InsertTaxEntity inserts e. A second entity with the same GSTIN in the org
 // fails with ErrConflict.
 func InsertTaxEntity(ctx context.Context, tx Tx, e TaxEntity) error {
+	e = e.withNumberingDefaults()
 	_, err := tx.ExecContext(ctx, `INSERT INTO tax_entities (id, org_id, legal_name, trade_name, gstin, pan, address,
 		state_code, lut_number, lut_valid_from, lut_valid_to, invoice_prefix, credit_note_prefix, logo_blob_id,
-		signatory_name, footer_note, support_email, turnover_band, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		signatory_name, footer_note, support_email, turnover_band, created_at, updated_at, number_format, series_reset)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.ID, e.OrgID, e.LegalName, e.TradeName, e.GSTIN, e.PAN, e.Address, e.StateCode, nullIfEmpty(e.LUTNumber),
 		zeroMS(e.LUTValidFrom), zeroMS(e.LUTValidTo), e.InvoicePrefix, e.CreditNotePrefix, nullIfEmpty(e.LogoBlobID),
-		e.SignatoryName, e.FooterNote, e.SupportEmail, e.TurnoverBand, ms(e.CreatedAt), ms(e.UpdatedAt))
+		e.SignatoryName, e.FooterNote, e.SupportEmail, e.TurnoverBand, ms(e.CreatedAt), ms(e.UpdatedAt),
+		e.NumberFormat, e.SeriesReset)
 	if IsUniqueViolation(err) {
 		return fmt.Errorf("%w: a tax entity with this GSTIN already exists", ErrConflict)
 	}
@@ -123,37 +158,87 @@ func GetAppTaxProfile(ctx context.Context, q Queryer, appID string) (AppTaxProfi
 	return p, nil
 }
 
+// AppPrefixesOfEntity lists the distinct non-empty invoice and credit note
+// prefixes the app tax profiles of an entity set for their own series.
+func AppPrefixesOfEntity(ctx context.Context, q Queryer, entityID string) (invoice, creditNote []string, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT COALESCE(invoice_prefix,''), COALESCE(credit_note_prefix,'')
+		FROM app_tax_profiles WHERE tax_entity_id = ?`, entityID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i, c string
+		if err := rows.Scan(&i, &c); err != nil {
+			return nil, nil, err
+		}
+		if i != "" {
+			invoice = append(invoice, i)
+		}
+		if c != "" {
+			creditNote = append(creditNote, c)
+		}
+	}
+	return invoice, creditNote, rows.Err()
+}
+
 // NextDocumentNumber takes the next sequence number of a series inside the
 // caller's transaction. The UPDATE locks the series row until commit, so
 // concurrent issuers queue and the numbers stay gapless: a rolled-back
-// transaction hands its number back.
-func NextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, fiscalYear string) (int64, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO document_series (tax_entity_id, kind, prefix, fiscal_year, next_number)
-		VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING`, entityID, kind, prefix, fiscalYear); err != nil {
+// transaction hands its number back. seriesYear is the fiscal year, or "" for
+// a series that never resets (TaxEntity.SeriesYear).
+//
+// The number is never below one past the highest sequence already issued in
+// the series' documents (any fiscal year when seriesYear is ""), so switching
+// an entity's reset policy continues its count instead of reusing numbers.
+func NextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, seriesYear string) (int64, error) {
+	if err := LockDocumentSeries(ctx, tx, entityID, kind, prefix, seriesYear); err != nil {
+		return 0, err
+	}
+	floor, err := maxIssuedSeq(ctx, tx, entityID, kind, prefix, seriesYear)
+	if err != nil {
 		return 0, err
 	}
 	var next int64
-	err := tx.QueryRowContext(ctx, `UPDATE document_series SET next_number = next_number + 1
+	err = tx.QueryRowContext(ctx, `UPDATE document_series
+		SET next_number = (CASE WHEN next_number > ? THEN next_number ELSE ? END) + 1
 		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ? RETURNING next_number - 1`,
-		entityID, kind, prefix, fiscalYear).Scan(&next)
+		floor, floor+1, entityID, kind, prefix, seriesYear).Scan(&next)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, errors.New("store: document series vanished")
 	}
 	return next, err
 }
 
+// maxIssuedSeq is the highest seq among the documents of a series, 0 for none.
+func maxIssuedSeq(ctx context.Context, q Queryer, entityID, kind, prefix, seriesYear string) (int64, error) {
+	table := "invoices"
+	if kind == "credit_note" {
+		table = "credit_notes"
+	}
+	query := `SELECT COALESCE(MAX(seq), 0) FROM ` + table + ` WHERE tax_entity_id = ? AND series_prefix = ?`
+	args := []any{entityID, prefix}
+	if seriesYear != "" {
+		query += ` AND fiscal_year = ?`
+		args = append(args, seriesYear)
+	}
+	var n int64
+	err := q.QueryRowContext(ctx, query, args...).Scan(&n)
+	return n, err
+}
+
 // LockDocumentSeries creates the series if needed and locks its row until the
 // transaction ends (FOR UPDATE on Postgres; SQLite has a single writer), so a
 // caller can read the series' state and then take a number atomically.
-func LockDocumentSeries(ctx context.Context, tx Tx, entityID, kind, prefix, fiscalYear string) error {
+func LockDocumentSeries(ctx context.Context, tx Tx, entityID, kind, prefix, seriesYear string) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO document_series (tax_entity_id, kind, prefix, fiscal_year, next_number)
-		VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING`, entityID, kind, prefix, fiscalYear); err != nil {
+		VALUES (?, ?, ?, ?, 1) ON CONFLICT DO NOTHING`, entityID, kind, prefix, seriesYear); err != nil {
 		return err
 	}
 	var next int64
 	return tx.QueryRowContext(ctx, `SELECT next_number FROM document_series
 		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ?`+tx.Dialect().ForUpdate(),
-		entityID, kind, prefix, fiscalYear).Scan(&next)
+		entityID, kind, prefix, seriesYear).Scan(&next)
 }
 
 // FXRate is a row of fx_rates; Rate is a decimal string (INR per 1 unit).

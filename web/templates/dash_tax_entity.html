@@ -14,7 +14,7 @@
 {{else}}
 {{with .TaxForm}}<dl class="facts">
 <dt>Legal name</dt><dd>{{.LegalName}}</dd><dt>GSTIN</dt><dd>{{.GSTIN}} ({{.State}})</dd><dt>Address</dt><dd>{{.Address}}</dd>
-<dt>LUT</dt><dd>{{.LUTNumber}} {{.LUTFrom}} to {{.LUTTo}}</dd><dt>Series</dt><dd>{{.InvoicePrefix}} / {{.CreditNotePrefix}}</dd>
+<dt>LUT</dt><dd>{{.LUTNumber}} {{.LUTFrom}} to {{.LUTTo}}</dd><dt>Series</dt><dd>{{.InvoicePrefix}} / {{.CreditNotePrefix}}, numbered <code>{{.NumberFormat}}</code>, {{if eq .SeriesReset "never"}}never restarting{{else}}restarting each fiscal year{{end}}</dd>
 <dt>Signatory</dt><dd>{{.Signatory}}</dd><dt>Footer</dt><dd>{{.Footer}}</dd>
 </dl>{{end}}
 {{end}}

@@ -952,3 +952,27 @@ func TestPaymentCanBeTaggedFraudAndFiltered(t *testing.T) {
 		lacks(t, e.pageOK(viewer, "/dashboard/payments?tag=fraud"), "pay_fraud")
 	})
 }
+
+// A checkout the buyer opened without trying a card is not an attempt.
+func TestTriedAttemptsSkipsOpenedCheckouts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		statuses []string
+		want     int
+	}{
+		"opened only":       {[]string{"pending"}, 0},
+		"created only":      {[]string{"created"}, 0},
+		"declined":          {[]string{"failed"}, 1},
+		"paid after opened": {[]string{"pending", "captured"}, 1},
+		"held":              {[]string{"authorized"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var atts []store.Attempt
+			for _, s := range tc.statuses {
+				atts = append(atts, store.Attempt{Status: s})
+			}
+			if got := triedAttempts(atts); got != tc.want {
+				t.Fatalf("triedAttempts(%v) = %d, want %d", tc.statuses, got, tc.want)
+			}
+		})
+	}
+}

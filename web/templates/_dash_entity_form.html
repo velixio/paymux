@@ -12,6 +12,12 @@
 </fieldset>
 <label>Invoice prefix<input class="field" name="invoice_prefix" value="{{.InvoicePrefix}}" maxlength="5"></label>
 <label>Credit note prefix<input class="field" name="credit_note_prefix" value="{{.CreditNotePrefix}}" maxlength="5"></label>
+<label>Number format<input class="field" name="number_format" value="{{.NumberFormat}}" maxlength="40" placeholder="{prefix}/{fy}/{seq:6}"></label>
+<p class="muted">{prefix} is the series prefix, {fy} the fiscal year (2627), {seq:4} the number padded to 4 digits. {prefix}-{seq:4} gives INV-0001. At most 16 characters. Changes apply to documents issued from now on.</p>
+<label>Numbering restarts<select class="field" name="series_reset">
+<option value="fiscal_year"{{if ne .SeriesReset "never"}} selected{{end}}>Every fiscal year (1 April)</option>
+<option value="never"{{if eq .SeriesReset "never"}} selected{{end}}>Never: one running count</option>
+</select></label>
 <label>Authorised signatory<input class="field" name="signatory_name" value="{{.Signatory}}"></label>
 <label>Footer note<input class="field" name="footer_note" value="{{.Footer}}"></label>
 <label>Support email<input class="field" name="support_email" type="email" value="{{.SupportEmail}}"></label>

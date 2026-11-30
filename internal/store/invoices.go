@@ -480,11 +480,17 @@ func PaidLivePayments(ctx context.Context, q Queryer, from time.Time) ([]PaidPay
 }
 
 // LatestInvoiceDate is the latest issued_at in an invoice series (tax entity,
-// prefix and fiscal year); ok is false for a series with no invoice.
-func LatestInvoiceDate(ctx context.Context, q Queryer, entityID, prefix, fiscalYear string) (t time.Time, ok bool, err error) {
+// prefix and fiscal year, or every fiscal year when seriesYear is "", the key
+// of a series that never resets); ok is false for a series with no invoice.
+func LatestInvoiceDate(ctx context.Context, q Queryer, entityID, prefix, seriesYear string) (t time.Time, ok bool, err error) {
+	query := `SELECT MAX(issued_at) FROM invoices WHERE tax_entity_id = ? AND series_prefix = ?`
+	args := []any{entityID, prefix}
+	if seriesYear != "" {
+		query += ` AND fiscal_year = ?`
+		args = append(args, seriesYear)
+	}
 	var at sql.NullInt64
-	err = q.QueryRowContext(ctx, `SELECT MAX(issued_at) FROM invoices WHERE tax_entity_id = ? AND series_prefix = ? AND fiscal_year = ?`,
-		entityID, prefix, fiscalYear).Scan(&at)
+	err = q.QueryRowContext(ctx, query, args...).Scan(&at)
 	if err != nil || !at.Valid {
 		return time.Time{}, false, err
 	}
