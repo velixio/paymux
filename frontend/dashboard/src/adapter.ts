@@ -116,8 +116,9 @@ export function parseDashboard(doc: Document, href: string): DashboardPage {
       new URL(href, "http://x").pathname === "/dashboard/reauth",
     once: !!main.querySelector("[data-once]"),
     signinWait:
-      main.querySelector("[data-signin-wait]")?.getAttribute("data-signin-wait") ??
-      null,
+      main
+        .querySelector("[data-signin-wait]")
+        ?.getAttribute("data-signin-wait") ?? null,
     theme:
       doc.querySelector('link[href^="/theme/"]')?.getAttribute("href") || null,
     dashboardTheme:
@@ -172,6 +173,42 @@ export async function fetchDashboard(
 }
 export function textOf(n: ViewNode): string {
   return n.text ?? n.children.map(textOf).join("");
+}
+// withCellLabels names every body cell after its column's header
+// (data-label), so a narrow screen can show a row as a card of label and
+// value pairs. A cell under an empty header, a cell already labelled, a row
+// that is one cell spanning the table, and nested tables are left as they are.
+export function withCellLabels(table: ViewNode): ViewNode {
+  const span = (c: ViewNode) => Math.max(1, Number(c.attrs.colspan) || 1);
+  const isCell = (c: ViewNode) => c.tag === "td" || c.tag === "th";
+  const head = table.children
+    .find((c) => c.tag === "thead")
+    ?.children.find((c) => c.tag === "tr");
+  if (!head) return table;
+  const labels: string[] = [];
+  for (const th of head.children.filter(isCell)) {
+    const text = textOf(th).replace(/\s+/g, " ").trim();
+    for (let i = 0; i < span(th); i++) labels.push(text);
+  }
+  const label = (n: ViewNode): ViewNode => {
+    if (n.tag === "thead" || (n.tag === "table" && n !== table)) return n;
+    if (n.tag !== "tr")
+      return n.children.length ? { ...n, children: n.children.map(label) } : n;
+    const cells = n.children.filter(isCell);
+    if (cells.length === 1 && labels.length > 1) return n;
+    let col = 0;
+    return {
+      ...n,
+      children: n.children.map((c) => {
+        if (!isCell(c)) return c;
+        const name = labels[col];
+        col += span(c);
+        if (c.tag !== "td" || !name || "data-label" in c.attrs) return c;
+        return { ...c, attrs: { ...c.attrs, "data-label": name } };
+      }),
+    };
+  };
+  return label(table);
 }
 export function extractRows(n: ViewNode): ViewNode[] {
   return n.tag === "tr" ? [n] : n.children.flatMap(extractRows);

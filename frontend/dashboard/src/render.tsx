@@ -32,7 +32,7 @@ import { parseSpec } from "./theme-spec";
 import { SavedFiltersBar } from "./saved-filters-bar";
 import { isRecordPath } from "./peek";
 import { recordSplit, SectionTabs } from "./section-tabs";
-import { attributes, textOf, type ViewNode } from "./adapter";
+import { attributes, textOf, withCellLabels, type ViewNode } from "./adapter";
 import { useRuntime, WorkspaceLink } from "./runtime";
 
 const ThemePreview = lazy(() => import("./theme-preview"));
@@ -96,6 +96,19 @@ const renderChildren = (nodes: ViewNode[]) =>
   nodes.map((node, i) => (
     <RenderNode key={node.attrs.id || `${node.tag}-${i}`} node={node} />
   ));
+// filterFields counts the fields a person fills in: selects and inputs, not
+// hidden ones or buttons.
+function filterFields(n: ViewNode): number {
+  const own =
+    n.tag === "select" ||
+    (n.tag === "input" &&
+      !["hidden", "submit", "button", "reset"].includes(
+        (n.attrs.type ?? "text").toLowerCase(),
+      ))
+      ? 1
+      : 0;
+  return n.children.reduce((sum, c) => sum + filterFields(c), own);
+}
 function Form({ node }: { node: ViewNode }) {
   const { submit, pending, markDirty } = useRuntime();
   const form = useRef<HTMLFormElement>(null);
@@ -122,6 +135,10 @@ function Form({ node }: { node: ViewNode }) {
     (node.attrs.class ?? "").split(/\s+/).includes("filters") &&
     (node.attrs.method ?? "get").toLowerCase() === "get";
   const autoSearch = filterForm && node.attrs["data-auto-search"] === "true";
+  // On a phone a filter form folds away behind a "Filters" button, all but
+  // its search.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const foldable = filterForm && filterFields(node) >= 2;
   useEffect(() => {
     const el = form.current;
     if (!autoSearch || !el || pendingAutoSearchFocus?.action !== el.action)
@@ -145,6 +162,7 @@ function Form({ node }: { node: ViewNode }) {
       }}
       aria-busy={pending}
       data-dirty={dirty || undefined}
+      data-folded={(foldable && !filtersOpen) || undefined}
       onBlurCapture={(event) => {
         if (
           pendingAutoSearchFocus?.action === event.currentTarget.action &&
@@ -197,6 +215,16 @@ function Form({ node }: { node: ViewNode }) {
         );
       }}
     >
+      {foldable && (
+        <button
+          type="button"
+          className="filters-toggle"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          Filters
+        </button>
+      )}
       {renderChildren(node.children)}
       {dirty && node.attrs.class?.includes("setting-form") && (
         <small className="unsaved-note">Unsaved change</small>
@@ -398,7 +426,7 @@ export function RenderNode({ node: n }: { node: ViewNode }): ReactNode {
         data-nav={hasLinkRow(n) || undefined}
         className="operational-table"
       >
-        {children()}
+        {renderChildren(withCellLabels(n).children)}
       </Table>
     );
   if ("data-theme-editor" in n.attrs)

@@ -1316,65 +1316,225 @@ main.dash:has(#paymux-react-root) {
   justify-content: space-between;
   gap: 16px;
 }
-.react-content .analytics-header { margin-bottom: 14px; }
+.react-content .analytics-header {
+  margin-bottom: 14px;
+}
 .react-content .analytics-header h1,
 .react-content .analytics-panel-head h2,
-.react-content .analytics-panel-head h3 { margin: 0; }
-.react-content .eyebrow { margin: 0 0 4px; color: var(--muted-foreground); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.react-content .analytics-filters { align-items: end; margin: 0 0 16px; }
-.react-content .analytics-filters label { display: grid; gap: 4px; color: var(--muted-foreground); font-size: 11px; }
+.react-content .analytics-panel-head h3 {
+  margin: 0;
+}
+.react-content .eyebrow {
+  margin: 0 0 4px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.react-content .analytics-filters {
+  align-items: end;
+  margin: 0 0 16px;
+}
+.react-content .analytics-filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
 .react-content .analytics-kpis,
-.react-content .analytics-overview-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.react-content .analytics-overview-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
 .react-content .analytics-kpis article,
-.react-content .analytics-overview-kpis span { min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
+.react-content .analytics-overview-kpis span {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+}
 .react-content .analytics-kpis span,
-.react-content .analytics-kpis small { display: block; color: var(--muted-foreground); font-size: 10px; }
+.react-content .analytics-kpis small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
 .react-content .analytics-kpis strong,
-.react-content .analytics-overview-kpis strong { display: block; margin: 2px 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+.react-content .analytics-overview-kpis strong {
+  display: block;
+  margin: 2px 0;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
 .react-content .analytics-primary-grid,
-.react-content .analytics-detail-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 14px; margin: 0 0 14px; }
-.react-content .analytics-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.react-content .analytics-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 14px;
+  margin: 0 0 14px;
+}
+.react-content .analytics-detail-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .react-content .analytics-panel,
-.react-content .overview-analytics { padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-.react-content .overview-analytics { margin-top: 18px; }
-.react-content .overview-analytics .analytics-panel { padding: 0; border: 0; }
-.react-content .analytics-context { color: var(--muted-foreground); font-size: 10px; white-space: nowrap; }
-.react-content .analytics-chart { display: grid; gap: 8px; margin-top: 16px; }
-.react-content .analytics-chart-row { display: grid; grid-template-columns: minmax(76px, auto) 1fr; gap: 10px; align-items: center; }
-.react-content .analytics-period { color: var(--muted-foreground); font-size: 10px; white-space: nowrap; }
-.react-content .analytics-bars { display: grid; gap: 3px; }
-.react-content .analytics-bar { display: grid; grid-template-columns: minmax(0, 1fr) 30px; gap: 6px; align-items: center; }
-.react-content .analytics-bar svg { display: block; width: 100%; height: 6px; overflow: visible; }
-.react-content .analytics-bar small { color: var(--muted-foreground); font-size: 9px; text-align: right; font-variant-numeric: tabular-nums; }
-.react-content .analytics-bar.created rect { fill: var(--muted-foreground); }
-.react-content .analytics-bar.paid rect { fill: var(--status-ok-fg); }
-.react-content .analytics-bar.failed rect { fill: var(--status-bad-fg); }
-.react-content .analytics-legend { display: flex; gap: 14px; margin: 12px 0 0 86px; color: var(--muted-foreground); font-size: 10px; }
-.react-content .analytics-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--muted-foreground); }
-.react-content .analytics-legend .paid::before { background: var(--status-ok-fg); }
-.react-content .analytics-legend .failed::before { background: var(--status-bad-fg); }
-.react-content .country-ranking { display: grid; gap: 12px; margin-top: 16px; }
-.react-content .country-rank-row { display: grid; grid-template-columns: minmax(70px, auto) minmax(70px, 1fr) auto; gap: 10px; align-items: center; color: inherit; text-decoration: none; }
-.react-content .country-rank-name { display: grid; }
-.react-content .country-rank-name small { color: var(--muted-foreground); font-size: 9px; }
-.react-content .country-rank-row svg { display: block; width: 100%; height: 8px; }
-.react-content .country-rank-row rect { fill: var(--primary); }
-.react-content .country-rank-value { font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.react-content .analytics-country-table { margin-bottom: 14px; }
+.react-content .overview-analytics {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.react-content .overview-analytics {
+  margin-top: 18px;
+}
+.react-content .overview-analytics .analytics-panel {
+  padding: 0;
+  border: 0;
+}
+.react-content .analytics-context {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.react-content .analytics-chart {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.react-content .analytics-chart-row {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.react-content .analytics-period {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.react-content .analytics-bars {
+  display: grid;
+  gap: 3px;
+}
+.react-content .analytics-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  gap: 6px;
+  align-items: center;
+}
+.react-content .analytics-bar svg {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: visible;
+}
+.react-content .analytics-bar small {
+  color: var(--muted-foreground);
+  font-size: 9px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.react-content .analytics-bar.created rect {
+  fill: var(--muted-foreground);
+}
+.react-content .analytics-bar.paid rect {
+  fill: var(--status-ok-fg);
+}
+.react-content .analytics-bar.failed rect {
+  fill: var(--status-bad-fg);
+}
+.react-content .analytics-legend {
+  display: flex;
+  gap: 14px;
+  margin: 12px 0 0 86px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.react-content .analytics-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--muted-foreground);
+}
+.react-content .analytics-legend .paid::before {
+  background: var(--status-ok-fg);
+}
+.react-content .analytics-legend .failed::before {
+  background: var(--status-bad-fg);
+}
+.react-content .country-ranking {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.react-content .country-rank-row {
+  display: grid;
+  grid-template-columns: minmax(70px, auto) minmax(70px, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.react-content .country-rank-name {
+  display: grid;
+}
+.react-content .country-rank-name small {
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+.react-content .country-rank-row svg {
+  display: block;
+  width: 100%;
+  height: 8px;
+}
+.react-content .country-rank-row rect {
+  fill: var(--primary);
+}
+.react-content .country-rank-value {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.react-content .analytics-country-table {
+  margin-bottom: 14px;
+}
 .react-content .analytics-country-table table,
-.react-content .analytics-detail-grid table { max-width: none; }
+.react-content .analytics-detail-grid table {
+  max-width: none;
+}
 @media (max-width: 1050px) {
-  .react-content .analytics-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .react-content .analytics-detail-grid { grid-template-columns: 1fr; }
+  .react-content .analytics-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .react-content .analytics-detail-grid {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 760px) {
   .react-content .analytics-header,
-  .react-content .analytics-panel-head { flex-direction: column; gap: 8px; }
-  .react-content .analytics-primary-grid { grid-template-columns: 1fr; }
+  .react-content .analytics-panel-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .react-content .analytics-primary-grid {
+    grid-template-columns: 1fr;
+  }
   .react-content .analytics-kpis,
-  .react-content .analytics-overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .react-content .analytics-chart-row { grid-template-columns: 68px 1fr; }
-  .react-content .analytics-legend { margin-left: 78px; }
+  .react-content .analytics-overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .react-content .analytics-chart-row {
+    grid-template-columns: 68px 1fr;
+  }
+  .react-content .analytics-legend {
+    margin-left: 78px;
+  }
 }
 /* KPI tiles */
 .react-content .revenue-kpis {
@@ -1768,4 +1928,146 @@ main.dash:has(#paymux-react-root) {
 }
 .theme-contrast td:first-child {
   white-space: normal;
+}
+
+/* Phones: a list table shows each row as a card. The first cell is the
+   card's title, a Status (or State, Result) cell sits beside it, and every
+   other cell is a "label value" line named by its column (data-label, set
+   by the renderer). A table that is really a grid opts out with
+   data-phone="scroll" and keeps scrolling sideways. */
+@media (max-width: 640px) {
+  .react-content table.operational-table:not([data-phone="scroll"]) {
+    display: block;
+    min-width: 0;
+  }
+  .react-content table.operational-table:not([data-phone="scroll"]) > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .react-content table.operational-table:not([data-phone="scroll"]) > tbody {
+    display: block;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr {
+    display: grid;
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, auto);
+    column-gap: 12px;
+    row-gap: 4px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr:last-child {
+    border-bottom: 0;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > :is(td, th) {
+    display: block;
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > :is(td, th):first-child:not(:only-child) {
+    grid-column: 1;
+    font-weight: 600;
+    overflow-wrap: normal;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > td:empty {
+    display: none;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > td[data-label]:not(:first-child) {
+    position: relative;
+    padding-left: 104px;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > td[data-label]:not(:first-child)::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > td:is(
+      [data-label="Status" i],
+      [data-label="State" i],
+      [data-label="Result" i]
+    ):not(:first-child) {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-content: flex-start;
+    gap: 4px;
+    max-width: 62vw;
+    padding-left: 0;
+    text-align: right;
+  }
+  .react-content
+    table.operational-table:not([data-phone="scroll"])
+    > tbody
+    > tr
+    > td:is(
+      [data-label="Status" i],
+      [data-label="State" i],
+      [data-label="Result" i]
+    ):not(:first-child)::before {
+    content: none;
+  }
+}
+
+/* Phones: the seven range presets share the row evenly, so none is cut. */
+@media (max-width: 640px) {
+  .react-content nav.range-presets {
+    display: flex;
+    width: 100%;
+  }
+  .react-content nav.range-presets a,
+  .react-content .revenue-toolbar nav.range-presets a {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 2px;
+    text-align: center;
+    white-space: nowrap;
+  }
 }
