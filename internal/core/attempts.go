@@ -306,6 +306,12 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 		res.Payment, res.Attempt = p, a
 
 		ao := state.AttemptNext(state.AttemptStatus(a.Status), snap.Status)
+		if ao.Action == state.Apply && a.Status == string(state.AttemptFailed) && snap.Status == state.AttemptAuthorized &&
+			(snap.ProviderPaymentID == "" || snap.ProviderPaymentID == a.ProviderPaymentID) {
+			// Only another try reopens a failed attempt: the try that failed
+			// reported authorized before it failed, and that report may arrive late.
+			ao.Action = state.Ignore
+		}
 		switch ao.Action {
 		case state.Reject:
 			return newErr(ErrInvalidState, "attempt cannot move from %s to %s", a.Status, snap.Status)
@@ -397,6 +403,8 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 		a.ProviderOrderID = firstNonEmpty(snap.ProviderOrderID, a.ProviderOrderID)
 		if snap.Status == state.AttemptFailed {
 			a.FailureCode, a.FailureMessage = snap.FailureCode, snap.FailureMessage
+		} else if snap.Status == state.AttemptAuthorized {
+			a.FailureCode, a.FailureMessage = "", "" // another card was authorized after a decline
 		}
 		if snap.Status == state.AttemptCaptured {
 			if err := recordProviderFee(ctx, tx, a.ID, snap); err != nil {
