@@ -581,6 +581,18 @@ func TestHoldAuthorizationAfterExpiryWaitsForAnOperator(t *testing.T) {
 		if got.Status != "needs_review" || !got.HasFlag(core.FlagHeld) || !got.HasFlag(core.FlagLateSuccess) {
 			t.Fatalf("payment %+v", got)
 		}
+		// Nothing is charged yet, so the operator can approve it: the hold is
+		// captured and the payment succeeds.
+		if !core.Approvable(got) {
+			t.Fatal("a held late success is not approvable")
+		}
+		approved, err := e.core.ApproveReview(ctx, audit.System, p.ID)
+		if err != nil || approved.Status != "succeeded" || approved.AmountReceived != p.Amount {
+			t.Fatalf("approve: %v %+v", err, approved)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
+		}
 	})
 }
 

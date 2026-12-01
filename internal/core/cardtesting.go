@@ -273,7 +273,9 @@ func refusedForCardTesting(ctx context.Context, tx store.Tx, p store.Payment, ac
 // Approvable reports whether ApproveReview may move p: it is held for a
 // card-testing review, not an amount or cancellation one.
 func Approvable(p store.Payment) bool {
-	return p.Status == string(state.PaymentNeedsReview) && slices.ContainsFunc(reviewReasons, p.HasFlag)
+	// A late success still held is not charged yet: approving captures it.
+	// One already captured is settled with a refund instead.
+	return p.Status == string(state.PaymentNeedsReview) && (slices.ContainsFunc(reviewReasons, p.HasFlag) || Held(p) && p.HasFlag(FlagLateSuccess))
 }
 
 // ApproveReview moves a payment held for a card-testing review to succeeded (a
@@ -309,7 +311,7 @@ func (s *Service) ApproveReviewGuarded(ctx context.Context, actor audit.Actor, p
 			return err
 		}
 		if !Approvable(p) {
-			return newErr(ErrInvalidState, "only a payment held for a declined-cards review can be approved")
+			return newErr(ErrInvalidState, "only a payment held for a risk review, or a held late success, can be approved")
 		}
 		attempts, err := store.ListAttempts(ctx, tx, p.ID)
 		if err != nil {
