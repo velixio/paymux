@@ -23,6 +23,7 @@
 <p class="pt-chips">
 <span class="pt-hchip" title="Paid with">{{template "pt_i" "card"}}{{with .Glance.PaidWith}}{{.}}{{else}}Not tried yet{{end}}{{with .Glance.PaidWithNote}} <small>{{.}}</small>{{end}}</span>
 {{with .Customer}}<span class="pt-hchip" title="{{.Email}}">{{if $.Pay.CustomerFlag}}<span class="pt-country" aria-label="{{$.Pay.CustomerFlagTitle}}">{{$.Pay.CustomerFlag}}</span>{{else}}{{template "pt_i" "user"}}{{end}}{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}</span>{{end}}
+{{with .Card}}<span class="pt-hchip card-country-{{or .Tone "plain"}}" title="{{.Title}}"><span class="pt-country" aria-hidden="true">{{.Flag}}</span>Card issued in {{.Name}}{{if eq .Tone "ok"}} · matches{{else if eq .Tone "warn"}} · mismatch{{end}}</span>{{end}}
 <span class="pt-hchip pt-risk-{{.Glance.RiskTone}}" title="Risk score">{{template "pt_i" "shield"}}Risk {{.Glance.RiskText}}</span>
 </p>
 </div>
