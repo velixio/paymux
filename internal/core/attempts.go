@@ -336,7 +336,7 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			}
 			// The card's issuing country can come only with a later look (a
 			// webhook without the card's BIN, then a fetch).
-			if raw, changed := withCardCountry(a.MethodDetails, snap.MethodDetails); sameTry && changed {
+			if raw, changed := withCardFilled(a.MethodDetails, snap.MethodDetails); sameTry && changed {
 				a.MethodDetails = raw
 				enriched = true
 			}
@@ -625,16 +625,17 @@ func (s *Service) SaveAttemptRisk(ctx context.Context, attemptID string, risk co
 	})
 }
 
-// SaveAttemptCardCountry fills in the issuing country of the attempt's card
-// from details fetched after the payment arrived, when the attempt has a card
-// without one. Nothing else of the attempt changes.
+// SaveAttemptCardCountry fills in the attempt's card from details fetched
+// after the payment arrived: the whole card when the attempt kept none, else
+// its issuing country when the card has none. Nothing else of the attempt
+// changes.
 func (s *Service) SaveAttemptCardCountry(ctx context.Context, attemptID string, details connector.PaymentMethodDetails) error {
 	return s.db.Write(ctx, func(tx store.Tx) error {
 		a, err := store.GetAttempt(ctx, tx, attemptID)
 		if err != nil {
 			return mapStoreErr(err, "attempt")
 		}
-		raw, changed := withCardCountry(a.MethodDetails, details)
+		raw, changed := withCardFilled(a.MethodDetails, details)
 		if !changed {
 			return nil
 		}
@@ -642,19 +643,27 @@ func (s *Service) SaveAttemptCardCountry(ctx context.Context, attemptID string, 
 	})
 }
 
-// withCardCountry returns the stored method details with the card's issuing
-// country taken from fresh, and whether that changed them: only when the
-// stored card has no country and fresh names a valid one.
-func withCardCountry(stored string, fresh connector.PaymentMethodDetails) (string, bool) {
-	if fresh.Card == nil {
+// withCardFilled returns the stored method details with what fresh adds about
+// the card, and whether that changed them: the whole card when none is stored
+// (a wallet payment once kept none), else the issuing country when the stored
+// card has none and fresh names a valid one.
+func withCardFilled(stored string, fresh connector.PaymentMethodDetails) (string, bool) {
+	card := safeMethodDetails(connector.PaymentMethodDetails{Card: fresh.Card}).Card
+	if card == nil {
 		return stored, false
 	}
-	country := safeCountry(fresh.Card.Country)
 	var d connector.PaymentMethodDetails
-	if country == "" || json.Unmarshal([]byte(stored), &d) != nil || d.Card == nil || d.Card.Country != "" {
+	if strings.TrimSpace(stored) != "" && json.Unmarshal([]byte(stored), &d) != nil {
 		return stored, false
 	}
-	d.Card.Country = country
+	switch {
+	case d.Card == nil && d.Bank == "" && d.UPI == nil:
+		d.Card = card
+	case d.Card != nil && d.Card.Country == "" && card.Country != "":
+		d.Card.Country = card.Country
+	default:
+		return stored, false
+	}
 	raw, err := json.Marshal(d)
 	if err != nil {
 		return stored, false

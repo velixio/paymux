@@ -422,6 +422,16 @@ func parseTime(s string) int64 {
 	return t.UnixMilli()
 }
 
+// cardBacked reports whether a payment of this method is paid with a card,
+// so the card Whop reports is the customer's: a wallet pays with one.
+func cardBacked(method string) bool {
+	switch strings.ToLower(method) {
+	case "", "card", "apple_pay", "google_pay":
+		return true
+	}
+	return false
+}
+
 func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 	cur := strings.ToUpper(p.Currency)
 	amt, err := minor(p.Total, firstNonEmpty(cur, "USD"))
@@ -443,7 +453,7 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 		brand = firstNonEmpty(brand, p.PaymentMethodDetails.Card.Brand)
 		last4 = firstNonEmpty(last4, p.PaymentMethodDetails.Card.Last4)
 	}
-	if (p.PaymentMethod == "" || strings.EqualFold(p.PaymentMethod, "card")) && (brand != "" || last4 != "") {
+	if cardBacked(p.PaymentMethod) && (brand != "" || last4 != "") {
 		details.Card = &connector.CardDetails{Network: brand, Last4: last4, Country: issued}
 	}
 	risk := p.risk()
