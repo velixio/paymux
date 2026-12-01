@@ -538,3 +538,29 @@ func TestSnapshotCardIssuingCountryFromTheBIN(t *testing.T) {
 		t.Fatalf("country without a BIN = %q", snap.MethodDetails.Card.Country)
 	}
 }
+
+func TestSnapshotKeepsTheCardOfAWalletPayment(t *testing.T) {
+	for _, method := range []string{"apple_pay", "google_pay"} {
+		var p paymentEntity
+		raw := `{"currency":"usd","total":"10.00","payment_method_type":"` + method + `",
+			"payment_instrument":{"payment_method_type":"` + method + `","card":{"brand":"visa","last4":"4242","issuer_identification_number":"414720"}}}`
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := p.snapshot()
+		if err != nil || snap.MethodDetails.Card == nil {
+			t.Fatalf("%s: card = %+v, %v", method, snap.MethodDetails.Card, err)
+		}
+		if c := snap.MethodDetails.Card; c.Network != "visa" || c.Last4 != "4242" || c.Country != "US" {
+			t.Fatalf("%s: card = %+v", method, c)
+		}
+	}
+	// A method that is not paid by card keeps no card.
+	var p paymentEntity
+	if err := json.Unmarshal([]byte(`{"currency":"usd","total":"10.00","payment_method_type":"klarna","card_brand":"visa","card_last4":"4242"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := p.snapshot(); snap.MethodDetails.Card != nil {
+		t.Fatalf("klarna card = %+v", snap.MethodDetails.Card)
+	}
+}
