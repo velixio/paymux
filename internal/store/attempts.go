@@ -344,6 +344,13 @@ func SetAttemptRiskDetails(ctx context.Context, tx Tx, id, risk string) error {
 	return err
 }
 
+// SetAttemptMethodDetails stores an attempt's payment method details and
+// leaves updated_at alone: this is display data, not a change of the attempt.
+func SetAttemptMethodDetails(ctx context.Context, tx Tx, id, details string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET method_details = ? WHERE id = ?", details, id)
+	return err
+}
+
 // SetAttemptRiskChecked stores an attempt's risk review and marks it checked.
 // It leaves updated_at alone: this is display data, not a change of the attempt.
 func SetAttemptRiskChecked(ctx context.Context, tx Tx, id, risk string, checkedAt time.Time) error {

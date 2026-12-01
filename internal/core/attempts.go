@@ -334,6 +334,12 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 				a.Method = firstNonEmpty(snap.Method, a.Method)
 				enriched = true
 			}
+			// The card's issuing country can come only with a later look (a
+			// webhook without the card's BIN, then a fetch).
+			if raw, changed := withCardCountry(a.MethodDetails, snap.MethodDetails); sameTry && changed {
+				a.MethodDetails = raw
+				enriched = true
+			}
 			if raw, changed := mergedRisk(a.RiskDetails, snap.Risk); sameTry && changed {
 				a.RiskDetails = raw
 				enriched = true
@@ -617,6 +623,43 @@ func (s *Service) SaveAttemptRisk(ctx context.Context, attemptID string, risk co
 		}
 		return store.SetAttemptRiskDetails(ctx, tx, a.ID, a.RiskDetails)
 	})
+}
+
+// SaveAttemptCardCountry fills in the issuing country of the attempt's card
+// from details fetched after the payment arrived, when the attempt has a card
+// without one. Nothing else of the attempt changes.
+func (s *Service) SaveAttemptCardCountry(ctx context.Context, attemptID string, details connector.PaymentMethodDetails) error {
+	return s.db.Write(ctx, func(tx store.Tx) error {
+		a, err := store.GetAttempt(ctx, tx, attemptID)
+		if err != nil {
+			return mapStoreErr(err, "attempt")
+		}
+		raw, changed := withCardCountry(a.MethodDetails, details)
+		if !changed {
+			return nil
+		}
+		return store.SetAttemptMethodDetails(ctx, tx, a.ID, raw)
+	})
+}
+
+// withCardCountry returns the stored method details with the card's issuing
+// country taken from fresh, and whether that changed them: only when the
+// stored card has no country and fresh names a valid one.
+func withCardCountry(stored string, fresh connector.PaymentMethodDetails) (string, bool) {
+	if fresh.Card == nil {
+		return stored, false
+	}
+	country := safeCountry(fresh.Card.Country)
+	var d connector.PaymentMethodDetails
+	if country == "" || json.Unmarshal([]byte(stored), &d) != nil || d.Card == nil || d.Card.Country != "" {
+		return stored, false
+	}
+	d.Card.Country = country
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return stored, false
+	}
+	return string(raw), true
 }
 
 // markRiskCheckedIfScored spares the backfill a fetch: the provider has already
