@@ -63,7 +63,7 @@
 
 **Files:**
 - Modify: `frontend/dashboard/src/workspace.css` (replace the `min-width: 650px` rule at line 875 inside the `max-width: 640px` block)
-- Modify: the Go templates for the tables that should stay grids. Add `data-phone="scroll"` to the `<table>` for Analytics' country table, the Overview currency details table and the FX tables. Find them with `grep -n "<table" internal/dashboard/templates/dash_{analytics,overview,fx}*.html`.
+- Modify: the Go templates for the tables that should stay grids. Add `data-phone="scroll"` to the `<table>` for Analytics' country table, the Overview currency details table and the FX tables. Find them with `grep -n "<table" web/templates/dash_{analytics,overview,fx}*.html`.
 
 **Interfaces:**
 - Consumes: `data-label` from Task 1.
