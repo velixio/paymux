@@ -71,6 +71,11 @@ func (s *Service) holdStep(ctx context.Context, tx store.Tx, p *store.Payment, a
 	if err != nil {
 		return false, err
 	}
+	if reason == "" && (p.Status == string(state.PaymentFailed) || p.Status == string(state.PaymentExpired)) && !s.nowUTC().Before(p.ExpiresAt) {
+		// Authorized after the payment ran out: the app has moved on, so a
+		// person decides whether to take the money.
+		reason = FlagLateSuccess
+	}
 	if reason == "" {
 		res.CaptureDue = true
 		if snap.CaptureBy > 0 && snap.CaptureBy != p.CaptureBy {
@@ -109,6 +114,8 @@ func reasonText(reason string) string {
 		return "a card address in another country"
 	case FlagCountryMismatch:
 		return "an IP in another country than the billing address"
+	case FlagLateSuccess:
+		return "authorized after the payment had expired"
 	}
 	return reason
 }

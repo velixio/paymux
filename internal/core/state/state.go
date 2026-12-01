@@ -198,7 +198,10 @@ func AttemptNext(from, to AttemptStatus) AttemptOutcome {
 	case AttemptCaptured:
 		return AttemptOutcome{Action: Ignore}
 	case AttemptFailed:
-		if to == AttemptCaptured {
+		// A provider may keep its checkout open after a decline: another card
+		// then pays (captured) or, on an account holding payments for review,
+		// is authorized. Either is a late success of the attempt.
+		if to == AttemptCaptured || to == AttemptAuthorized {
 			return AttemptOutcome{Action: Apply, Late: true}
 		}
 		return AttemptOutcome{Action: Ignore}

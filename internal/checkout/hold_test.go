@@ -525,3 +525,82 @@ func TestHoldHumanOnlyApprovalRefusesAFlaggedHoldBeforeCapturing(t *testing.T) {
 		}
 	})
 }
+
+// failedTry is a decline of try payID.
+func failedTry(payID string) connector.PaymentSnapshot {
+	return connector.PaymentSnapshot{Status: connector.PaymentFailed, RawStatus: "failed", Amount: 50000, Currency: "INR",
+		ProviderPaymentID: payID, Method: "card", ErrorCode: "card_declined", ErrorMessage: "declined"}
+}
+
+// A provider keeps its checkout open after a decline: another card authorized
+// there, before the payment expires, is held and captured like any other.
+func TestHoldAuthorizationAfterADeclineIsCaptured(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := startedAttempt(t, e)
+		e.setPayment(st.Attempt.ProviderRef, failedTry("pay_declined"))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.get(p.ID); got.Status != "failed" {
+			t.Fatalf("after the decline: %+v", got)
+		}
+		e.setPayment(st.Attempt.ProviderRef, authorized("pay_retry", e.clk.Now().Add(48*time.Hour)))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
+		}
+		got := e.get(p.ID)
+		if got.Status != "succeeded" || got.AmountReceived != 50000 {
+			t.Fatalf("payment %+v", got)
+		}
+		if a := e.attempts(p.ID)[0]; a.Status != "captured" || a.ProviderPaymentID != "pay_retry" || a.FailureMessage != "" {
+			t.Fatalf("attempt %+v", a)
+		}
+	})
+}
+
+// Authorized after the payment expired: held for a person, not captured.
+func TestHoldAuthorizationAfterExpiryWaitsForAnOperator(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := startedAttempt(t, e)
+		e.setPayment(st.Attempt.ProviderRef, failedTry("pay_declined"))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		e.clk.Add(48 * time.Hour)
+		e.setPayment(st.Attempt.ProviderRef, authorized("pay_retry", e.clk.Now().Add(48*time.Hour)))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 0/0", c, v)
+		}
+		got := e.get(p.ID)
+		if got.Status != "needs_review" || !got.HasFlag(core.FlagHeld) || !got.HasFlag(core.FlagLateSuccess) {
+			t.Fatalf("payment %+v", got)
+		}
+	})
+}
+
+// The try that failed, reported authorized late, does not reopen the attempt.
+func TestHoldStaleAuthorizationOfTheFailedTryIsIgnored(t *testing.T) {
+	eachHold(t, func(t *testing.T, e *env) {
+		p, st := startedAttempt(t, e)
+		e.setPayment(st.Attempt.ProviderRef, failedTry("pay_1"))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		e.setPayment(st.Attempt.ProviderRef, authorized("pay_1", e.clk.Now().Add(48*time.Hour)))
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if c, v := e.holdCalls(); c != 0 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 0/0", c, v)
+		}
+		if got := e.get(p.ID); got.Status != "failed" {
+			t.Fatalf("payment %+v", got)
+		}
+	})
+}
