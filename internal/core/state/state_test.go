@@ -125,7 +125,7 @@ func TestAttemptNextExhaustive(t *testing.T) {
 		{pe, cr, ig}, {pe, pe, ig}, {pe, au, ap}, {pe, cp, ap}, {pe, fa, ap},
 		{au, cr, ig}, {au, pe, ig}, {au, au, ig}, {au, cp, ap}, {au, fa, ap},
 		{cp, cr, ig}, {cp, pe, ig}, {cp, au, ig}, {cp, cp, ig}, {cp, fa, ig},
-		{fa, cr, ig}, {fa, pe, ig}, {fa, au, ig}, {fa, cp, late}, {fa, fa, ig},
+		{fa, cr, ig}, {fa, pe, ig}, {fa, au, late}, {fa, cp, late}, {fa, fa, ig},
 	}
 	if len(want) != len(AllAttemptStatuses)*len(AllAttemptStatuses) {
 		t.Fatalf("table incomplete: %d cases", len(want))
