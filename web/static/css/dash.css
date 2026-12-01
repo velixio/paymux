@@ -3079,3 +3079,20 @@ button.risk-close {
   color: var(--color-muted, inherit);
   font-size: 0.8em;
 }
+
+/* The country that issued the card: green when it is a buyer IP or order
+   country, amber when it is none of them. */
+.card-country {
+  cursor: default;
+  white-space: nowrap;
+}
+.card-country-warn {
+  color: var(--pt-warn, var(--color-warn, #b45309));
+  font-weight: 600;
+}
+.pt-hchip.card-country-ok {
+  color: var(--pt-ok);
+}
+.pt-hchip.card-country-warn {
+  color: var(--pt-warn);
+}

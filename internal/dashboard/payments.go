@@ -44,6 +44,9 @@ type payRow struct {
 	// Flag is the country flag of the first checkout IP the lookup placed,
 	// shown from creation until the card's billing country replaces it.
 	Flag, FlagTitle string
+	// Card is the country that issued the card, checked against the IP and
+	// order countries; nil when unknown.
+	Card *cardCountryView
 }
 
 type payFilter struct{ App, Status, Q, From, To, Currency, Country, Tag string }
@@ -117,6 +120,9 @@ type payDetail struct {
 	Webhooks []webhookRow
 	// CustomerFlag is the customer's billing country flag, titled by name.
 	CustomerFlag, CustomerFlagTitle string
+	// Card is the country that issued the card, checked against the IP and
+	// order countries; nil when unknown.
+	Card *cardCountryView
 	// Others are the customer's other payments, newest first. OthersHref
 	// lists them all when there are more than shown.
 	Others     []otherPayment
@@ -293,7 +299,11 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 				row.Risk.Provider = row.Provider
 			}
 		}
-		if ips, infos, err := d.o.Core.CheckoutIPs(r.Context(), p.ID); err == nil {
+		ips, infos, ipErr := d.o.Core.CheckoutIPs(r.Context(), p.ID)
+		if selected, ok := paymentListAttempt(p, paymentAttempts); ok {
+			row.Card = cardCountry(selected, ips, infos, p.Country)
+		}
+		if ipErr == nil {
 			row.Proxy = checkoutProxy(ips, infos)
 			if row.Risk == nil || row.Risk.Flag == "" {
 				row.Flag, row.FlagTitle = checkoutFlag(ips, infos)
@@ -619,6 +629,14 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
+	if a, ok := paymentListAttempt(p, attempts); ok {
+		ips, infos, err := d.o.Core.CheckoutIPs(ctx, p.ID)
+		if err != nil {
+			d.fail(w, err)
+			return
+		}
+		det.Card = cardCountry(a, ips, infos, p.Country)
+	}
 	if det.CryptoInvoices, err = d.cryptoInvoices(ctx, p.ID); err != nil {
 		d.fail(w, err)
 		return
@@ -753,7 +771,8 @@ func paymentMethodSummary(a store.Attempt) (string, string) {
 			summary += "•••• " + c.Last4
 		}
 		parts := []string{}
-		for _, value := range []string{c.Funding, c.Issuer, c.Country, c.SubType} {
+		// The issuing country is shown as a flag (cardCountry), not here.
+		for _, value := range []string{c.Funding, c.Issuer, c.SubType} {
 			if value != "" {
 				parts = append(parts, value)
 			}

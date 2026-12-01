@@ -2,3 +2,9 @@ Paymux
 Copyright 2026 velixio
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+pkg/bincountry/bins.bin.gz is derived from bin-list-data by Venelin Kochev
+(https://github.com/venelinkochev/bin-list-data), licensed under the
+Creative Commons Attribution 4.0 International License (see
+pkg/bincountry/DATA-LICENSE). Only the BIN and country columns are kept,
+packed into ranges.

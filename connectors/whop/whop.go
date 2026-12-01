@@ -41,6 +41,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/velixio/paymux/pkg/bincountry"
 	"github.com/velixio/paymux/pkg/connector"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
@@ -321,6 +322,9 @@ type paymentEntity struct {
 		Card *struct {
 			Brand string `json:"brand"`
 			Last4 string `json:"last4"`
+			// The card's BIN: only its issuing country is kept
+			// (pkg/bincountry); the digits are not stored.
+			BIN string `json:"issuer_identification_number"`
 		} `json:"card"`
 	} `json:"payment_instrument"`
 	PaymentMethodDetails *struct {
@@ -429,17 +433,18 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 		return connector.PaymentSnapshot{}, err
 	}
 	details := connector.PaymentMethodDetails{}
-	brand, last4 := p.CardBrand, p.CardLast4
+	brand, last4, issued := p.CardBrand, p.CardLast4, ""
 	if p.PaymentInstrument != nil && p.PaymentInstrument.Card != nil {
 		brand = firstNonEmpty(brand, p.PaymentInstrument.Card.Brand)
 		last4 = firstNonEmpty(last4, p.PaymentInstrument.Card.Last4)
+		issued = bincountry.Lookup(p.PaymentInstrument.Card.BIN)
 	}
 	if p.PaymentMethodDetails != nil && p.PaymentMethodDetails.Card != nil {
 		brand = firstNonEmpty(brand, p.PaymentMethodDetails.Card.Brand)
 		last4 = firstNonEmpty(last4, p.PaymentMethodDetails.Card.Last4)
 	}
 	if (p.PaymentMethod == "" || strings.EqualFold(p.PaymentMethod, "card")) && (brand != "" || last4 != "") {
-		details.Card = &connector.CardDetails{Network: brand, Last4: last4}
+		details.Card = &connector.CardDetails{Network: brand, Last4: last4, Country: issued}
 	}
 	risk := p.risk()
 	threeDS := ""

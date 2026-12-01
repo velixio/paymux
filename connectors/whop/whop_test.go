@@ -517,3 +517,24 @@ func TestCheckoutsGoUnderTheConfiguredProduct(t *testing.T) {
 		t.Fatal("a plan id was accepted as the product")
 	}
 }
+
+func TestSnapshotCardIssuingCountryFromTheBIN(t *testing.T) {
+	var p paymentEntity
+	raw := `{"currency":"usd","total":"99.50","payment_method_type":"card",
+		"payment_instrument":{"card":{"brand":"visa","last4":"1234","issuer_identification_number":"414720"}}}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.snapshot()
+	if err != nil || snap.MethodDetails.Card == nil || snap.MethodDetails.Card.Country != "US" {
+		t.Fatalf("card = %+v, %v", snap.MethodDetails.Card, err)
+	}
+	if b, _ := json.Marshal(snap); strings.Contains(string(b), "414720") {
+		t.Fatalf("the BIN is kept in the snapshot: %s", b)
+	}
+	// An unknown or missing BIN leaves the country empty.
+	p.PaymentInstrument.Card.BIN = ""
+	if snap, _ := p.snapshot(); snap.MethodDetails.Card.Country != "" {
+		t.Fatalf("country without a BIN = %q", snap.MethodDetails.Card.Country)
+	}
+}
