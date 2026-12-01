@@ -24,14 +24,18 @@ const (
 	RiskSettleDelay = 10 * time.Minute
 )
 
-// fetchRiskOnReceipt reads the review as soon as a payment settles. A lookup by
+// fetchRiskOnReceipt reads the review, and the card's issuing country when the
+// notification lacked it, as soon as a payment settles. A lookup by
 // order can return a payment without its review, so ask for the payment itself.
 // It is best effort: the payment is already applied, and an attempt left without
 // a score is picked up by BackfillRisk.
 func (s *Service) fetchRiskOnReceipt(ctx context.Context, live connectors.Live, res core.ApplyResult, ref connector.PaymentRef, snap connector.PaymentSnapshot) {
 	id := res.Attempt.ProviderPaymentID
 	settled := res.Attempt.Status == string(state.AttemptCaptured) || res.Attempt.Status == string(state.AttemptFailed)
-	if !res.Changed || !settled || snap.Risk.Score != nil || ref.ProviderPaymentID != "" || id == "" || id != snap.ProviderPaymentID {
+	// A card without its issuing country (Whop's webhooks omit the card's
+	// BIN) is fetched too: the payment itself names it.
+	noCountry := snap.MethodDetails.Card != nil && snap.MethodDetails.Card.Country == ""
+	if !res.Changed || !settled || snap.Risk.Score != nil && !noCountry || ref.ProviderPaymentID != "" || id == "" || id != snap.ProviderPaymentID {
 		return
 	}
 	if _, info, ok := connector.Lookup(live.Account.Connector); !ok || !info.ReportsPaymentRisk {
@@ -45,6 +49,9 @@ func (s *Service) fetchRiskOnReceipt(ctx context.Context, live connectors.Live, 
 	}
 	if err == nil {
 		err = s.o.Core.SaveAttemptRisk(ctx, res.Attempt.ID, full.Risk)
+	}
+	if err == nil {
+		err = s.o.Core.SaveAttemptCardCountry(ctx, res.Attempt.ID, full.MethodDetails)
 	}
 	if err != nil {
 		s.o.Logger.Warn("checkout: risk review not read on receipt; retrying later", "attempt", res.Attempt.ID, "err", err)
@@ -105,6 +112,9 @@ func (s *Service) backfillAccountRisk(ctx context.Context, pa store.ProviderAcco
 		case ferr == nil:
 			if snap.ProviderPaymentID == it.ProviderPaymentID {
 				review = snap.Risk
+				if err := s.o.Core.SaveAttemptCardCountry(ctx, it.ID, snap.MethodDetails); err != nil {
+					return used, err
+				}
 			} else {
 				s.o.Logger.Warn("risk backfill: the provider returned another payment; ignored", "attempt", it.ID, "account", pa.ID)
 			}

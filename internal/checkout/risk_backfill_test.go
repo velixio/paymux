@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -346,6 +347,55 @@ func TestARiskFetchFailureDoesNotFailTheReceivedPayment(t *testing.T) {
 		}
 		if got := e.stored(a.ID).Status; got != "captured" {
 			t.Fatalf("status = %s", got)
+		}
+	})
+}
+
+func TestACardWithoutItsCountryIsFetchedAtReceiptAndOnSync(t *testing.T) {
+	each(t, func(t *testing.T, base *env) {
+		e := newRiskEnv(base)
+		a := e.pending("att_cc", "ord_cc")
+		p := e.get(a.PaymentID)
+		score := 7
+		country := "AR"
+		e.risk.Locked(func() {
+			// Scored, but the card's country is in the payment only (Whop).
+			e.risk.FetchFn = func(ref connector.PaymentRef) (connector.PaymentSnapshot, error) {
+				card := &connector.CardDetails{Network: "visa", Last4: "1234"}
+				if ref.ProviderPaymentID == "pay_cc" {
+					card.Country = country
+				}
+				return connector.PaymentSnapshot{ProviderRef: a.ProviderRef, ProviderOrderID: "ord_cc", ProviderPaymentID: "pay_cc",
+					Status: connector.PaymentSucceeded, Amount: p.Amount, Currency: p.Currency, Risk: connector.PaymentRisk{Score: &score},
+					MethodDetails: connector.PaymentMethodDetails{Card: card}}, nil
+			}
+		})
+		if _, err := e.flow.SyncAttempt(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.stored(a.ID).MethodDetails; !strings.Contains(got, `"country":"AR"`) || !strings.Contains(got, `"last4":"1234"`) {
+			t.Fatalf("method_details right after receipt = %s", got)
+		}
+		// A settled attempt whose card has no country gets it from a sync.
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			return store.SetAttemptMethodDetails(ctx, tx, a.ID, `{"card":{"last4":"1234","network":"visa"}}`)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		country = "BR"
+		if _, err := e.flow.SyncAttempt(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.stored(a.ID).MethodDetails; !strings.Contains(got, `"country":"BR"`) {
+			t.Fatalf("method_details after a sync = %s", got)
+		}
+		// A country already known is kept.
+		country = "US"
+		if _, err := e.flow.SyncAttempt(ctx, a.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.stored(a.ID).MethodDetails; !strings.Contains(got, `"country":"BR"`) {
+			t.Fatalf("method_details after another sync = %s", got)
 		}
 	})
 }
