@@ -616,3 +616,20 @@ func TestHoldStaleAuthorizationOfTheFailedTryIsIgnored(t *testing.T) {
 		}
 	})
 }
+
+// A provider that captures asynchronously answers the capture still
+// authorized: the approval waits for it to read paid and goes through.
+func TestHoldApproveWaitsForAnAsynchronousCapture(t *testing.T) {
+	defer checkout.SetCaptureConfirmWaits([]time.Duration{time.Millisecond, time.Millisecond})()
+	eachHold(t, func(t *testing.T, e *env) {
+		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureStale = true })
+		got, err := e.core.ApproveReview(ctx, audit.System, p.ID)
+		if err != nil || got.Status != "succeeded" || got.AmountReceived != p.Amount {
+			t.Fatalf("approve: %v %+v", err, got)
+		}
+		if c, v := e.holdCalls(); c != 1 || v != 0 {
+			t.Fatalf("capture/void calls %d/%d, want 1/0", c, v)
+		}
+	})
+}

@@ -1156,7 +1156,9 @@ func (d *Dashboard) paymentApproveSubmit(w http.ResponseWriter, r *http.Request,
 	}
 	if _, err := d.o.Core.ApproveReview(r.Context(), s.auditActor(), p.ID); err != nil {
 		if errors.Is(err, core.ErrInvalidState) {
-			d.renderPayment(w, r, s, http.StatusConflict, "Only a payment held for review can be approved, and a held one only once the provider confirms the capture.", "")
+			// Say why: a capture the provider has not confirmed yet is worth
+			// another try in a moment, which a generic refusal hides.
+			d.renderPayment(w, r, s, http.StatusConflict, "Not approved: "+err.Error()+".", "")
 			return
 		}
 		d.fail(w, err)

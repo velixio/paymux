@@ -17,6 +17,9 @@ type HoldState struct {
 	// payment still authorized, as a provider that confirms a void later does.
 	CaptureErr, VoidErr error
 	VoidStays           bool
+	// CaptureStale makes Capture settle the payment but answer it as it was
+	// (authorized), as a provider that captures asynchronously does.
+	CaptureStale bool
 	// Hold is what HoldState reports; HoldErr fails HoldState and SetHold.
 	Hold    connector.HoldState
 	HoldErr error
@@ -55,6 +58,13 @@ func (c *HoldConn) Capture(_ context.Context, ref connector.PaymentRef) (connect
 	c.st.hold.CaptureCalls = append(c.st.hold.CaptureCalls, ref)
 	if c.st.hold.CaptureErr != nil {
 		return connector.PaymentSnapshot{}, c.st.hold.CaptureErr
+	}
+	if c.st.hold.CaptureStale {
+		before, ok := c.st.Payments[ref.ProviderRef]
+		if _, err := c.settle(ref, connector.PaymentSucceeded); err != nil || !ok {
+			return connector.PaymentSnapshot{}, connector.ErrNotFound
+		}
+		return before, nil
 	}
 	return c.settle(ref, connector.PaymentSucceeded)
 }

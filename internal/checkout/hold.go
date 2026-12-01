@@ -119,6 +119,9 @@ func (s *Service) settle(ctx context.Context, live connectors.Live, a store.Atte
 		s.o.Logger.Warn("checkout: the provider did not "+verb+" a held payment; it is tried again", "attempt", a.ID, "account", a.ProviderAccountID, "err", err)
 		return core.ApplyResult{}, fmt.Errorf("checkout: %s of attempt %s: %w", verb, a.ID, err)
 	}
+	if !void {
+		snap = s.awaitCapture(ctx, live, a, ref, snap)
+	}
 	res, err := s.o.Core.ApplyAttemptSnapshot(ctx, a.ID, holdSnapshot(live, snap))
 	if err == nil {
 		// Still authorized (a void the provider confirms later): the next
@@ -126,6 +129,36 @@ func (s *Service) settle(ctx context.Context, live connectors.Live, a store.Atte
 		res.CaptureDue, res.VoidDue = false, false
 	}
 	return res, err
+}
+
+// captureConfirmWaits are the pauses before each re-read of a capture the
+// provider answered still authorized: Whop captures asynchronously, and its
+// payment reads paid a second or so later.
+var captureConfirmWaits = []time.Duration{time.Second, 2 * time.Second, 3 * time.Second}
+
+// awaitCapture re-reads a payment whose capture was answered still authorized
+// until the provider reports it paid, for a few seconds at most; snap is
+// returned as it last read. A read that fails leaves the answer as it was:
+// the provider's webhook and the poller confirm the capture later.
+func (s *Service) awaitCapture(ctx context.Context, live connectors.Live, a store.Attempt, ref connector.PaymentRef, snap connector.PaymentSnapshot) connector.PaymentSnapshot {
+	for _, wait := range captureConfirmWaits {
+		if snap.Status != connector.PaymentAuthorized {
+			return snap
+		}
+		select {
+		case <-ctx.Done():
+			return snap
+		case <-time.After(wait):
+		}
+		fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		next, err := live.Connector.FetchPayment(fctx, ref)
+		cancel()
+		if err != nil || next.ProviderPaymentID != snap.ProviderPaymentID || !snapshotIsOurs(a, next) {
+			return snap
+		}
+		snap = next
+	}
+	return snap
 }
 
 func (s *Service) settleAttempt(ctx context.Context, attemptID string, void bool) (core.ApplyResult, error) {
