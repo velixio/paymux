@@ -742,8 +742,8 @@ func TestDevSkip2FA(t *testing.T) {
 		e := newEnv(t, db, func(o *Options) { o.DevSkip2FA = true })
 		e.seedUser("alice@example.com", "admin", false) // never enrolled
 		_, loginPage := e.get(e.c, "/dashboard/login")
-		if !strings.Contains(loginPage, "2FA disabled (development)") {
-			t.Error("no banner on the login page")
+		if strings.Contains(loginPage, "2FA disabled") {
+			t.Error("the sign-in page tells a visitor 2FA is off")
 		}
 		resp, _ := e.passwordStep(e.c, "alice@example.com", goodPW)
 		if resp.StatusCode != 303 || resp.Header.Get("Location") != "/dashboard/" || sessionCookie(resp) == nil {

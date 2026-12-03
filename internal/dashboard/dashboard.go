@@ -466,7 +466,9 @@ func (d *Dashboard) render(w http.ResponseWriter, status int, page string, v vie
 }
 
 func (d *Dashboard) renderWith(w http.ResponseWriter, status int, rend *web.Renderer, page string, v view) {
-	v.DevBanner = d.o.DevSkip2FA
+	// Only a signed-in user sees that 2FA is off: a visitor to the sign-in
+	// page is not told the instance is easier to get into.
+	v.DevBanner = d.o.DevSkip2FA && v.User != nil
 	_, noncePart, _ := strings.Cut(w.Header().Get("Content-Security-Policy"), "'nonce-")
 	v.StyleNonce, _, _ = strings.Cut(noncePart, "'")
 	if v.DashboardTheme == "" {
