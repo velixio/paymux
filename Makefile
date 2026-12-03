@@ -5,8 +5,9 @@ VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 
 GOBUILD = CGO_ENABLED=0 go build -trimpath
 
-# Every binary into bin/: the hub, the public website and the examples.
-build: build-paymux build-home build-examples
+# The hub and the public website into bin/. The example programs are not
+# needed to run Paymux (CI's go vet compiles them); make build-examples builds them.
+build: build-paymux build-home
 	@ls -1 bin/
 
 # Remove build output only (what .gitignore marks as generated). Never touches
@@ -23,7 +24,8 @@ build-paymux: frontend
 build-home: frontend-home
 	$(GOBUILD) -ldflags "-s -w" -o bin/paymux-home ./cmd/paymux-home
 
-# Example programs: an API client, a framework-mode hub and a remote connector.
+# Example programs (on request only): an API client, a framework-mode hub and
+# a remote connector.
 build-examples:
 	$(GOBUILD) -o bin/example-api-client ./examples/api-client
 	$(GOBUILD) -o bin/example-framework ./examples/framework
