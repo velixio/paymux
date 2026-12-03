@@ -126,7 +126,7 @@ You need [Go](https://go.dev/dl/) and [Bun](https://bun.sh). Go fetches the pinn
 
 ```bash
 git clone https://github.com/velixio/paymux.git && cd paymux
-make build               # the hub, the website and the examples, into bin/
+make build               # the hub and the website, into bin/
 ```
 
 **Then run it.**
