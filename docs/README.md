@@ -37,6 +37,7 @@ These guides describe the implementation in this repository. Connector capabilit
 - [Glossary](glossary.md): canonical product terminology.
 - [Features](features.md): the complete feature list.
 - [Access control](access-control.md): roles, API key scopes, payouts, logs, key rotation and single sign-on.
+- [Connecting an AI client (MCP)](mcp.md): the OAuth MCP endpoint, consent, scopes, refund caps, the IP allowlist and revocation.
 - [Development](development.md): building, testing, architecture rules and the public website.
 
 ## API reference and examples

@@ -29,7 +29,7 @@ func RegisterJobs(q *jobs.Queue) {
 type CreateRefundInput struct {
 	Scope Scope
 	Actor audit.Actor
-	// InitiatedBy is api, dashboard, provider or system.
+	// InitiatedBy is api, dashboard, provider, system or mcp.
 	InitiatedBy string
 	PaymentID   string
 	// AttemptID is the attempt to refund; default: the payment's succeeded
@@ -41,6 +41,11 @@ type CreateRefundInput struct {
 	// IdempotencyKey is the request's Idempotency-Key. The refund is stored
 	// with it: a repeat returns the refund the key made first.
 	IdempotencyKey string
+	// BeforeInsert, when set, runs under the payment lock once the amount is
+	// resolved and before the refund is inserted, in the same transaction
+	// (so it may take its own locks and read what other refunds committed).
+	// Its error aborts the refund and is returned as is.
+	BeforeInsert func(ctx context.Context, tx store.Tx, p store.Payment, amount int64, currency string) error
 }
 
 // CreateRefund checks the refundable balance of an attempt under a lock on
@@ -51,7 +56,7 @@ func (s *Service) CreateRefund(ctx context.Context, in CreateRefundInput) (store
 	if err := in.Scope.validate(); err != nil {
 		return store.Refund{}, err
 	}
-	if !slices.Contains([]string{"api", "dashboard", "provider", "system"}, in.InitiatedBy) {
+	if !slices.Contains([]string{"api", "dashboard", "provider", "system", "mcp"}, in.InitiatedBy) {
 		return store.Refund{}, newErr(ErrInvalid, "unknown initiator %q", in.InitiatedBy)
 	}
 	if in.Amount < 0 || in.Amount > maxAmount {
@@ -124,6 +129,11 @@ func (s *Service) CreateRefund(ctx context.Context, in CreateRefundInput) (store
 		}
 		if amount <= 0 || amount > remaining {
 			return newErr(ErrRefundExceeds, "refund of %d exceeds the refundable balance of %d", in.Amount, max(remaining, 0))
+		}
+		if in.BeforeInsert != nil {
+			if err := in.BeforeInsert(ctx, tx, p, amount, target.CurrencyReceived); err != nil {
+				return err
+			}
 		}
 		r, err = s.insertRefund(ctx, tx, p, *target, amount, in.Reason, in.InitiatedBy, in.IdempotencyKey, in.Actor)
 		return err

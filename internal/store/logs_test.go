@@ -278,3 +278,33 @@ func TestLogWritesDoNotTakeTheMainWriteLock(t *testing.T) {
 		t.Fatal("a log write waited for the main database's write transaction")
 	}
 }
+
+func TestLogsAppFilter(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		l := logsDB(t, db)
+		a, b, none, other := row("log_a", 0, "error", "app", "a"), row("log_b", time.Minute, "error", "app", "b"),
+			row("log_n", 2*time.Minute, "error", "app", "no app"), row("log_o", 3*time.Minute, "error", "app", "other org")
+		a.OrgID, a.AppID = "org_1", "app_a"
+		b.OrgID, b.AppID = "org_1", "app_b"
+		none.OrgID = "org_1"
+		other.OrgID, other.AppID = "org_2", "app_a"
+		writeLogs(t, l, a, b, none, other, row("log_u", 4*time.Minute, "error", "app", "process"))
+		for name, tc := range map[string]struct {
+			f    store.LogFilter
+			want string
+		}{
+			"one app":       {store.LogFilter{OrgID: "org_1", AppIDs: []string{"app_a"}}, "[log_a]"},
+			"two apps":      {store.LogFilter{OrgID: "org_1", AppIDs: []string{"app_a", "app_b"}}, "[log_b log_a]"},
+			"unscoped flag": {store.LogFilter{OrgID: "org_1", IncludeUnscoped: true, AppIDs: []string{"app_b"}}, "[log_b]"},
+			"no app filter": {store.LogFilter{OrgID: "org_1", IncludeUnscoped: true}, "[log_u log_n log_b log_a]"},
+		} {
+			var ids []string
+			for _, r := range searchLogs(t, l, tc.f) {
+				ids = append(ids, r.ID)
+			}
+			if fmt.Sprint(ids) != tc.want {
+				t.Errorf("%s: got %v want %s", name, ids, tc.want)
+			}
+		}
+	})
+}

@@ -286,3 +286,30 @@ func TestAppSettingMutationsAreOrgScoped(t *testing.T) {
 		}
 	})
 }
+
+func TestCurrencyCapsValidator(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		s, _ := setup(t, db)
+		for _, key := range []string{"mcp_refund_cap_per_refund", "mcp_refund_cap_daily"} {
+			if !settings.AdminOnly(key) {
+				t.Errorf("%s must be admin only", key)
+			}
+			if v := resolve(t, s, "", key); string(v.Raw) != `{}` {
+				t.Errorf("%s default %s", key, v.Raw)
+			}
+			for _, ok := range []string{`{"USD":5000}`, `{}`, `{"USD":0,"INR":1000000000000}`} {
+				if err := s.SetOrg(ctx, admin, store.DefaultOrgID, key, json.RawMessage(ok)); err != nil {
+					t.Errorf("%s=%s: %v", key, ok, err)
+				}
+			}
+			for _, bad := range []string{`{"usd":1}`, `{"USD":-1}`, `[1]`, `null`, `"x"`, `{"USD":1.5}`, `{"USD":"5"}`, `{"USD":1000000000001}`, `{"US":1}`, `{"USDX":1}`} {
+				if err := s.SetOrg(ctx, admin, store.DefaultOrgID, key, json.RawMessage(bad)); !errors.Is(err, settings.ErrInvalid) {
+					t.Errorf("%s=%s: want ErrInvalid, got %v", key, bad, err)
+				}
+			}
+		}
+		if err := s.SetApp(ctx, admin, store.DefaultOrgID, "app_1", "mcp_refund_cap_daily", json.RawMessage(`{}`)); !errors.Is(err, settings.ErrWrongLevel) {
+			t.Errorf("app level: %v", err)
+		}
+	})
+}

@@ -327,3 +327,38 @@ func TestRegisterInstallsJobs(t *testing.T) {
 		}
 	})
 }
+
+func TestOAuthSweepScheduled(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		hk := housekeeping.New(housekeeping.Options{Core: e.core, DB: e.db, Now: e.clk.Now})
+		if err := hk.Register(e.q); err != nil {
+			t.Fatal(err)
+		}
+		err := e.db.Write(ctx, func(tx store.Tx) error {
+			return store.InsertOAuthClient(ctx, tx, store.OAuthClientRow{ID: "ocl_stale", Name: "stale", RedirectURIs: []string{"http://127.0.0.1:1/cb"}, CreatedAt: e.clk.Now().Add(-25 * time.Hour)})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			e.clk.Add(11 * time.Minute)
+			if _, err := e.q.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err = e.db.Read(ctx, func(q store.Querier) error {
+			_, err := store.GetOAuthClient(ctx, q, "ocl_stale")
+			return err
+		})
+		if !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("stale client after the sweep: %v", err)
+		}
+		var done int
+		_ = e.db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE state = 'done' AND kind = 'oauth.sweep'").Scan(&done)
+		})
+		if done == 0 {
+			t.Error("oauth.sweep did not run")
+		}
+	})
+}

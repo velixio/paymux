@@ -57,19 +57,18 @@ func UpsertCustomer(ctx context.Context, tx Tx, c Customer, now time.Time) (stri
 	return c.ID, err
 }
 
-// GetCustomer loads a customer by id.
-func GetCustomer(ctx context.Context, q Queryer, id string) (Customer, error) {
+const customerCols = `id, org_id, app_id, mode, COALESCE(external_ref,''), COALESCE(name,''),
+	COALESCE(email,''), COALESCE(phone,''), COALESCE(billing_legal_name,''), COALESCE(billing_gstin,''),
+	COALESCE(billing_line1,''), COALESCE(billing_line2,''), COALESCE(billing_city,''),
+	COALESCE(billing_state_code,''), COALESCE(billing_postal_code,''), COALESCE(billing_country,''), created_at,
+	COALESCE(blocked_at,0), COALESCE(blocked_reason,'')`
+
+func scanCustomer(row interface{ Scan(...any) error }) (Customer, error) {
 	var c Customer
 	var created, blocked int64
-	err := q.QueryRowContext(ctx, `SELECT id, org_id, app_id, mode, COALESCE(external_ref,''), COALESCE(name,''),
-		COALESCE(email,''), COALESCE(phone,''), COALESCE(billing_legal_name,''), COALESCE(billing_gstin,''),
-		COALESCE(billing_line1,''), COALESCE(billing_line2,''), COALESCE(billing_city,''),
-		COALESCE(billing_state_code,''), COALESCE(billing_postal_code,''), COALESCE(billing_country,''), created_at,
-		COALESCE(blocked_at,0), COALESCE(blocked_reason,'')
-		FROM customers WHERE id = ?`, id).
-		Scan(&c.ID, &c.OrgID, &c.AppID, &c.Mode, &c.ExternalRef, &c.Name, &c.Email, &c.Phone, &c.Billing.LegalName,
-			&c.Billing.GSTIN, &c.Billing.Line1, &c.Billing.Line2, &c.Billing.City, &c.Billing.StateCode,
-			&c.Billing.PostalCode, &c.Billing.Country, &created, &blocked, &c.BlockedReason)
+	err := row.Scan(&c.ID, &c.OrgID, &c.AppID, &c.Mode, &c.ExternalRef, &c.Name, &c.Email, &c.Phone, &c.Billing.LegalName,
+		&c.Billing.GSTIN, &c.Billing.Line1, &c.Billing.Line2, &c.Billing.City, &c.Billing.StateCode,
+		&c.Billing.PostalCode, &c.Billing.Country, &created, &blocked, &c.BlockedReason)
 	if err != nil {
 		return Customer{}, notFound(err)
 	}
@@ -78,6 +77,11 @@ func GetCustomer(ctx context.Context, q Queryer, id string) (Customer, error) {
 		c.BlockedAt = fromMS(blocked)
 	}
 	return c, nil
+}
+
+// GetCustomer loads a customer by id.
+func GetCustomer(ctx context.Context, q Queryer, id string) (Customer, error) {
+	return scanCustomer(q.QueryRowContext(ctx, "SELECT "+customerCols+" FROM customers WHERE id = ?", id))
 }
 
 // SetCustomerBlock blocks the customer from paying (reason set) or unblocks

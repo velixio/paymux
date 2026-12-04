@@ -130,6 +130,14 @@ func newEnv(t *testing.T, db *store.DB, opts ...envOpt) *env {
 	mux := http.NewServeMux()
 	mux.Handle("/dashboard/", d)
 	mux.Handle("/setup", d.SetupHandler())
+	mux.Handle("POST /mcp", d.MCPHandler())
+	if o.OAuth != nil {
+		o.OAuth.UserActive = d.UserCanConnect
+		if o.OAuth.Now == nil {
+			o.OAuth.Now = clk.Now
+		}
+		o.OAuth.Routes(mux)
+	}
 	e := &env{t: t, db: db, box: box, core: svc, set: set, out: out, inv: inv, disp: disp, links: links, alerts: alertCenter, rec: reco, conn: conns, mail: rec, q: q, d: d, srv: httptest.NewServer(mux), clk: clk, tg: tg}
 	t.Cleanup(e.srv.Close)
 	e.c = e.client()

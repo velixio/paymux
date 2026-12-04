@@ -101,7 +101,7 @@ type timelineData struct {
 	Provider map[string]string
 	// Audit is the audit log of the payment (rows whose target is its ID).
 	// Users names dashboard users, by user ID; nil when the viewer may not
-	// read the audit log, and then a user reads as "a team member".
+	// read the audit log, and then a user reads as unknownActor.
 	Audit   []store.AuditRow
 	Users   map[string]string
 	FmtTime func(time.Time) string
@@ -114,6 +114,9 @@ const (
 	toneWarn = "warn"
 )
 
+// unknownActor reads for a user the viewer may not name.
+const unknownActor = "a team member"
+
 // who names an actor of the audit log for the "by" of a timeline row.
 func (in timelineData) who(actorType, actorID string) string {
 	switch actorType {
@@ -124,7 +127,7 @@ func (in timelineData) who(actorType, actorID string) string {
 		if in.Users != nil && actorID != "" {
 			return actorID
 		}
-		return "a team member"
+		return unknownActor
 	case "api_key":
 		return "your app (API)"
 	}
@@ -136,6 +139,11 @@ func (in timelineData) refundBy(rf store.Refund) string {
 	switch rf.InitiatedBy {
 	case "dashboard":
 		return in.who("user", rf.Actor)
+	case "mcp":
+		if u := in.who("user", rf.Actor); u != unknownActor {
+			return "via MCP (" + u + ")"
+		}
+		return "via MCP"
 	case "api":
 		return "your app (API)"
 	case "provider":

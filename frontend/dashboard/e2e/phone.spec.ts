@@ -39,6 +39,7 @@ test("on a phone every list fits the screen", async ({ page }) => {
     "users",
     "account",
     "providers",
+    "settings/ai-connections",
   ]) {
     await page.goto(`/dashboard/${path}`);
     await expect(

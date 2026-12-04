@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 	"strconv"
-	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -122,7 +121,9 @@ func beforeLedgerConstraints(t *testing.T, db *store.DB) func() error {
 	for _, dir := range []string{"sqlite", "postgres"} {
 		entries, _ := fs.ReadDir(migrations.FS, dir)
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), "0033_") {
+			// Everything from 0033 on is held back: later migrations (0065 rebuilds
+			// refunds and its triggers) assume 0033 ran first.
+			if e.Name() >= "0033_" {
 				continue
 			}
 			b, _ := fs.ReadFile(migrations.FS, dir+"/"+e.Name())

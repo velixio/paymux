@@ -43,6 +43,7 @@ import (
 	"github.com/velixio/paymux/internal/metrics"
 	"github.com/velixio/paymux/internal/migrations"
 	"github.com/velixio/paymux/internal/notify"
+	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/oidc"
 	"github.com/velixio/paymux/internal/outbound"
 	"github.com/velixio/paymux/internal/paylinks"
@@ -368,7 +369,7 @@ func (a *App) Start(ctx context.Context) error {
 	if err := rec.Register(q); err != nil {
 		return err
 	}
-	hk := housekeeping.New(housekeeping.Options{Core: svc,
+	hk := housekeeping.New(housekeeping.Options{Core: svc, DB: db,
 		Domains: housekeeping.NewDomainChecker(housekeeping.DomainOptions{DB: db, Alerts: alerts, Logger: a.log,
 			Fetch: housekeeping.DefaultFetch(a.cfg.Env == config.EnvDevelopment)}),
 		Silence: housekeeping.NewSilenceDetector(housekeeping.SilenceOptions{DB: db, Alerts: alerts, Logger: a.log})})
@@ -528,7 +529,9 @@ func (a *App) Start(ctx context.Context) error {
 		updater = selfupdate.New(selfupdate.Config{Repo: su.repo, Exe: su.exe, Current: func() string { return Version },
 			Restart: a.requestRestart, Logger: a.log})
 	}
-	dash, err := dashboard.New(dashboard.Options{Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
+	// OAuth for MCP clients: metadata, client registration, token and revocation.
+	oauthSrv := &oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log}
+	dash, err := dashboard.New(dashboard.Options{OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
 		Subscriptions: subs, PaymentLinks: links, Alerts: alertCenter, Location: a.cfg.Location,
@@ -536,6 +539,7 @@ func (a *App) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	oauthSrv.UserActive = dash.UserCanConnect // before the server starts serving
 	inv.SetPages(renderer)
 	subs.SetPages(renderer)
 	subs.SetTemplates(overlay)
@@ -545,6 +549,20 @@ func (a *App) Start(ctx context.Context) error {
 	srv.HandleFunc("GET /s/{id}", subs.ServeHosted)
 	srv.HandleFunc("POST /s/{id}", subs.SubmitBilling)
 	srv.HandleFunc("/dashboard/", dash.ServeHTTP)
+	oauthMux := http.NewServeMux()
+	oauthSrv.Routes(oauthMux)
+	for _, pattern := range []string{"GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp",
+		"GET /.well-known/oauth-authorization-server", "POST /oauth/register", "POST /oauth/token", "POST /oauth/revoke"} {
+		srv.HandleFunc(pattern, oauthMux.ServeHTTP)
+	}
+	// MCP over Streamable HTTP: POST only; no server-sent stream and no sessions.
+	srv.HandleFunc("POST /mcp", dash.MCPHandler().ServeHTTP)
+	for _, method := range []string{"GET", "DELETE"} {
+		srv.HandleFunc(method+" /mcp", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		})
+	}
 	// First-run setup: open only while there are no users (the token is in the log).
 	srv.HandleFunc("/setup", dash.SetupHandler().ServeHTTP)
 	// The API reference, rendered from docs/openapi.yaml: base host only.

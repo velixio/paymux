@@ -33,6 +33,7 @@ import (
 	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/jobs"
 	"github.com/velixio/paymux/internal/look"
+	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/oidc"
 	"github.com/velixio/paymux/internal/outbound"
 	"github.com/velixio/paymux/internal/paylinks"
@@ -137,6 +138,9 @@ type Options struct {
 	PaymentLinks *paylinks.Service
 	// Alerts keeps the ops alerts shown on the Alerts page and in the nav badge.
 	Alerts *alertcenter.Service
+	// OAuth is the OAuth authorization server whose consent page the dashboard
+	// serves (nil: no consent page).
+	OAuth *oauth.Server
 	// Location is the time zone of "today" and of date filters (default UTC),
 	// unless the time_zone setting picks another.
 	Location *time.Location
@@ -176,7 +180,9 @@ type Dashboard struct {
 	// roles resolves custom roles from the roles table (short TTL cache).
 	roles *authz.Cache
 
-	agentLimit *limiter // requests per agent token and minute
+	agentLimit   *limiter // requests per agent token and minute
+	mcpLimit     *limiter // requests per OAuth grant and minute
+	mcpAnonLimit *limiter // refused /mcp requests per client network and minute
 
 	dummyMu   sync.Mutex
 	dummyHash string
@@ -223,6 +229,8 @@ func New(o Options) (*Dashboard, error) {
 		secure: o.BaseURL.Scheme == "https"}
 	d.roles = authz.NewCache(d.loadRoles, rolesTTL, o.Now)
 	d.agentLimit = newLimiter(agentRequestsPerMinute, time.Minute)
+	d.mcpLimit = newLimiter(mcpRequestsPerMinute, time.Minute)
+	d.mcpAnonLimit = newLimiter(mcpAnonPerMinute, time.Minute)
 	d.routes()
 	d.SetupToken() // on a hub without users this logs the token that opens /setup
 	return d, nil
@@ -279,10 +287,17 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.recent(d.roleUpdate)))
 	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.recent(d.roleDelete)))
 
+	// AI connections: everyone with agent.connect sees their own; admins see all and set the policy.
+	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.aiConnPage))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.recent(d.aiConnRevoke)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.recent(d.aiConnIPAllow)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.recent(d.aiConnRefundCaps)))
+
 	d.routesPages()
 	d.updateRoutes()
 	d.routesSubscriptions()
 	d.routesAgent()
+	d.routesConsent()
 	m.HandleFunc("GET "+prefix+"/{section}", d.authed(authz.PaymentRead, d.section))
 }
 
@@ -390,6 +405,8 @@ type view struct {
 
 	// header: test/live toggle and where to come back to
 	Mode, Path string
+
+	Consent *consentView // the OAuth consent page
 
 	Page // page-specific data of the part-2 pages
 }
@@ -817,7 +834,7 @@ func (d *Dashboard) shell(r *http.Request, s *session, active, title string) vie
 }
 
 func (d *Dashboard) root(w http.ResponseWriter, r *http.Request, s *session) {
-	http.Redirect(w, r, prefix+"/overview", http.StatusSeeOther)
+	http.Redirect(w, r, d.afterSignIn(w, r), http.StatusSeeOther)
 }
 
 func (d *Dashboard) section(w http.ResponseWriter, r *http.Request, s *session) {

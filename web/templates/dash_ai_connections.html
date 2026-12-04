@@ -1,0 +1,62 @@
+{{define "title"}}AI connections - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<header class="settings-header">
+  <div><p class="eyebrow">Workspace</p><h1>AI connections</h1><p class="muted">AI apps that act for a user over MCP. Revoke one to end its access at once.</p></div>
+</header>
+{{template "dash_settings_nav" .}}
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="error settings-error" role="alert" tabindex="-1">{{.}}</p>{{end}}
+{{with .AIConn}}
+<section class="settings-section-heading"><div><p class="eyebrow">Connections</p><h2>{{if .IsAdmin}}Every active connection{{else}}Your active connections{{end}}</h2></div></section>
+{{if .Rows}}<div class="table-scroll"><table class="grid">
+<thead><tr><th>Client</th><th>Redirect host</th>{{if .ShowUser}}<th>User</th>{{end}}<th>Scopes</th><th>Mode</th><th>Apps</th><th>Created</th><th>Last used</th><th>Expires</th><th>Action</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td>{{.Client}}</td>
+<td>{{.RedirectHost}}</td>
+{{if $.AIConn.ShowUser}}<td>{{.User}}</td>{{end}}
+<td>{{.Scopes}}</td>
+<td>{{.Mode}}</td>
+<td>{{.Apps}}</td>
+<td>{{.Created}}</td>
+<td>{{.LastUsed}}{{with .LastIP}} <small class="muted">from {{.}}</small>{{end}}</td>
+<td>{{.Expires}}</td>
+<td><form class="inline" method="post" action="/dashboard/settings/ai-connections/{{.ID}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button class="linkbtn" type="submit">Revoke</button>
+</form></td>
+</tr>{{end}}
+</tbody>
+</table></div>
+{{else}}<p class="muted">No AI app is connected. Add this hub's MCP address in an AI app and approve the connection here.</p>{{end}}
+
+{{if .IsAdmin}}
+<section class="settings-section-heading"><div><p class="eyebrow">Network</p><h2>MCP IP allowlist</h2><p class="muted">When the list has entries, MCP calls from any other address are refused. Leave it empty to allow every address.</p></div></section>
+<section class="settings-panel">
+<form method="post" action="/dashboard/settings/ai-connections/ip-allow" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p>Your browser's IP: <code>{{.MyIP}}</code></p>
+{{if .IPWarn}}<p class="notice" role="status">This browser's IP is not on the list. MCP clients may connect from another address (claude.ai connects from Anthropic's servers).</p>{{end}}
+<label>Allowed addresses<textarea class="json wide" name="allow" rows="5" spellcheck="false" placeholder="203.0.113.0/24 office">{{.IPText}}</textarea><small class="muted">One entry per line: an address or CIDR, then an optional note.</small></label>
+<div class="settings-actions"><button class="btn" type="submit">Save allowlist</button></div>
+</form>
+</section>
+
+<section class="settings-section-heading"><div><p class="eyebrow">Refunds</p><h2>MCP refund caps</h2><p class="muted">The most an AI app may refund, per currency, in each refund and in 24 hours. A currency with no row cannot be refunded over MCP. Amounts are in major units, such as 50.00.</p></div></section>
+<section class="settings-panel">
+<form method="post" action="/dashboard/settings/ai-connections/refund-caps" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{range .CapRows}}<div class="settings-field-grid">
+<label>Currency<input class="field" name="currency" value="{{.Currency}}" maxlength="3" autocomplete="off" placeholder="USD"></label>
+<label>Per refund<input class="field" name="per_refund" value="{{.PerRefund}}" inputmode="decimal" autocomplete="off" placeholder="50.00"></label>
+<label>Per 24 hours<input class="field" name="daily" value="{{.Daily}}" inputmode="decimal" autocomplete="off" placeholder="500.00"></label>
+</div>{{end}}
+<p class="muted">The last row is empty so you can add a currency. Clear both amounts to remove one.</p>
+<div class="settings-actions"><button class="btn" type="submit">Save caps</button></div>
+</form>
+</section>
+{{end}}
+{{end}}
+{{template "dash_close" .}}{{end}}
