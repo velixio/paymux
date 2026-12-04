@@ -57,6 +57,7 @@ type DocFilter struct {
 	EntityID, AppID, Mode, Flag string
 	Q                           string // invoice number or buyer; matched as a literal, case-insensitive substring
 	From, To                    time.Time
+	AppIDs                      []string // when set, only documents of these apps
 }
 
 func (f DocFilter) where(afterID string) (string, []any) {
@@ -70,6 +71,9 @@ func (f DocFilter) where(afterID string) (string, []any) {
 	}
 	if f.AppID != "" {
 		add("app_id = ?", f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		add("app_id IN ("+placeholders(len(f.AppIDs))+")", anyStrings(f.AppIDs)...)
 	}
 	if f.Mode != "" {
 		add("mode = ?", f.Mode)

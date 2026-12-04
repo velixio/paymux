@@ -5,6 +5,9 @@ import "context"
 // SubFilter filters SearchSubscriptions.
 type SubFilter struct {
 	AppID, Mode, Status string
+	// OrgID, when set, keeps subscriptions of that org; AppIDs, when set, of those apps.
+	OrgID  string
+	AppIDs []string
 	// Search matches the subscription id or the customer's email, case-insensitively.
 	Search string
 }
@@ -17,8 +20,14 @@ func SearchSubscriptions(ctx context.Context, q Queryer, f SubFilter, afterID st
 		where += " AND " + cond
 		args = append(args, a...)
 	}
+	if f.OrgID != "" {
+		add("org_id = ?", f.OrgID)
+	}
 	if f.AppID != "" {
 		add("app_id = ?", f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		add("app_id IN ("+placeholders(len(f.AppIDs))+")", anyStrings(f.AppIDs)...)
 	}
 	if f.Mode != "" {
 		add("mode = ?", f.Mode)

@@ -238,6 +238,8 @@ type PaymentFilter struct {
 	// Flag keeps payments carrying this flag (fraud, card_testing, ...).
 	Flag     string
 	From, To time.Time
+	// AppIDs, when set, keeps payments of those apps (as well as AppID).
+	AppIDs []string
 }
 
 // likeEscape escapes LIKE wildcards in s.
@@ -257,6 +259,9 @@ func SearchPayments(ctx context.Context, q Queryer, f PaymentFilter, afterID str
 	}
 	if f.AppID != "" {
 		add("app_id = ?", f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		add("app_id IN ("+placeholders(len(f.AppIDs))+")", anyStrings(f.AppIDs)...)
 	}
 	if f.Mode != "" {
 		add("mode = ?", f.Mode)
