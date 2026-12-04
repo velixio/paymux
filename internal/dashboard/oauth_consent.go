@@ -144,7 +144,9 @@ func (d *Dashboard) consent(w http.ResponseWriter, r *http.Request, s *session) 
 		return
 	}
 	cv := &consentView{Client: req.client.Name, Host: redirectHost(req.redirectURI), Mode: d.mode(r, s), Params: req.params,
-		FirstTime: !slices.ContainsFunc(grants, func(g store.OAuthGrantRow) bool { return g.ClientID == req.client.ID })}
+		FirstTime: !slices.ContainsFunc(grants, func(g store.OAuthGrantRow) bool {
+			return g.ClientID == req.client.ID && g.RevokedAt.IsZero() && d.o.Now().Before(g.ExpiresAt)
+		})}
 	for _, sc := range allowed {
 		cv.Scopes = append(cv.Scopes, consentScope{Name: sc, Desc: consentScopeDesc[sc], Checked: sc == "read"})
 	}
@@ -164,6 +166,11 @@ func (d *Dashboard) consent(w http.ResponseWriter, r *http.Request, s *session) 
 // message for the error page.
 func (d *Dashboard) verifyAuthorize(r *http.Request, in url.Values) (consentRequest, string) {
 	const bad = "This connection request is not valid. Start again from the app."
+	for _, vs := range in { // RFC 6749 section 3.1: a parameter may not repeat
+		if len(vs) > 1 {
+			return consentRequest{}, bad
+		}
+	}
 	var client store.OAuthClientRow
 	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
 		client, err = store.GetOAuthClient(r.Context(), q, in.Get("client_id"))
@@ -184,7 +191,7 @@ func (d *Dashboard) verifyAuthorize(r *http.Request, in url.Values) (consentRequ
 	challenge, state := in.Get("code_challenge"), in.Get("state")
 	switch {
 	case in.Get("response_type") != "code",
-		len(challenge) < 43 || len(challenge) > 128,
+		!validChallenge(challenge),
 		in.Get("code_challenge_method") != "S256",
 		in.Get("resource") != base+"/mcp",
 		len(state) > maxStateLen:
@@ -332,7 +339,7 @@ func redirectHost(uri string) string {
 // allowFormTarget adds the origin of uri to the response's form-action.
 func allowFormTarget(h http.Header, uri string) {
 	u, err := url.Parse(uri)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || !oauth.StrictAuthority(u.Host) {
 		return
 	}
 	csp := h.Get("Content-Security-Policy")
@@ -351,4 +358,17 @@ func (d *Dashboard) UserCanConnect(ctx context.Context, userID string) (bool, er
 	}
 	actor := authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}
 	return authz.CanWith(d.roles, actor, authz.AgentConnect, authz.Resource{}), nil
+}
+
+// validChallenge is an S256 challenge: 43 characters of base64url.
+func validChallenge(c string) bool {
+	if len(c) != 43 {
+		return false
+	}
+	for _, r := range c {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }

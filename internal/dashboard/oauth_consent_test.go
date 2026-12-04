@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/notify"
 	"github.com/velixio/paymux/internal/oauth"
@@ -288,4 +289,109 @@ func TestConsentSignedOutReturnsAfterSignIn(t *testing.T) {
 			t.Errorf("after sign-in: %q, want %q", got, want)
 		}
 	})
+}
+
+func TestConsentPostNeedsCSRF(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		c := e.roleClient("admin")
+		for _, tok := range []string{"", "bogus"} {
+			form := authorizeQuery(nil)
+			form.Set("decision", "allow")
+			form.Set("mode", "live")
+			if tok != "" {
+				form.Set("csrf", tok)
+			}
+			r, _ := e.post(c, "/dashboard/oauth/authorize", form)
+			if r.StatusCode != 403 || r.Header.Get("Location") != "" {
+				t.Errorf("csrf %q: status %d", tok, r.StatusCode)
+			}
+		}
+		if n := e.count(`SELECT COUNT(*) FROM oauth_grants`); n != 0 {
+			t.Errorf("%d grants", n)
+		}
+	})
+}
+
+func TestConsentNextCookieOnlyReturnsToConsent(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		_, secret := e.seedUser("alice@example.com", "admin", true)
+		c := e.client()
+		e.login(c, "alice@example.com", secret)
+		for _, next := range []string{"/dashboard/users", "//evil.example", "https://evil.example/x", "/dashboard/oauth/authorizex"} {
+			u, _ := url.Parse(e.srv.URL + "/dashboard/")
+			c.Jar.SetCookies(u, []*http.Cookie{{Name: "pm_next", Value: next, Path: "/dashboard"}})
+			r, _ := e.get(c, "/dashboard/")
+			if got := r.Header.Get("Location"); got != "/dashboard/overview" {
+				t.Errorf("pm_next %q: landed on %q", next, got)
+			}
+		}
+	})
+}
+
+func TestConsentRefusesBadAuthorizeParams(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		c := e.roleClient("admin")
+		for name, q := range map[string]url.Values{
+			"long state":      authorizeQuery(map[string]string{"state": strings.Repeat("a", 513)}),
+			"short challenge": authorizeQuery(map[string]string{"code_challenge": consentChall[:42]}),
+			"long challenge":  authorizeQuery(map[string]string{"code_challenge": consentChall + "a"}),
+			"bad challenge":   authorizeQuery(map[string]string{"code_challenge": consentChall[:42] + "+"}),
+		} {
+			r, body := e.consentGet(c, q)
+			wantErrorPage(t, name, r, body)
+		}
+		for _, k := range []string{"client_id", "redirect_uri", "state", "resource", "code_challenge", "response_type"} {
+			q := authorizeQuery(nil)
+			q.Add(k, q.Get(k))
+			r, body := e.consentGet(c, q)
+			wantErrorPage(t, "repeated "+k, r, body)
+		}
+		if n := strings.Count(e.pageOKConsent(c), `value="read" checked disabled`); n != 1 {
+			t.Errorf("read checkbox not checked+disabled")
+		}
+	})
+}
+
+func (e *env) pageOKConsent(c *http.Client) string {
+	_, body := e.consentGet(c, authorizeQuery(nil))
+	return body
+}
+
+func TestConsentFirstTimeIgnoresRevokedAndExpiredGrants(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		c := e.roleClient("admin")
+		now := e.clk.Now()
+		g := store.OAuthGrantRow{ID: "ogr_old", OrgID: "org_default", UserID: "usr_admin", ClientID: "ocl_1", Mode: "live",
+			Scopes: []string{"read"}, CreatedAt: now, ExpiresAt: now.Add(-1), RevokedAt: time.Time{}}
+		put := func(g store.OAuthGrantRow) {
+			if err := db.Write(ctx, func(tx store.Tx) error { return store.InsertOAuthGrant(ctx, tx, g) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(g) // expired
+		g.ID, g.ExpiresAt, g.RevokedAt = "ogr_rev", now.Add(time.Hour), now
+		put(g) // revoked
+		if _, body := e.consentGet(c, authorizeQuery(nil)); !strings.Contains(body, "First time this app connects") {
+			t.Error("revoked and expired grants counted as a previous connection")
+		}
+		g.ID, g.RevokedAt = "ogr_live", time.Time{}
+		put(g)
+		if _, body := e.consentGet(c, authorizeQuery(nil)); strings.Contains(body, "First time this app connects") {
+			t.Error("an active grant was ignored")
+		}
+	})
+}
+
+func TestAllowFormTargetRefusesOddHosts(t *testing.T) {
+	for _, uri := range []string{"https://x.com;script-src/cb", "https://x.com,y/cb", "http://%6cocalhost/cb", "https://X.com/cb"} {
+		h := http.Header{"Content-Security-Policy": {"form-action 'self'; base-uri 'none'"}}
+		allowFormTarget(h, uri)
+		if got := h.Get("Content-Security-Policy"); got != "form-action 'self'; base-uri 'none'" {
+			t.Errorf("%s: %q", uri, got)
+		}
+	}
 }

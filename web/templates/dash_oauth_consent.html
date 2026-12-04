@@ -10,7 +10,7 @@
 {{range .Params}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
 {{end}}<fieldset>
 <legend>What it may do</legend>
-{{range .Scopes}}<label><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}> <strong>{{.Name}}</strong> <span class="muted">{{.Desc}}</span></label>
+{{range .Scopes}}<label><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked disabled{{end}}> <strong>{{.Name}}</strong> <span class="muted">{{.Desc}}</span></label>
 {{end}}<p class="muted">It can never do more than your role allows, and only in the mode and apps you choose here.</p>
 </fieldset>
 <fieldset>

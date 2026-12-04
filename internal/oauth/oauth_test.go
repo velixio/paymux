@@ -39,6 +39,14 @@ func TestValidateRedirectURI(t *testing.T) {
 		"http://localhost:99999/cb",
 		"http://localhost:0/cb",
 		"http://localhost:+80/cb",
+		"https://x.com;script-src/cb",
+		"https://x.com,y.com/cb",
+		"https://x.com'/cb",
+		"http://%6cocalhost/cb",
+		"https://cl%61ude.ai/cb",
+		"https://x_y.com/cb",
+		"http://[::1]x/cb",
+		"https://x.com:80a/cb",
 		"https://example.com/" + strings.Repeat("a", 2000),
 	}
 	for _, u := range ok {
