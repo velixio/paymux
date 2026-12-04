@@ -338,39 +338,3 @@ func TestAnalyticsRangeCap(t *testing.T) {
 		}
 	})
 }
-
-func TestEveryReadToolHasSchema(t *testing.T) {
-	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e, _ := consentEnv(t, db)
-		tok := e.mcpGrantIn("op@example.com", "live")
-		n := 0
-		for _, tool := range e.d.mcpTools() {
-			if tool.Name == "whoami" || tool.Scope == paymentsScope || tool.Scope == mcpRefundsScope {
-				continue
-			}
-			n++
-			var s struct {
-				Type                 string
-				AdditionalProperties *bool
-				Properties           map[string]any
-				Required             []string
-			}
-			if err := json.Unmarshal(tool.Input, &s); err != nil || s.Type != "object" || s.AdditionalProperties == nil || *s.AdditionalProperties || s.Properties == nil {
-				t.Errorf("%s: schema %s", tool.Name, tool.Input)
-			}
-			if tool.Scope != "read" || tool.Action == "" || tool.Mutates {
-				t.Errorf("%s: scope %q action %q mutates %v", tool.Name, tool.Scope, tool.Action, tool.Mutates)
-			}
-			args := `{"nonsense":1}`
-			for _, r := range s.Required {
-				args = `{"` + r + `":"x","nonsense":1}`
-			}
-			if out, isErr := e.mcpTool(tok, tool.Name, args); !isErr || out["error"] != "invalid_request" {
-				t.Errorf("%s with an unknown argument = %v", tool.Name, out)
-			}
-		}
-		if n != 14 {
-			t.Errorf("%d read tools, want 14", n)
-		}
-	})
-}

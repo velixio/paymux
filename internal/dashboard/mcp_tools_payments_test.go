@@ -1,11 +1,13 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -122,23 +124,16 @@ func TestMCPMarkFraudAndBlock(t *testing.T) {
 		_, tok, _ := e.mcpGrant("op@example.com", "operator", "read", "payments")
 
 		out, isErr := e.mcpTool(tok, "mark_fraud", `{"payment_id":"pay_x"}`)
-		if isErr || !strings.Contains(fmt.Sprint(out["flags"]), "fraud") || auditCount(t, db, "payment.fraud_mark") != 1 || auditCount(t, db, "mcp.mark_fraud.requested") != 1 {
+		if isErr || !strings.Contains(fmt.Sprint(out["flags"]), "fraud") || auditCount(t, db, "payment.fraud_mark") != 1 ||
+			auditCount(t, db, "mcp.mark_fraud.requested") != 1 || auditCount(t, db, "mcp.mark_fraud") != 1 {
 			t.Fatalf("mark_fraud: %v", out)
-		}
-		out, isErr = e.mcpTool(tok, "unmark_fraud", `{"payment_id":"pay_x"}`)
-		if isErr || strings.Contains(fmt.Sprint(out["flags"]), "fraud") || auditCount(t, db, "payment.fraud_unmark") != 1 {
-			t.Fatalf("unmark_fraud: %v", out)
 		}
 		if out, isErr = e.mcpTool(tok, "mark_fraud", `{"payment_id":"nope"}`); !isErr || out["error"] != "not_found" {
 			t.Fatalf("missing: %v", out)
 		}
-		if out, isErr = e.mcpTool(tok, "block_customer", `{"customer_id":"cus_a"}`); isErr || out["blocked"] != true || auditCount(t, db, "customer.block") != 1 || auditCount(t, db, "mcp.block_customer.requested") != 1 {
+		if out, isErr = e.mcpTool(tok, "block_customer", `{"customer_id":"cus_a"}`); isErr || out["blocked"] != true || auditCount(t, db, "customer.block") != 1 || auditCount(t, db, "mcp.block_customer.requested") != 1 || auditCount(t, db, "mcp.block_customer") != 1 {
 			t.Fatalf("block: %v", out)
 		}
-		if out, isErr = e.mcpTool(tok, "unblock_customer", `{"customer_id":"cus_a"}`); isErr || out["blocked"] != false || auditCount(t, db, "customer.unblock") != 1 {
-			t.Fatalf("unblock: %v", out)
-		}
-
 		// A grant limited to one app cannot reach the other app's objects: not_found, no audit.
 		tok2 := e.mcpGrantApps("narrow@example.com", app.ID)
 		before := auditCount(t, db, "mcp.mark_fraud.requested")
@@ -163,7 +158,7 @@ func TestMCPPaymentToolsHiddenWithoutScope(t *testing.T) {
 		}
 		_, tok2, _ := e.mcpGrant("op2@example.com", "operator", "read", "payments")
 		_, body, _ = e.mcpCall(tok2, "", rpcList)
-		for _, n := range []string{"approve_payment", "reject_payment", "sync_payment", "mark_fraud", "unmark_fraud", "block_customer", "unblock_customer"} {
+		for _, n := range []string{"approve_payment", "reject_payment", "sync_payment", "mark_fraud", "block_customer"} {
 			if !strings.Contains(body, `"`+n+`"`) {
 				t.Errorf("%s missing from tools/list", n)
 			}
@@ -185,6 +180,129 @@ func TestMCPPaymentToolsHiddenForViewerRole(t *testing.T) {
 		}
 		if out, isErr := e.mcpTool(tok, "mark_fraud", `{"payment_id":"x"}`); !isErr || out["error"] != "insufficient_scope" {
 			t.Fatalf("viewer call: %v", out)
+		}
+	})
+}
+
+// An AI client may add safeguards but never remove them: no tool clears a
+// fraud tag or a customer block, so approve stays a person's call.
+func TestMCPCannotClearFraudOrBlock(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		app := e.seedApp("alpha")
+		p := e.seedReviewPayment("pay_g", app.ID, `["declined_cards"]`)
+		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds")
+		_, body, _ := e.mcpCall(tok, "", rpcList)
+		for _, n := range []string{"unmark_fraud", "unblock_customer"} {
+			if strings.Contains(body, n) {
+				t.Errorf("%s offered: %s", n, body)
+			}
+			_, raw, _ := e.mcpCall(tok, "", fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{"payment_id":"pay_g","customer_id":"x"}}}`, n))
+			if !strings.Contains(raw, "unknown tool") {
+				t.Errorf("%s call: %s", n, raw)
+			}
+		}
+		if out, isErr := e.mcpTool(tok, "mark_fraud", `{"payment_id":"pay_g"}`); isErr {
+			t.Fatalf("mark_fraud: %v", out)
+		}
+		now := e.getPayment("pay_g")
+		out, isErr := e.mcpTool(tok, "approve_payment", fmt.Sprintf(`{"payment_id":"pay_g","expected_version":%d}`, now.Version))
+		if !isErr || out["error"] != "needs_human" {
+			t.Fatalf("approve after mark_fraud (was v%d): %v", p.Version, out)
+		}
+	})
+}
+
+func (e *env) getPayment(id string) store.Payment {
+	e.t.Helper()
+	var p store.Payment
+	if err := e.db.Read(ctx, func(q store.Querier) (err error) { p, err = store.GetPayment(ctx, q, id); return }); err != nil {
+		e.t.Fatal(err)
+	}
+	return p
+}
+
+func TestMCPRejectSyncAndInvalidState(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		syncer := &paymentSyncStub{}
+		e, _ := consentEnv(t, db)
+		e.d.o.PaymentSync = syncer
+		app := e.seedApp("alpha")
+		_, tok, _ := e.mcpGrant("op@example.com", "operator", "read", "payments")
+
+		// approve of a payment that is not held for review
+		ok := e.seedPayment("pay_done", app.ID, "live", "succeeded", "ORD-D", 9900, e.clk.Now())
+		out, isErr := e.mcpTool(tok, "approve_payment", fmt.Sprintf(`{"payment_id":"pay_done","expected_version":%d}`, ok.Version))
+		if !isErr || out["error"] != "invalid_state" {
+			t.Fatalf("approve of a succeeded payment: %v", out)
+		}
+
+		// sync
+		sp := e.seedPayment("pay_sync", app.ID, "live", "failed", "ORD-S", 11800, e.clk.Now())
+		e.seedAttempt(store.Attempt{ID: "att_sync", Mode: "live", PaymentID: sp.ID, ProviderAccountID: "pa_rzp",
+			ProviderRef: "ref_sync", ProviderOrderID: "order_sync", ProviderPaymentID: "pay_failed", Status: "failed"})
+		out, isErr = e.mcpTool(tok, "sync_payment", fmt.Sprintf(`{"payment_id":"pay_sync","expected_version":%d}`, sp.Version))
+		if isErr || len(syncer.called()) != 1 || auditCount(t, db, "mcp.sync_payment") != 1 || auditCount(t, db, "mcp.sync_payment.requested") != 1 {
+			t.Fatalf("sync: %v %v", out, syncer.called())
+		}
+
+		// reject: a held payment with an authorized, uncaptured card
+		// (no attempt on record, so core has no provider hold to void)
+		rp := e.seedPayment("pay_rej", app.ID, "live", "needs_review", "ORD-R", 9900, e.clk.Now())
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payments SET flags = '["held"]' WHERE id = ?`, rp.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		out, isErr = e.mcpTool(tok, "reject_payment", fmt.Sprintf(`{"payment_id":"pay_rej","expected_version":%d}`, rp.Version))
+		if isErr || out["status"] != "canceled" || auditCount(t, db, "mcp.reject_payment") != 1 || auditCount(t, db, "mcp.reject_payment.requested") != 1 {
+			t.Fatalf("reject: %v", out)
+		}
+	})
+}
+
+// Every tool declares a strict object schema, a scope and an action that fit
+// what it does, and refuses unknown arguments.
+func TestEveryMCPToolHasSchema(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds")
+		for _, tool := range e.d.mcpTools() {
+			if tool.Name == "whoami" {
+				continue
+			}
+			var s struct {
+				Type                 string
+				AdditionalProperties *bool
+				Properties           map[string]any
+				Required             []string
+			}
+			if err := json.Unmarshal(tool.Input, &s); err != nil || s.Type != "object" || s.AdditionalProperties == nil || *s.AdditionalProperties || s.Properties == nil {
+				t.Errorf("%s: schema %s", tool.Name, tool.Input)
+			}
+			if tool.Action == "" {
+				t.Errorf("%s: no action", tool.Name)
+			}
+			if tool.Mutates && tool.Scope == "read" {
+				t.Errorf("%s mutates but has scope read", tool.Name)
+			}
+			if tool.Scope == "read" && tool.Mutates {
+				t.Errorf("%s: read tool mutates", tool.Name)
+			}
+			if tool.Scope == paymentsScope && (tool.Action != authz.PaymentCancel || !tool.Mutates) {
+				t.Errorf("%s: payment tool action %q mutates %v", tool.Name, tool.Action, tool.Mutates)
+			}
+			if tool.Name == "create_refund" && tool.Action != authz.RefundCreate {
+				t.Errorf("create_refund action %q", tool.Action)
+			}
+			args := `{"nonsense":1}`
+			for _, r := range s.Required {
+				args = `{"` + r + `":"x","nonsense":1}`
+			}
+			if out, isErr := e.mcpTool(tok, tool.Name, args); !isErr || out["error"] != "invalid_request" {
+				t.Errorf("%s with an unknown argument = %v", tool.Name, out)
+			}
 		}
 	})
 }

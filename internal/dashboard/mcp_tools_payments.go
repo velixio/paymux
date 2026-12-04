@@ -16,7 +16,10 @@ import (
 // The payment action tools do what the dashboard's buttons and the agent API
 // do, through the same core calls, as the user behind the grant. Each is
 // audited with a "mcp.<tool>.requested" entry before anything is done; the
-// core writes its own entry for the change.
+// core writes its own entry for the change, and a "mcp.<tool>" entry follows a
+// success. There is deliberately no tool to clear a fraud tag or unblock a
+// customer: those flags make approve a person's call, and an AI client may add
+// safeguards but never remove them.
 
 const paymentsScope = "payments"
 
@@ -28,10 +31,8 @@ func (d *Dashboard) paymentTools() []mcp.Tool {
 			"Rejects a payment held with an authorized, uncaptured card (voids it). Needs the version from get_payment."),
 		d.toolPaymentAction("sync_payment", "sync",
 			"Fetches the latest status of a payment from its provider and applies it. Needs the version from get_payment."),
-		d.toolSetFraud("mark_fraud", true, "Tags a payment as fraud. Refund it and block the customer separately if needed."),
-		d.toolSetFraud("unmark_fraud", false, "Removes the fraud tag from a payment."),
-		d.toolSetBlocked("block_customer", true, "Blocks a customer: they cannot start a payment, and a payment of theirs that succeeds goes to review."),
-		d.toolSetBlocked("unblock_customer", false, "Unblocks a customer so they can pay again."),
+		d.toolMarkFraud(),
+		d.toolBlockCustomer(),
 	}
 }
 
@@ -45,6 +46,14 @@ func (d *Dashboard) mcpRecord(ctx context.Context, c mcp.Caller, action, target 
 	return d.o.DB.Write(ctx, func(tx store.Tx) error {
 		return audit.Record(ctx, tx, audit.Entry{OrgID: c.OrgID, Actor: mcpActor(c), Action: action, Target: target, After: after, IP: c.IP})
 	})
+}
+
+// mcpOutcome audits a done action. The action is already done and its
+// requested entry is written, so a failure here is logged, not reported.
+func (d *Dashboard) mcpOutcome(ctx context.Context, c mcp.Caller, name, target string, after map[string]any) {
+	if err := d.mcpRecord(ctx, c, "mcp."+name, target, after); err != nil {
+		d.o.Logger.Error("dashboard: mcp audit of an outcome", "tool", name, "target", target, "err", err)
+	}
 }
 
 func mcpActor(c mcp.Caller) audit.Actor { return audit.Actor{Type: audit.ActorUser, ID: c.UserID} }
@@ -149,6 +158,8 @@ func (d *Dashboard) toolPaymentAction(name, verb, desc string) mcp.Tool {
 			}
 		}
 		switch {
+		case errors.Is(err, core.ErrNotFound):
+			return nil, mcpNotFound("payment")
 		case errors.Is(err, core.ErrNeedsHuman):
 			return nil, needsHuman
 		case errors.Is(err, core.ErrVersionChanged):
@@ -160,11 +171,14 @@ func (d *Dashboard) toolPaymentAction(name, verb, desc string) mcp.Tool {
 			d.o.Logger.Error("dashboard: mcp action", "verb", verb, "payment", p.ID, "err", err)
 			return nil, &mcp.ToolError{Code: "internal", Message: "the action failed; read the payment again before retrying, as the provider may have acted"}
 		}
+		d.mcpOutcome(ctx, c, name, p.ID, map[string]any{"from_version": p.Version})
 		return d.mcpPaymentResult(ctx, p.ID)
 	})
 }
 
-func (d *Dashboard) toolSetFraud(name string, fraud bool, desc string) mcp.Tool {
+func (d *Dashboard) toolMarkFraud() mcp.Tool {
+	const name = "mark_fraud"
+	desc := "Tags a payment as fraud. Refund it and block the customer separately if needed. A fraud tag can only be removed on the dashboard."
 	schema := mcpSchema([]string{"payment_id"}, map[string]any{"payment_id": strProp("the payment id")})
 	return paymentTool(name, desc, schema, func(ctx context.Context, c mcp.Caller, args json.RawMessage) (any, error) {
 		var a struct {
@@ -180,17 +194,20 @@ func (d *Dashboard) toolSetFraud(name string, fraud bool, desc string) mcp.Tool 
 		if err := d.mcpRecord(ctx, c, "mcp."+name+".requested", p.ID, map[string]any{"version": p.Version}); err != nil {
 			return nil, mcpAuditFailed(err, d)
 		}
-		if _, err := d.o.Core.SetFraud(ctx, mcpActor(c), p.ID, fraud); err != nil {
+		if _, err := d.o.Core.SetFraud(ctx, mcpActor(c), p.ID, true); err != nil {
 			if errors.Is(err, core.ErrNotFound) {
 				return nil, mcpNotFound("payment")
 			}
 			return nil, err
 		}
+		d.mcpOutcome(ctx, c, name, p.ID, map[string]any{"from_version": p.Version})
 		return d.mcpPaymentResult(ctx, p.ID)
 	})
 }
 
-func (d *Dashboard) toolSetBlocked(name string, blocked bool, desc string) mcp.Tool {
+func (d *Dashboard) toolBlockCustomer() mcp.Tool {
+	const name = "block_customer"
+	desc := "Blocks a customer: they cannot start a payment, and a payment of theirs that succeeds goes to review. Unblocking is only possible on the dashboard."
 	schema := mcpSchema([]string{"customer_id"}, map[string]any{"customer_id": strProp("the customer id")})
 	return paymentTool(name, desc, schema, func(ctx context.Context, c mcp.Caller, args json.RawMessage) (any, error) {
 		var a struct {
@@ -218,13 +235,14 @@ func (d *Dashboard) toolSetBlocked(name string, blocked bool, desc string) mcp.T
 		if err := d.mcpRecord(ctx, c, "mcp."+name+".requested", cu.ID, map[string]any{}); err != nil {
 			return nil, mcpAuditFailed(err, d)
 		}
-		changed, err := d.o.Core.SetCustomerBlocked(ctx, mcpActor(c), cu.ID, blocked)
+		changed, err := d.o.Core.SetCustomerBlocked(ctx, mcpActor(c), cu.ID, true)
 		if err != nil {
 			if errors.Is(err, core.ErrNotFound) {
 				return nil, mcpNotFound("customer")
 			}
 			return nil, err
 		}
-		return map[string]any{"customer_id": cu.ID, "blocked": blocked, "changed": changed}, nil
+		d.mcpOutcome(ctx, c, name, cu.ID, map[string]any{})
+		return map[string]any{"customer_id": cu.ID, "blocked": true, "changed": changed}, nil
 	})
 }
