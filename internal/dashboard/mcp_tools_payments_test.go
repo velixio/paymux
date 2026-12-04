@@ -191,7 +191,7 @@ func TestMCPCannotClearFraudOrBlock(t *testing.T) {
 		e, _ := consentEnv(t, db)
 		app := e.seedApp("alpha")
 		p := e.seedReviewPayment("pay_g", app.ID, `["declined_cards"]`)
-		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds")
+		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds", "logs", "audit")
 		_, body, _ := e.mcpCall(tok, "", rpcList)
 		for _, n := range []string{"unmark_fraud", "unblock_customer"} {
 			if strings.Contains(body, n) {
@@ -267,7 +267,7 @@ func TestMCPRejectSyncAndInvalidState(t *testing.T) {
 func TestEveryMCPToolHasSchema(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e, _ := consentEnv(t, db)
-		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds")
+		_, tok, _ := e.mcpGrant("op@example.com", "admin", "read", "payments", "refunds", "logs", "audit")
 		for _, tool := range e.d.mcpTools() {
 			if tool.Name == "whoami" {
 				continue
@@ -298,7 +298,7 @@ func TestEveryMCPToolHasSchema(t *testing.T) {
 			}
 			args := `{"nonsense":1}`
 			for _, r := range s.Required {
-				args = `{"` + r + `":"x","nonsense":1}`
+				args = strings.Replace(args, `{`, `{"`+r+`":"x",`, 1)
 			}
 			if out, isErr := e.mcpTool(tok, tool.Name, args); !isErr || out["error"] != "invalid_request" {
 				t.Errorf("%s with an unknown argument = %v", tool.Name, out)

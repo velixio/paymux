@@ -40,7 +40,7 @@ func (d *Dashboard) mcpBase() string {
 // mcpTools are the tools /mcp offers; each carries the scope and the action
 // its user's role must still grant.
 func (d *Dashboard) mcpTools() []mcp.Tool {
-	return append(append(append([]mcp.Tool{d.toolWhoami()}, d.readTools()...), d.paymentTools()...), d.refundTools()...)
+	return append(append(append(append([]mcp.Tool{d.toolWhoami()}, d.readTools()...), d.paymentTools()...), d.refundTools()...), d.adminTools()...)
 }
 
 func (d *Dashboard) toolWhoami() mcp.Tool {

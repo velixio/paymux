@@ -61,3 +61,51 @@ func PurgeAudit(ctx context.Context, tx Tx, orgID string, before time.Time, limi
 	n, err := res.RowsAffected()
 	return int(n), err
 }
+
+// AuditPage selects one page of an org's audit rows, newest first by (at, id).
+// Action and Target match exactly; Since is inclusive; a non-zero Before is a
+// keyset cursor: only rows older than (Before, BeforeID).
+type AuditPage struct {
+	OrgID, Action, Target string
+	Since, Before         time.Time
+	BeforeID              string
+}
+
+// PageAudit returns up to limit rows of the page described by f.
+func PageAudit(ctx context.Context, q Queryer, f AuditPage, limit int) ([]AuditRow, error) {
+	query := `SELECT id, org_id, actor_type, COALESCE(actor_id,''), action, COALESCE(target,''),
+		COALESCE(before,''), COALESCE(after,''), COALESCE(ip,''), at FROM audit_log WHERE org_id = ?`
+	args := []any{f.OrgID}
+	add := func(cond string, a ...any) {
+		query += " AND " + cond
+		args = append(args, a...)
+	}
+	if f.Action != "" {
+		add("action = ?", f.Action)
+	}
+	if f.Target != "" {
+		add("target = ?", f.Target)
+	}
+	if !f.Since.IsZero() {
+		add("at >= ?", ms(f.Since))
+	}
+	if !f.Before.IsZero() {
+		add("(at < ? OR (at = ? AND id < ?))", ms(f.Before), ms(f.Before), f.BeforeID)
+	}
+	rows, err := q.QueryContext(ctx, query+" ORDER BY at DESC, id DESC LIMIT ?", append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditRow
+	for rows.Next() {
+		var r AuditRow
+		var at int64
+		if err := rows.Scan(&r.ID, &r.OrgID, &r.ActorType, &r.ActorID, &r.Action, &r.Target, &r.Before, &r.After, &r.IP, &at); err != nil {
+			return nil, err
+		}
+		r.At = fromMS(at)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
