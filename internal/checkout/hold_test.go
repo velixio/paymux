@@ -633,3 +633,80 @@ func TestHoldApproveWaitsForAnAsynchronousCapture(t *testing.T) {
 		}
 	})
 }
+
+// A capture the provider confirms only after the approval stopped waiting
+// keeps the approval: the payment waits with FlagApproveOnCapture, and the
+// snapshot that confirms the capture (a webhook, a sync) finishes it, so the
+// operator clicks Approve once.
+func TestHoldApprovalFinishesWhenTheCaptureIsConfirmedLater(t *testing.T) {
+	defer checkout.SetCaptureConfirmWaits([]time.Duration{time.Millisecond})()
+	eachHold(t, func(t *testing.T, e *env) {
+		by := e.clk.Now().Add(48 * time.Hour)
+		p, st := e.flaggedHold("pay_1", by)
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureLater = true })
+		user := audit.Actor{Type: audit.ActorUser, ID: "usr_1"}
+		got, err := e.core.ApproveReview(ctx, user, p.ID)
+		if err != nil || got.Status != "needs_review" || !core.ApprovalPending(got) {
+			t.Fatalf("approve before the capture is confirmed: %v %+v", err, got)
+		}
+		// Approving again while the provider still confirms changes nothing.
+		if got, err = e.core.ApproveReview(ctx, user, p.ID); err != nil || !core.ApprovalPending(got) {
+			t.Fatalf("second approve: %v %+v", err, got)
+		}
+		paid := authorized("pay_1", by)
+		paid.Status, paid.RawStatus = connector.PaymentSucceeded, "paid"
+		e.setPayment(st.Attempt.ProviderRef, paid)
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		got = e.get(p.ID)
+		if got.Status != "succeeded" || got.AmountReceived != p.Amount || core.ApprovalPending(got) || got.HasFlag(core.FlagApproveOnCapture) {
+			t.Fatalf("after the capture is confirmed: %+v", got)
+		}
+		if n := e.emittedCount(p.ID, "payment.succeeded"); n != 1 {
+			t.Fatalf("payment.succeeded events %d, want 1", n)
+		}
+		// A later look at the same paid payment approves nothing twice.
+		if err := e.sync(st); err != nil {
+			t.Fatal(err)
+		}
+		if n := e.emittedCount(p.ID, "payment.succeeded"); n != 1 {
+			t.Fatalf("payment.succeeded events after a resync %d, want 1", n)
+		}
+		if n := e.count("SELECT COUNT(*) FROM audit_log WHERE target = ? AND action = ? AND actor_id = ?", p.ID, "payment.approve_requested", "usr_1"); n != 1 {
+			t.Fatalf("approve_requested entries by the user %d, want 1", n)
+		}
+		if n := e.count("SELECT COUNT(*) FROM audit_log WHERE target = ? AND action = ?", p.ID, "payment.approve"); n != 1 {
+			t.Fatalf("approve entries %d, want 1", n)
+		}
+	})
+}
+
+// A rejection while the approval waits for the capture wins: the payment is
+// not approved when the provider's answer comes.
+func TestHoldRejectWhileAnApprovalWaitsCancelsIt(t *testing.T) {
+	defer checkout.SetCaptureConfirmWaits([]time.Duration{time.Millisecond})()
+	eachHold(t, func(t *testing.T, e *env) {
+		p, _ := e.flaggedHold("pay_1", e.clk.Now().Add(48*time.Hour))
+		e.fake.Holds(func(h *fakeconn.HoldState) { h.CaptureLater = true })
+		if _, err := e.core.ApproveReview(ctx, audit.System, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.core.RejectReview(ctx, audit.System, p.ID)
+		if err != nil || got.Status != "canceled" || core.ApprovalPending(got) {
+			t.Fatalf("reject: %v %+v", err, got)
+		}
+	})
+}
+
+func (e *env) emittedCount(objectID, typ string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := 0
+	for _, ev := range e.events {
+		if ev.ObjectID == objectID && ev.Type == typ {
+			n++
+		}
+	}
+	return n
+}

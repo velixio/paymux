@@ -383,7 +383,7 @@ func (d *Dashboard) agentPaymentAction(verb string) agentHandler {
 		case "approve":
 			_, err = d.o.Core.ApproveReviewGuarded(ctx, c.actor(), p.ID, core.ReviewGuard{Version: expect, HumanOnly: true})
 			if errors.Is(err, core.ErrInvalidState) {
-				agentError(w, http.StatusConflict, "invalid_state", "only a payment held for review can be approved, and a held one only once the provider confirms the capture")
+				agentError(w, http.StatusConflict, "invalid_state", "only a payment held for review can be approved")
 				return
 			}
 		case "reject":

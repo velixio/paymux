@@ -190,13 +190,14 @@ var eventSteps = map[string]struct{ title, tone string }{
 
 // auditSteps names what an operator (or Paymux) did to the payment.
 var auditSteps = map[string]struct{ title, tone string }{
-	"payment.approve":      {"Approved", tonePass},
-	"payment.reject":       {"Rejected and voided", toneFail},
-	"payment.cancel":       {"Canceled", toneNone},
-	"payment.fraud_mark":   {"Tagged as fraud", toneFail},
-	"payment.fraud_unmark": {"Fraud tag removed", toneNone},
-	"payment.risk_block":   {"Blocked before charge", toneFail},
-	"payment.risk_allow":   {"Checkout allowed", tonePass},
+	"payment.approve":           {"Approved", tonePass},
+	"payment.approve_requested": {"Approved, waiting for the provider to confirm the capture", tonePass},
+	"payment.reject":            {"Rejected and voided", toneFail},
+	"payment.cancel":            {"Canceled", toneNone},
+	"payment.fraud_mark":        {"Tagged as fraud", toneFail},
+	"payment.fraud_unmark":      {"Fraud tag removed", toneNone},
+	"payment.risk_block":        {"Blocked before charge", toneFail},
+	"payment.risk_allow":        {"Checkout allowed", tonePass},
 }
 
 // eventReason reads the reason an event's data gives, "" when none.

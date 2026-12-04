@@ -20,6 +20,10 @@ type HoldState struct {
 	// CaptureStale makes Capture settle the payment but answer it as it was
 	// (authorized), as a provider that captures asynchronously does.
 	CaptureStale bool
+	// CaptureLater makes Capture leave the payment authorized and answer it
+	// so: the provider confirms the capture only later (a webhook, a fetch),
+	// after the test settles the scripted payment.
+	CaptureLater bool
 	// Hold is what HoldState reports; HoldErr fails HoldState and SetHold.
 	Hold    connector.HoldState
 	HoldErr error
@@ -58,6 +62,13 @@ func (c *HoldConn) Capture(_ context.Context, ref connector.PaymentRef) (connect
 	c.st.hold.CaptureCalls = append(c.st.hold.CaptureCalls, ref)
 	if c.st.hold.CaptureErr != nil {
 		return connector.PaymentSnapshot{}, c.st.hold.CaptureErr
+	}
+	if c.st.hold.CaptureLater {
+		snap, ok := c.st.Payments[ref.ProviderRef]
+		if !ok {
+			return connector.PaymentSnapshot{}, connector.ErrNotFound
+		}
+		return snap, nil
 	}
 	if c.st.hold.CaptureStale {
 		before, ok := c.st.Payments[ref.ProviderRef]
