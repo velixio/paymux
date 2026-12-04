@@ -345,7 +345,7 @@ func TestEveryReadToolHasSchema(t *testing.T) {
 		tok := e.mcpGrantIn("op@example.com", "live")
 		n := 0
 		for _, tool := range e.d.mcpTools() {
-			if tool.Name == "whoami" {
+			if tool.Name == "whoami" || tool.Scope == paymentsScope {
 				continue
 			}
 			n++
