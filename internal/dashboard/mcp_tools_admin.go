@@ -13,8 +13,9 @@ import (
 )
 
 // The logs and audit tools answer what the dashboard's Logs and Audit pages
-// show to a role holding the same action: org-wide, not narrowed by the
-// grant's mode or apps.
+// show to a role holding the same action: not narrowed by the grant's mode
+// (both modes are shown). A grant limited to some apps sees only those apps'
+// log rows, and audit is refused to it.
 
 const (
 	logsScope  = "logs"

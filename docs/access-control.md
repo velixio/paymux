@@ -1,6 +1,6 @@
 # Access control
 
-Roles, API key scopes, payouts, logs, key rotation, single sign-on and agent tokens.
+Roles, API key scopes, payouts, logs, key rotation, single sign-on and agent tokens. To connect an AI client over OAuth (the `agent.connect` action), see [Connecting an AI client (MCP)](mcp.md).
 
 - **Roles.** `admin`, `operator` and `viewer` are built in. Admins create custom roles on the dashboard's Roles page by ticking actions, and assign them on the Users page; the user and role management actions stay with admins. Every change is audited.
 - **API key scopes.** A key may be limited to `payments:read`, `payments:write`, `refunds:read`, `refunds:write`, `subscriptions:read`, `subscriptions:write` and `invoices:read`, `payouts:read` and `payouts:write` (`x:write` includes `x:read`). A missing scope answers 403 `insufficient_scope`; keys without scopes have all of them except the payouts ones, which must be listed: sending money out is always a deliberate grant. Create scoped keys on the app's Keys tab or with `paymux app key --app SLUG --scopes payments:read,refunds:write`; `docs/openapi.yaml` lists the scope of each operation.

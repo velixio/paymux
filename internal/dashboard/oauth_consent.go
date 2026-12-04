@@ -43,7 +43,7 @@ var consentScopeDesc = map[string]string{
 	"read":     "Read payments, refunds, customers, disputes, subscriptions, invoices and apps.",
 	"logs":     "Read the hub's logs, for live and test mode alike.",
 	"audit":    "Read the org's audit log, for live and test mode alike; needs all apps.",
-	"payments": "Approve, reject and sync payments.",
+	"payments": "Approve, reject and sync payments; tag payments as fraud; block customers.",
 	"refunds":  "Create refunds.",
 }
 
