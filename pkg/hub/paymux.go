@@ -21,6 +21,7 @@ import (
 	"github.com/velixio/paymux/docs"
 	"github.com/velixio/paymux/internal/alertcenter"
 	"github.com/velixio/paymux/internal/apidocs"
+	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/checkout"
 	"github.com/velixio/paymux/internal/clientip"
 	"github.com/velixio/paymux/internal/config"
@@ -43,6 +44,7 @@ import (
 	"github.com/velixio/paymux/internal/metrics"
 	"github.com/velixio/paymux/internal/migrations"
 	"github.com/velixio/paymux/internal/notify"
+	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/oidc"
 	"github.com/velixio/paymux/internal/outbound"
 	"github.com/velixio/paymux/internal/paylinks"
@@ -545,6 +547,24 @@ func (a *App) Start(ctx context.Context) error {
 	srv.HandleFunc("GET /s/{id}", subs.ServeHosted)
 	srv.HandleFunc("POST /s/{id}", subs.SubmitBilling)
 	srv.HandleFunc("/dashboard/", dash.ServeHTTP)
+	// OAuth for MCP clients: metadata, client registration, token and revocation.
+	oauthRoles := authz.NewCache(func(ctx context.Context) (map[authz.Role][]authz.Action, error) { return customRoleActions(ctx, db) }, 5*time.Second, nil)
+	oauthMux := http.NewServeMux()
+	(&oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log,
+		UserActive: func(ctx context.Context, userID string) (bool, error) {
+			u, err := db.UserByID(ctx, userID)
+			if errors.Is(err, store.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil || u.Disabled {
+				return false, err
+			}
+			return authz.CanWith(oauthRoles, authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}, authz.AgentConnect, authz.Resource{}), nil
+		}}).Routes(oauthMux)
+	for _, pattern := range []string{"GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp",
+		"GET /.well-known/oauth-authorization-server", "POST /oauth/register", "POST /oauth/token", "POST /oauth/revoke"} {
+		srv.HandleFunc(pattern, oauthMux.ServeHTTP)
+	}
 	// First-run setup: open only while there are no users (the token is in the log).
 	srv.HandleFunc("/setup", dash.SetupHandler().ServeHTTP)
 	// The API reference, rendered from docs/openapi.yaml: base host only.
@@ -742,4 +762,27 @@ func ipLookup(cfg config.Config) iprep.Looker {
 		return chain[0]
 	}
 	return chain
+}
+
+// customRoleActions is the actions of every custom role (built-in roles are
+// not read from the table).
+func customRoleActions(ctx context.Context, db *store.DB) (map[authz.Role][]authz.Action, error) {
+	rows, err := db.ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[authz.Role][]authz.Action{}
+	for _, r := range rows {
+		if r.Builtin {
+			continue
+		}
+		var acts []authz.Action
+		for _, a := range r.Actions {
+			if authz.ValidAction(authz.Action(a)) {
+				acts = append(acts, authz.Action(a))
+			}
+		}
+		out[authz.Role(r.Name)] = acts
+	}
+	return out, nil
 }
