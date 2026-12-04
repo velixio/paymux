@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -318,6 +319,9 @@ func TestIPAllowlist(t *testing.T) {
 		if w := e.post("/oauth/revoke", url.Values{"token": {"x"}}, "203.0.113.5:1"); w.Code != 403 {
 			t.Errorf("revoke outside: %d", w.Code)
 		}
+		if w := e.post("/oauth/register", url.Values{}, "203.0.113.5:1"); w.Code != 403 {
+			t.Errorf("register outside: %d", w.Code)
+		}
 	})
 }
 
@@ -358,4 +362,111 @@ func TestMetadataDocuments(t *testing.T) {
 	if w.Code != 200 || decode(t, w)["token_endpoint"] != "https://h/oauth/token" {
 		t.Errorf("as metadata: %d %s", w.Code, w.Body.String())
 	}
+}
+
+func TestRegisterLimitsPerNetworkAndGlobal(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		reg := func(remote string) int {
+			req := httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"redirect_uris":["https://x.example/cb"]}`))
+			req.RemoteAddr = remote
+			w := httptest.NewRecorder()
+			e.mux.ServeHTTP(w, req)
+			return w.Code
+		}
+		for i := 0; i < 20; i++ {
+			if c := reg("[2001:db8:1:2::1]:1"); c != 201 {
+				t.Fatalf("v6 registration %d: %d", i, c)
+			}
+		}
+		if c := reg("[2001:db8:1:2:ffff::9]:1"); c != 429 {
+			t.Errorf("same /64: %d", c)
+		}
+		if c := reg("[2001:db8:1:3::1]:1"); c != 201 {
+			t.Errorf("other /64: %d", c)
+		}
+		// 21 used so far; fill the global ceiling from distinct addresses.
+		for i := 0; i < registerGlobal-21; i++ {
+			if c := reg("10.1." + itoa(i/250) + "." + itoa(i%250+1) + ":1"); c != 201 {
+				t.Fatalf("global fill %d: %d", i, c)
+			}
+		}
+		if c := reg("192.0.2.1:1"); c != 429 {
+			t.Errorf("past the global ceiling: %d", c)
+		}
+		e.now = e.now.Add(time.Hour + time.Second)
+		if c := reg("192.0.2.1:1"); c != 201 {
+			t.Errorf("after the window: %d", c)
+		}
+		e.s.mu.Lock()
+		n := len(e.s.regTimes)
+		e.s.mu.Unlock()
+		if n != 1 {
+			t.Errorf("idle entries kept: %d", n)
+		}
+	})
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
+
+func TestTokenEdgeCases(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		other := e.post("/oauth/token", url.Values{"grant_type": {"authorization_code"}, "code": {e.code()},
+			"code_verifier": {verif}, "redirect_uri": {redir}, "client_id": {"cl_other"}, "resource": {"https://h/mcp"}}, "")
+		wantErr(t, other, 400, "invalid_grant")
+
+		e.active = false
+		wantErr(t, e.exchange(e.code(), "https://h/mcp"), 400, "invalid_grant")
+		e.active = true
+
+		big := e.post("/oauth/token", url.Values{"grant_type": {"authorization_code"}, "code": {strings.Repeat("a", 100<<10)}}, "")
+		if big.Code != 400 && big.Code != 413 {
+			t.Errorf("oversized body: %d", big.Code)
+		}
+
+		// a replayed code revokes the grant it made
+		code := e.code()
+		if w := e.exchange(code, "https://h/mcp"); w.Code != 200 {
+			t.Fatalf("exchange: %d", w.Code)
+		}
+		if e.grantRevoked() {
+			t.Fatal("revoked too early")
+		}
+		wantErr(t, e.exchange(code, "https://h/mcp"), 400, "invalid_grant")
+		if !e.grantRevoked() {
+			t.Error("code replay did not revoke the grant")
+		}
+	})
+}
+
+func TestRefreshReuseWithWrongClientStillRevokes(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		old := decode(t, e.exchange(e.code(), "https://h/mcp"))["refresh_token"].(string)
+		if w := e.refresh(old); w.Code != 200 {
+			t.Fatalf("refresh: %d", w.Code)
+		}
+		w := e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {old}, "client_id": {"cl_other"}}, "")
+		wantErr(t, w, 400, "invalid_grant")
+		if !e.grantRevoked() || len(e.alerts.kind) != 1 {
+			t.Errorf("revoked=%v alerts=%v", e.grantRevoked(), e.alerts.kind)
+		}
+	})
+}
+
+func TestRegisterRejectsTooManyRedirectURIs(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		uris := make([]string, 11)
+		for i := range uris {
+			uris[i] = "https://x.example/cb" + strconv.Itoa(i)
+		}
+		b, _ := json.Marshal(map[string]any{"redirect_uris": uris})
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, httptest.NewRequest("POST", "/oauth/register", strings.NewReader(string(b))))
+		if w.Code != 400 || decode(t, w)["error"] != "invalid_redirect_uri" {
+			t.Errorf("11 uris: %d %s", w.Code, w.Body.String())
+		}
+	})
 }

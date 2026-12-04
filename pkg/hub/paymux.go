@@ -21,7 +21,6 @@ import (
 	"github.com/velixio/paymux/docs"
 	"github.com/velixio/paymux/internal/alertcenter"
 	"github.com/velixio/paymux/internal/apidocs"
-	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/checkout"
 	"github.com/velixio/paymux/internal/clientip"
 	"github.com/velixio/paymux/internal/config"
@@ -531,18 +530,7 @@ func (a *App) Start(ctx context.Context) error {
 			Restart: a.requestRestart, Logger: a.log})
 	}
 	// OAuth for MCP clients: metadata, client registration, token and revocation.
-	oauthRoles := authz.NewCache(func(ctx context.Context) (map[authz.Role][]authz.Action, error) { return customRoleActions(ctx, db) }, 5*time.Second, nil)
-	oauthSrv := &oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log,
-		UserActive: func(ctx context.Context, userID string) (bool, error) {
-			u, err := db.UserByID(ctx, userID)
-			if errors.Is(err, store.ErrNotFound) {
-				return false, nil
-			}
-			if err != nil || u.Disabled {
-				return false, err
-			}
-			return authz.CanWith(oauthRoles, authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}, authz.AgentConnect, authz.Resource{}), nil
-		}}
+	oauthSrv := &oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log}
 	dash, err := dashboard.New(dashboard.Options{OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
@@ -551,6 +539,7 @@ func (a *App) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	oauthSrv.UserActive = dash.UserCanConnect // before the server starts serving
 	inv.SetPages(renderer)
 	subs.SetPages(renderer)
 	subs.SetTemplates(overlay)
@@ -763,27 +752,4 @@ func ipLookup(cfg config.Config) iprep.Looker {
 		return chain[0]
 	}
 	return chain
-}
-
-// customRoleActions is the actions of every custom role (built-in roles are
-// not read from the table).
-func customRoleActions(ctx context.Context, db *store.DB) (map[authz.Role][]authz.Action, error) {
-	rows, err := db.ListRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[authz.Role][]authz.Action{}
-	for _, r := range rows {
-		if r.Builtin {
-			continue
-		}
-		var acts []authz.Action
-		for _, a := range r.Actions {
-			if authz.ValidAction(authz.Action(a)) {
-				acts = append(acts, authz.Action(a))
-			}
-		}
-		out[authz.Role(r.Name)] = acts
-	}
-	return out, nil
 }

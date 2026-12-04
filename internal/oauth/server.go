@@ -24,7 +24,8 @@ type Alerter interface {
 }
 
 const (
-	registerLimit  = 20
+	registerLimit  = 20  // per network (an IPv4 address or an IPv6 /64) an hour
+	registerGlobal = 200 // across all networks an hour
 	registerWindow = time.Hour
 )
 
@@ -44,6 +45,10 @@ type Server struct {
 
 	mu       sync.Mutex
 	regTimes map[string][]time.Time
+	regAll   []time.Time
+
+	orgMu sync.Mutex
+	org   string
 }
 
 func (s *Server) now() time.Time {
@@ -94,35 +99,46 @@ func oauthError(w http.ResponseWriter, status int, code, desc string) {
 	writeJSON(w, status, body)
 }
 
-// allowRegistration counts one registration from ip; false once the hourly
-// limit is spent.
+// allowRegistration counts one registration from the network of ip; false
+// once its hourly limit or the global one is spent.
 func (s *Server) allowRegistration(ip string) bool {
 	now := s.now()
+	key := clientip.Group(ip)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.regTimes == nil {
 		s.regTimes = map[string][]time.Time{}
 	}
-	for k, ts := range s.regTimes { // drop idle addresses
+	recent := func(ts []time.Time) []time.Time {
+		kept := make([]time.Time, 0, len(ts))
+		for _, t := range ts {
+			if now.Sub(t) < registerWindow {
+				kept = append(kept, t)
+			}
+		}
+		return kept
+	}
+	for k, ts := range s.regTimes { // drop idle networks
 		if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= registerWindow {
 			delete(s.regTimes, k)
 		}
 	}
-	kept := s.regTimes[ip][:0:0]
-	for _, t := range s.regTimes[ip] {
-		if now.Sub(t) < registerWindow {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= registerLimit {
-		s.regTimes[ip] = kept
+	s.regAll = recent(s.regAll)
+	kept := recent(s.regTimes[key])
+	if len(kept) >= registerLimit || len(s.regAll) >= registerGlobal {
+		s.regTimes[key] = kept
 		return false
 	}
-	s.regTimes[ip] = append(kept, now)
+	s.regTimes[key] = append(kept, now)
+	s.regAll = append(s.regAll, now)
 	return true
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := s.hubOrg(w, r)
+	if !ok || !s.CheckIP(w, r, orgID) {
+		return
+	}
 	ip := clientip.From(r, s.TrustedProxies)
 	if !s.allowRegistration(ip) {
 		oauthError(w, http.StatusTooManyRequests, "too_many_requests", "too many registrations from this address")
@@ -204,7 +220,17 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "body must be form encoded")
 		return
 	}
-	orgID, ok := s.orgForCheck(w, r)
+	grantOf := func(ctx context.Context, q store.Querier) (string, error) { return "", store.ErrNotFound }
+	switch r.PostForm.Get("grant_type") {
+	case "authorization_code":
+		grantOf = func(ctx context.Context, q store.Querier) (string, error) {
+			c, err := store.OAuthCodeByHash(ctx, q, hashOf(r.PostForm.Get("code")))
+			return c.GrantID, err
+		}
+	case "refresh_token":
+		grantOf = tokenGrant(hashOf(r.PostForm.Get("refresh_token")))
+	}
+	orgID, ok := s.ipOrg(w, r, grantOf)
 	if !ok || !s.CheckIP(w, r, orgID) {
 		return
 	}
@@ -232,14 +258,48 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// orgForCheck is the hub's single org, for the IP allowlist.
-func (s *Server) orgForCheck(w http.ResponseWriter, r *http.Request) (string, bool) {
+func tokenGrant(hash string) func(context.Context, store.Querier) (string, error) {
+	return func(ctx context.Context, q store.Querier) (string, error) {
+		t, err := store.OAuthTokenByHash(ctx, q, hash)
+		return t.GrantID, err
+	}
+}
+
+// ipOrg is the org whose allowlist applies: the org of the grant the request
+// names when it is known, else the hub's single org.
+func (s *Server) ipOrg(w http.ResponseWriter, r *http.Request, grantOf func(context.Context, store.Querier) (string, error)) (string, bool) {
+	var org string
+	_ = s.DB.Read(r.Context(), func(q store.Querier) error {
+		id, err := grantOf(r.Context(), q)
+		if err != nil {
+			return nil
+		}
+		if g, err := store.GetOAuthGrant(r.Context(), q, id); err == nil {
+			org = g.OrgID
+		}
+		return nil
+	})
+	if org != "" {
+		return org, true
+	}
+	return s.hubOrg(w, r)
+}
+
+// hubOrg is the hub's single org, cached once found; it serves the IP
+// allowlist where no grant is known yet.
+func (s *Server) hubOrg(w http.ResponseWriter, r *http.Request) (string, bool) {
+	s.orgMu.Lock()
+	defer s.orgMu.Unlock()
+	if s.org != "" {
+		return s.org, true
+	}
 	org, err := s.DB.FirstOrgID(r.Context())
 	if err != nil {
 		s.logger().Error("oauth: resolve org", "err", err.Error())
 		oauthError(w, http.StatusInternalServerError, "server_error", "")
 		return "", false
 	}
+	s.org = org
 	return org, true
 }
 
@@ -315,16 +375,35 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	// The code is burned first and for good, whatever else fails.
-	var row store.OAuthCodeRow
+	var (
+		row      store.OAuthCodeRow
+		replayed bool
+	)
 	err := s.DB.Write(ctx, func(tx store.Tx) (err error) {
 		row, err = store.UseOAuthCode(ctx, tx, hashOf(code), s.now())
-		return
+		if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		// A used code came back (RFC 6749 4.1.2): revoke the grant it made, and commit.
+		used, err := store.OAuthCodeByHash(ctx, tx, hashOf(code))
+		if errors.Is(err, store.ErrNotFound) {
+			return grantErr("unknown or used code")
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := store.RevokeOAuthGrant(ctx, tx, used.GrantID, "system", s.now()); err != nil {
+			return err
+		}
+		replayed = true
+		return nil
 	})
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, grantErr("unknown or used code")
-	}
 	if err != nil {
 		return nil, err
+	}
+	if replayed {
+		s.logger().Warn("oauth: authorization code reused, grant revoked")
+		return nil, grantErr("unknown or used code")
 	}
 	if !s.now().Before(row.ExpiresAt) {
 		return nil, grantErr("code expired")
@@ -377,9 +456,6 @@ func (s *Server) exchangeRefresh(r *http.Request) (map[string]any, error) {
 			if err != nil {
 				return err
 			}
-			if g.ClientID != clientID {
-				return grantErr("client mismatch")
-			}
 			if _, err := store.RevokeOAuthGrant(ctx, tx, g.ID, "system", s.now()); err != nil {
 				return err
 			}
@@ -427,11 +503,11 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "body must be form encoded")
 		return
 	}
-	orgID, ok := s.orgForCheck(w, r)
+	raw := r.PostForm.Get("token")
+	orgID, ok := s.ipOrg(w, r, tokenGrant(hashOf(raw)))
 	if !ok || !s.CheckIP(w, r, orgID) {
 		return
 	}
-	raw := r.PostForm.Get("token")
 	if raw == "" {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "token is required")
 		return

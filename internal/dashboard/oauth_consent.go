@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -336,4 +337,18 @@ func allowFormTarget(h http.Header, uri string) {
 	}
 	csp := h.Get("Content-Security-Policy")
 	h.Set("Content-Security-Policy", strings.Replace(csp, "form-action 'self'", "form-action 'self' "+u.Scheme+"://"+u.Host, 1))
+}
+
+// UserCanConnect reports whether the user exists, is enabled and holds a role
+// with agent.connect, resolving roles through the dashboard's own cache.
+func (d *Dashboard) UserCanConnect(ctx context.Context, userID string) (bool, error) {
+	u, err := d.o.DB.UserByID(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || u.Disabled {
+		return false, err
+	}
+	actor := authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}
+	return authz.CanWith(d.roles, actor, authz.AgentConnect, authz.Resource{}), nil
 }

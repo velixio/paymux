@@ -375,3 +375,17 @@ func DeleteExpiredOAuth(ctx context.Context, tx Tx, now time.Time) (int, error) 
 	}
 	return total, nil
 }
+
+// OAuthCodeByHash returns the code whether or not it was used, or ErrNotFound.
+// It lets a replayed code be traced to its grant.
+func OAuthCodeByHash(ctx context.Context, q Queryer, hash string) (OAuthCodeRow, error) {
+	var c OAuthCodeRow
+	var expires, used int64
+	err := q.QueryRowContext(ctx, `SELECT hash, grant_id, redirect_uri, code_challenge, expires_at, used_at FROM oauth_codes WHERE hash = ?`, hash).
+		Scan(&c.Hash, &c.GrantID, &c.RedirectURI, &c.CodeChallenge, &expires, &used)
+	if err != nil {
+		return OAuthCodeRow{}, notFound(err)
+	}
+	c.ExpiresAt, c.UsedAt = fromMS(expires), timeOrZero(used)
+	return c, nil
+}
