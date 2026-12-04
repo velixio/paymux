@@ -79,6 +79,7 @@ At consent the user picks the mode (live or test) and either all apps of the org
 of them. A connection never sees other modes or apps; list tools filter, get tools answer
 not found.
 
+- Logs and audit have no mode column: they are org-wide operational records covering both modes, whatever mode the connection has. `list_logs` on a connection with an app list returns only rows of those apps (no process-wide or app-less rows); `list_audit` has no app column and is refused for a connection with an app list.
 - "All apps" includes apps created after consent. *(My call: that is what "all"
   means on the page; a user who wants a fixed set picks the list.)*
 - List tools query across the granted apps in one store query (the dashboard's lists

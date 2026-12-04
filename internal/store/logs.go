@@ -132,6 +132,9 @@ type LogFilter struct {
 	// only with IncludeUnscoped.
 	OrgID           string
 	IncludeUnscoped bool
+	// AppIDs, when not empty, keeps only rows whose app_id is one of them;
+	// rows with no app are excluded.
+	AppIDs []string
 }
 
 // escapeLike escapes LIKE wildcards in s for a pattern with ESCAPE '\'.
@@ -151,6 +154,9 @@ func (f LogFilter) where() (string, []any) {
 		} else {
 			add("org_id = ?", f.OrgID)
 		}
+	}
+	if len(f.AppIDs) > 0 {
+		add("app_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(f.AppIDs)), ",")+")", anyStrings(f.AppIDs)...)
 	}
 	if !f.From.IsZero() {
 		add("at >= ?", ms(f.From))

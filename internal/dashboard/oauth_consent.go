@@ -38,8 +38,8 @@ const (
 // consentScopeDesc is the one-line description of each scope.
 var consentScopeDesc = map[string]string{
 	"read":     "Read payments, refunds, customers, disputes, subscriptions, invoices and apps.",
-	"logs":     "Read the hub's logs.",
-	"audit":    "Read the audit log.",
+	"logs":     "Read the hub's logs, for live and test mode alike.",
+	"audit":    "Read the org's audit log, for live and test mode alike; needs all apps.",
 	"payments": "Approve, reject and sync payments.",
 	"refunds":  "Create refunds.",
 }

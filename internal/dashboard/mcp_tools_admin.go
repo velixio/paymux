@@ -110,7 +110,10 @@ func (d *Dashboard) toolListLogs() mcp.Tool {
 			if d.logsDisabled() {
 				return nil, &mcp.ToolError{Code: "unavailable", Message: "the error log in the database is not available on this instance"}
 			}
-			sf := store.LogFilter{OrgID: c.OrgID, IncludeUnscoped: true, Level: a.Level, From: since,
+			// An all-apps grant sees what the Logs page shows; a grant on apps sees only
+			// those apps' rows, never process-wide or app-less ones.
+			c.AppIDs = dedupe(c.AppIDs)
+			sf := store.LogFilter{OrgID: c.OrgID, IncludeUnscoped: len(c.AppIDs) == 0, AppIDs: c.AppIDs, Level: a.Level, From: since,
 				BeforeAt: cur.CreatedAt, BeforeID: cur.ID, Limit: limit + 1}
 			var rows []store.LogRow
 			if err := d.o.LogDB.Read(ctx, func(q store.Querier) (err error) { rows, err = store.SearchLogs(ctx, q, sf); return }); err != nil {
@@ -163,6 +166,9 @@ func (d *Dashboard) toolListAudit() mcp.Tool {
 			}
 			if err := mcpDecode(args, &a); err != nil {
 				return nil, err
+			}
+			if len(c.AppIDs) > 0 {
+				return nil, &mcp.ToolError{Code: "forbidden", Message: "the audit log is org-wide; connect with all apps to read it"}
 			}
 			limit, cur, err := a.resolve()
 			if err != nil {

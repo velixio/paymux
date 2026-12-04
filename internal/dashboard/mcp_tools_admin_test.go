@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
 )
@@ -42,8 +43,8 @@ func TestListLogsNeedsScopeAndRole(t *testing.T) {
 		if out, isErr := e.mcpTool(noScope, "list_logs", ""); !isErr || out["error"] != "insufficient_scope" {
 			t.Errorf("without the logs scope: %v", out)
 		}
-		_, viewer, _ := e.mcpGrant("v@example.com", "operator", "read", "logs")
-		if out, isErr := e.mcpTool(viewer, "list_logs", ""); !isErr || out["error"] == nil {
+		_, operator, _ := e.mcpGrant("v@example.com", "operator", "read", "logs")
+		if out, isErr := e.mcpTool(operator, "list_logs", ""); !isErr || out["error"] != "insufficient_scope" {
 			t.Errorf("operator: %v", out)
 		}
 		_, tok, _ := e.mcpGrant("b@example.com", "admin", "read", "logs")
@@ -107,8 +108,8 @@ func TestListAuditFilters(t *testing.T) {
 		if out, isErr := e.mcpTool(noScope, "list_audit", ""); !isErr || out["error"] != "insufficient_scope" {
 			t.Errorf("without the audit scope: %v", out)
 		}
-		_, viewer, _ := e.mcpGrant("v@example.com", "operator", "read", "audit")
-		if out, isErr := e.mcpTool(viewer, "list_audit", ""); !isErr || out["error"] == nil {
+		_, operator, _ := e.mcpGrant("v@example.com", "operator", "read", "audit")
+		if out, isErr := e.mcpTool(operator, "list_audit", ""); !isErr || out["error"] != "insufficient_scope" {
 			t.Errorf("operator: %v", out)
 		}
 		_, tok, _ := e.mcpGrant("b@example.com", "admin", "read", "audit")
@@ -160,4 +161,54 @@ func TestListAuditFilters(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAdminToolsRespectTheConnectionsApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		l := logsOf(t, db)
+		e, _ := consentEnv(t, db)
+		e.d.o.LogDB = l
+		mk := func(id, app, org string, m int) store.LogRow {
+			return store.LogRow{ID: id, At: logT0.Add(time.Duration(m) * time.Minute), Level: "error", Kind: "app", Component: "c", Msg: id, AppID: app, OrgID: org}
+		}
+		if err := l.Write(ctx, func(tx store.Tx) error {
+			return store.InsertLogs(ctx, tx, []store.LogRow{mk("log_a", "app_a", store.DefaultOrgID, 0), mk("log_b", "app_b", store.DefaultOrgID, 1),
+				mk("log_n", "", store.DefaultOrgID, 2), mk("log_u", "", "", 3)})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		scoped := e.mcpGrantAppsScopes("s@example.com", []string{"read", "logs", "audit"}, "app_a")
+		out, isErr := e.mcpTool(scoped, "list_logs", "")
+		if isErr || strings.Join(rowIDs(t, out, "logs"), ",") != "log_a" {
+			t.Errorf("scoped logs: %v", out)
+		}
+		if out, isErr := e.mcpTool(scoped, "list_audit", ""); !isErr || out["error"] != "forbidden" || !strings.Contains(fmt.Sprint(out["message"]), "connect with all apps") {
+			t.Errorf("scoped audit: %v", out)
+		}
+		_, all, _ := e.mcpGrant("al@example.com", "admin", "read", "logs")
+		out, _ = e.mcpTool(all, "list_logs", "")
+		if got := strings.Join(rowIDs(t, out, "logs"), ","); got != "log_u,log_n,log_b,log_a" {
+			t.Errorf("all-apps logs: %s", got)
+		}
+	})
+}
+
+// mcpGrantAppsScopes seeds an admin whose grant has the scopes and an app list.
+func (e *env) mcpGrantAppsScopes(email string, scopes []string, appIDs ...string) string {
+	e.t.Helper()
+	uid, _ := e.seedUser(email, "admin", true)
+	now := e.clk.Now()
+	access, ah := oauth.NewToken(oauth.AccessPrefix)
+	gid := "ogr_" + strings.Split(email, "@")[0]
+	err := e.db.Write(ctx, func(tx store.Tx) error {
+		if err := store.InsertOAuthGrant(ctx, tx, store.OAuthGrantRow{ID: gid, OrgID: store.DefaultOrgID, UserID: uid, ClientID: "ocl_1",
+			Scopes: scopes, Mode: "live", AppIDs: appIDs, CreatedAt: now, ExpiresAt: now.Add(90 * 24 * time.Hour)}); err != nil {
+			return err
+		}
+		return store.InsertOAuthToken(ctx, tx, store.OAuthTokenRow{Hash: ah, GrantID: gid, Kind: "access", ExpiresAt: now.Add(oauth.AccessTTL)})
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return access
 }
