@@ -127,7 +127,7 @@ func (d *Dashboard) mcpRefundPolicy(ctx context.Context, tx store.Tx, c mcp.Call
 		return &mcp.ToolError{Code: "over_cap",
 			Message: "this refund is over the per-refund cap of " + moneyText(perCap, currency) + " set for MCP; a person can make it on the dashboard"}
 	}
-	used, err := store.SumMCPRefunds(ctx, tx, p.OrgID, currency, d.o.Now().Add(-mcpRefundWindow))
+	used, err := store.SumMCPRefunds(ctx, tx, p.OrgID, p.Mode, currency, d.o.Now().Add(-mcpRefundWindow))
 	if err != nil {
 		return err
 	}

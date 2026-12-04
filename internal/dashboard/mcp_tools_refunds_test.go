@@ -272,23 +272,65 @@ func TestMCPRefundDailyCapConcurrent(t *testing.T) {
 		var mu sync.Mutex
 		okN := 0
 		var codes []any
-		for _, args := range []string{argA, argB} {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				out, isErr := e.mcpTool(tok, "create_refund", args)
-				mu.Lock()
-				defer mu.Unlock()
-				if !isErr {
-					okN++
-				} else {
-					codes = append(codes, out["error"])
-				}
-			}()
+		// Hold the org+currency counter lock while both calls start, so both
+		// are waiting on it when it is released: the cap check must serialise them.
+		err := db.Write(ctx, func(tx store.Tx) error {
+			if err := store.LockMCPRefundCounter(ctx, tx, store.DefaultOrgID, "INR"); err != nil {
+				return err
+			}
+			for _, args := range []string{argA, argB} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					out, isErr := e.mcpTool(tok, "create_refund", args)
+					mu.Lock()
+					defer mu.Unlock()
+					if !isErr {
+						okN++
+					} else {
+						codes = append(codes, out["error"])
+					}
+				}()
+			}
+			time.Sleep(500 * time.Millisecond)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 		wg.Wait()
 		if okN != 1 || len(codes) != 1 || codes[0] != "over_daily_cap" || mcpRefundCount(t, db) != 1 {
 			t.Fatalf("succeeded %d, errors %v, refunds %d", okN, codes, mcpRefundCount(t, db))
 		}
 	})
+}
+
+// A test-mode refund does not use up the live cap.
+func TestMCPRefundCapIsPerMode(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, app, tok := refundEnv(t, db)
+		e.seedRefundable("pay_a", app.ID)
+		e.setCaps(`{"INR":10000}`, `{"INR":10000}`)
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO refunds (id, org_id, app_id, mode, payment_id, attempt_id, amount, currency, status, provider_ref, initiated_by, created_at, updated_at)
+				VALUES ('ref_t', ?, ?, 'test', 'p', 'att', 9000, 'INR', 'pending', 'ref_t', 'mcp', ?, ?)`,
+				store.DefaultOrgID, app.ID, e.clk.Now().UnixMilli(), e.clk.Now().UnixMilli())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if out, isErr := e.mcpTool(tok, "create_refund", e.refundArgs("pay_a", 6000, "k1")); isErr {
+			t.Fatalf("a test-mode refund used up the live cap: %v", out)
+		}
+	})
+}
+
+func TestTimelineRefundByMCP(t *testing.T) {
+	in := timelineData{Users: map[string]string{"usr_1": "op@example.com"}}
+	if got := in.refundBy(store.Refund{InitiatedBy: "mcp", Actor: "usr_1"}); got != "via MCP (op@example.com)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := (timelineData{}).refundBy(store.Refund{InitiatedBy: "mcp"}); got != "via MCP" {
+		t.Fatalf("got %q", got)
+	}
 }

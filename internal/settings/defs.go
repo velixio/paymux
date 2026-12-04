@@ -392,6 +392,9 @@ func currencyCaps(raw json.RawMessage) error {
 	if err := decodeStrict(raw, &m); err != nil {
 		return err
 	}
+	if m == nil {
+		return fmt.Errorf("must be an object, not null")
+	}
 	for k, v := range m {
 		if !currencyCodeRE.MatchString(k) {
 			return fmt.Errorf("%q is not a currency code of three capital letters", k)

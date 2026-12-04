@@ -136,6 +136,11 @@ func (in timelineData) refundBy(rf store.Refund) string {
 	switch rf.InitiatedBy {
 	case "dashboard":
 		return in.who("user", rf.Actor)
+	case "mcp":
+		if u := in.who("user", rf.Actor); u != "a team member" {
+			return "via MCP (" + u + ")"
+		}
+		return "via MCP"
 	case "api":
 		return "your app (API)"
 	case "provider":

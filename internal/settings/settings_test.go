@@ -302,7 +302,7 @@ func TestCurrencyCapsValidator(t *testing.T) {
 					t.Errorf("%s=%s: %v", key, ok, err)
 				}
 			}
-			for _, bad := range []string{`{"usd":1}`, `{"USD":-1}`, `[1]`, `{"USD":1.5}`, `{"USD":"5"}`, `{"USD":1000000000001}`, `{"US":1}`, `{"USDX":1}`} {
+			for _, bad := range []string{`{"usd":1}`, `{"USD":-1}`, `[1]`, `null`, `"x"`, `{"USD":1.5}`, `{"USD":"5"}`, `{"USD":1000000000001}`, `{"US":1}`, `{"USDX":1}`} {
 				if err := s.SetOrg(ctx, admin, store.DefaultOrgID, key, json.RawMessage(bad)); !errors.Is(err, settings.ErrInvalid) {
 					t.Errorf("%s=%s: want ErrInvalid, got %v", key, bad, err)
 				}

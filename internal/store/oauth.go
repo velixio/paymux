@@ -341,12 +341,12 @@ func LockMCPRefundCounter(ctx context.Context, tx Tx, orgID, currency string) er
 }
 
 // SumMCPRefunds totals the amounts of the org's MCP-initiated refunds in the
-// currency created at or after since, counting pending and succeeded ones.
-func SumMCPRefunds(ctx context.Context, q Queryer, orgID, currency string, since time.Time) (int64, error) {
+// mode and currency created at or after since, counting pending and succeeded ones.
+func SumMCPRefunds(ctx context.Context, q Queryer, orgID, mode, currency string, since time.Time) (int64, error) {
 	var sum sql.NullInt64
 	err := q.QueryRowContext(ctx, `SELECT SUM(amount) FROM refunds
-		WHERE org_id = ? AND currency = ? AND initiated_by = 'mcp' AND status IN ('pending','succeeded') AND created_at >= ?`,
-		orgID, currency, ms(since)).Scan(&sum)
+		WHERE org_id = ? AND mode = ? AND currency = ? AND initiated_by = 'mcp' AND status IN ('pending','succeeded') AND created_at >= ?`,
+		orgID, mode, currency, ms(since)).Scan(&sum)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}

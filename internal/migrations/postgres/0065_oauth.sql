@@ -69,3 +69,6 @@ CREATE TABLE mcp_refund_usage (
 ALTER TABLE refunds DROP CONSTRAINT refunds_initiated_by_check;
 ALTER TABLE refunds ADD CONSTRAINT refunds_initiated_by_check
     CHECK (initiated_by IN ('api','dashboard','provider','system','mcp'));
+
+-- The 24-hour MCP refund sum (SumMCPRefunds) reads by org, mode, currency and initiator.
+CREATE INDEX refunds_mcp_sum ON refunds (org_id, mode, currency, initiated_by, created_at);

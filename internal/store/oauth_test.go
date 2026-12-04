@@ -225,12 +225,15 @@ func TestMCPRefundSum(t *testing.T) {
 			if err := store.LockMCPRefundCounter(ctx, tx, "org_1", "INR"); err != nil { // idempotent
 				return err
 			}
-			sum, err := store.SumMCPRefunds(ctx, tx, "org_1", "INR", oauthNow.Add(-24*time.Hour))
+			sum, err := store.SumMCPRefunds(ctx, tx, "org_1", "test", "INR", oauthNow.Add(-24*time.Hour))
 			if err != nil || sum != 120 {
 				t.Errorf("sum = %d, %v; want 120", sum, err)
 			}
-			if sum, err := store.SumMCPRefunds(ctx, tx, "org_1", "USD", oauthNow.Add(-24*time.Hour)); err != nil || sum != 0 {
+			if sum, err := store.SumMCPRefunds(ctx, tx, "org_1", "test", "USD", oauthNow.Add(-24*time.Hour)); err != nil || sum != 0 {
 				t.Errorf("empty sum = %d, %v", sum, err)
+			}
+			if sum, err := store.SumMCPRefunds(ctx, tx, "org_1", "live", "INR", oauthNow.Add(-24*time.Hour)); err != nil || sum != 0 {
+				t.Errorf("other mode sum = %d, %v; want 0", sum, err)
 			}
 			return nil
 		})

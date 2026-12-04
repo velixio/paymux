@@ -109,3 +109,6 @@ BEGIN SELECT RAISE(ABORT, 'refunds: amount must be positive'); END;
 CREATE TRIGGER refunds_amount_update BEFORE UPDATE ON refunds
 WHEN NEW.amount <= 0
 BEGIN SELECT RAISE(ABORT, 'refunds: amount must be positive'); END;
+
+-- The 24-hour MCP refund sum (SumMCPRefunds) reads by org, mode, currency and initiator.
+CREATE INDEX refunds_mcp_sum ON refunds (org_id, mode, currency, initiated_by, created_at);
