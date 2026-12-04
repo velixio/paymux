@@ -369,7 +369,7 @@ func (a *App) Start(ctx context.Context) error {
 	if err := rec.Register(q); err != nil {
 		return err
 	}
-	hk := housekeeping.New(housekeeping.Options{Core: svc,
+	hk := housekeeping.New(housekeeping.Options{Core: svc, DB: db,
 		Domains: housekeeping.NewDomainChecker(housekeeping.DomainOptions{DB: db, Alerts: alerts, Logger: a.log,
 			Fetch: housekeeping.DefaultFetch(a.cfg.Env == config.EnvDevelopment)}),
 		Silence: housekeeping.NewSilenceDetector(housekeeping.SilenceOptions{DB: db, Alerts: alerts, Logger: a.log})})

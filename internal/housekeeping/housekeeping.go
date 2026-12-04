@@ -34,6 +34,7 @@ const (
 	JobExpire  = "payments.expire"
 	JobDomains = "domains.check"
 	JobSilence = "provider.silence"
+	JobOAuth   = "oauth.sweep"
 )
 
 // Options configures Service.
@@ -41,6 +42,8 @@ type Options struct {
 	Core        *core.Service
 	Domains     *DomainChecker
 	Silence     *SilenceDetector
+	DB          *store.DB // sweeps expired OAuth rows; nil skips the sweep
+	Now         func() time.Time
 	ExpireBatch int // payments expired per run (default 200)
 }
 
@@ -63,16 +66,34 @@ func (s *Service) Register(q *jobs.Queue) error {
 	})
 	q.Register(JobDomains, func(ctx context.Context, _ json.RawMessage) error { return s.o.Domains.Run(ctx) })
 	q.Register(JobSilence, func(ctx context.Context, _ json.RawMessage) error { return s.o.Silence.Run(ctx) })
-	for _, sc := range []jobs.Schedule{
+	schedules := []jobs.Schedule{
 		{Name: JobExpire, Kind: JobExpire, Every: time.Minute},
 		{Name: JobDomains, Kind: JobDomains, Every: 5 * time.Minute},
 		{Name: JobSilence, Kind: JobSilence, Every: 30 * time.Minute},
-	} {
+	}
+	if s.o.DB != nil {
+		q.Register(JobOAuth, func(ctx context.Context, _ json.RawMessage) error { return s.sweepOAuth(ctx) })
+		schedules = append(schedules, jobs.Schedule{Name: JobOAuth, Kind: JobOAuth, Every: 10 * time.Minute})
+	}
+	for _, sc := range schedules {
 		if err := q.AddSchedule(sc); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sweepOAuth deletes expired authorization codes, tokens and stale unapproved
+// clients.
+func (s *Service) sweepOAuth(ctx context.Context) error {
+	now := time.Now
+	if s.o.Now != nil {
+		now = s.o.Now
+	}
+	return s.o.DB.Write(ctx, func(tx store.Tx) error {
+		_, err := store.DeleteExpiredOAuth(ctx, tx, now())
+		return err
+	})
 }
 
 // ---- custom domain activation ----

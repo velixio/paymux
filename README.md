@@ -295,6 +295,16 @@ It is **beta**: [v0.1.0](https://github.com/velixio/paymux/releases/tag/v0.1.0) 
 **How do I add a gateway that is not listed?**
 Write a connector (a Go package or a small HTTP service). The SDK, the conformance kit and a worked example are in [docs/connectors.md](docs/connectors.md).
 
+## 🤖 Connect an AI client (MCP)
+
+The hub serves an MCP endpoint at `/mcp`, so Claude Code or claude.ai can read payments and, with your say-so, approve payments or refund within caps you set:
+
+```bash
+claude mcp add --transport http paymux https://<host>/mcp
+```
+
+A dashboard user approves the connection in the browser. Scopes, refund caps, the IP allowlist and revoking are in [docs/mcp.md](docs/mcp.md).
+
 ## 📚 Documentation
 
 | | |
@@ -305,6 +315,7 @@ Write a connector (a Go package or a small HTTP service). The SDK, the conforman
 | [Webhooks](docs/webhooks.md) · [Payments](docs/payments.md) · [Billing](docs/billing.md) | The core concepts |
 | [Runbook](docs/runbook.md) · [Upgrades](docs/upgrades.md) · [Troubleshooting](docs/troubleshooting.md) | Run it in production |
 | [Features](docs/features.md) · [Access control](docs/access-control.md) · [Security](docs/security.md) | The complete lists |
+| [Connecting an AI client](docs/mcp.md) | MCP over OAuth: scopes, refund caps, revoking |
 | [Dashboard themes](docs/themes.md) | Make, share and choose dashboard themes |
 | [Writing connectors](docs/connectors.md) · [Extending](docs/extending.md) | Make it yours |
 | [Development](docs/development.md) · [Testing](docs/testing.md) | Contribute |
