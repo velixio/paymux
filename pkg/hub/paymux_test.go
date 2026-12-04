@@ -372,3 +372,31 @@ func TestSchedulerHealthy(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPRouteMounted(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testConfig(t, "sqlite://"+dir+"/paymux.db", dir)
+	r := startApp(t, cfg)
+	waitReady(t, r)
+	// No token: 401 pointing at the protected resource metadata.
+	resp, err := http.Post("http://"+r.app.Addr()+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "/.well-known/oauth-protected-resource") {
+		t.Fatalf("POST /mcp = %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+	}
+	for _, method := range []string{"GET", "DELETE"} {
+		req, _ := http.NewRequest(method, "http://"+r.app.Addr()+"/mcp", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 405 || resp.Header.Get("Allow") != "POST" {
+			t.Errorf("%s /mcp = %d Allow %q", method, resp.StatusCode, resp.Header.Get("Allow"))
+		}
+	}
+	shutdown(t, r)
+}

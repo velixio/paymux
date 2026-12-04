@@ -555,6 +555,14 @@ func (a *App) Start(ctx context.Context) error {
 		"GET /.well-known/oauth-authorization-server", "POST /oauth/register", "POST /oauth/token", "POST /oauth/revoke"} {
 		srv.HandleFunc(pattern, oauthMux.ServeHTTP)
 	}
+	// MCP over Streamable HTTP: POST only; no server-sent stream and no sessions.
+	srv.HandleFunc("POST /mcp", dash.MCPHandler().ServeHTTP)
+	for _, method := range []string{"GET", "DELETE"} {
+		srv.HandleFunc(method+" /mcp", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		})
+	}
 	// First-run setup: open only while there are no users (the token is in the log).
 	srv.HandleFunc("/setup", dash.SetupHandler().ServeHTTP)
 	// The API reference, rendered from docs/openapi.yaml: base host only.

@@ -181,6 +181,7 @@ type Dashboard struct {
 	roles *authz.Cache
 
 	agentLimit *limiter // requests per agent token and minute
+	mcpLimit   *limiter // requests per OAuth grant and minute
 
 	dummyMu   sync.Mutex
 	dummyHash string
@@ -227,6 +228,7 @@ func New(o Options) (*Dashboard, error) {
 		secure: o.BaseURL.Scheme == "https"}
 	d.roles = authz.NewCache(d.loadRoles, rolesTTL, o.Now)
 	d.agentLimit = newLimiter(agentRequestsPerMinute, time.Minute)
+	d.mcpLimit = newLimiter(mcpRequestsPerMinute, time.Minute)
 	d.routes()
 	d.SetupToken() // on a hub without users this logs the token that opens /setup
 	return d, nil
