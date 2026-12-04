@@ -40,12 +40,13 @@ const (
 	LogsRead              Action = "logs.read"      // the Logs page: errors and failed provider calls; admin only unless a role is given it
 	SettingsAdmin         Action = "settings.admin" // the sign-in policy and the e-invoice trust anchor; the built-in admin only
 	SystemUpdate          Action = "system.update"  // installs a new release of the hub from the dashboard; the built-in admin only
+	AgentConnect          Action = "agent.connect"  // connects an AI client over MCP (OAuth consent)
 )
 
 // AllActions lists every action.
 var AllActions = []Action{PaymentCreate, PaymentRead, PaymentCancel, RefundCreate, RefundRead, DisputeManage,
 	WebhookReplay, InvoiceReissue, SettingsRead, SettingsWrite, AppCreate, APIKeyCreate, ProviderAccountManage,
-	UserManage, AuditRead, RoleManage, PayoutCreate, LogsRead, SettingsAdmin, SystemUpdate}
+	UserManage, AuditRead, RoleManage, PayoutCreate, LogsRead, SettingsAdmin, SystemUpdate, AgentConnect}
 
 // adminOnly actions can never be granted to a custom role: whoever holds them
 // can create users and roles, so they could give themselves everything, or
@@ -114,7 +115,7 @@ type Resource struct {
 var (
 	viewerActions   = []Action{PaymentRead, RefundRead, SettingsRead}
 	operatorActions = append(slices.Clone(viewerActions), PaymentCreate, PaymentCancel, RefundCreate, DisputeManage,
-		WebhookReplay, InvoiceReissue)
+		WebhookReplay, InvoiceReissue, AgentConnect)
 	apiKeyActions = []Action{PaymentCreate, PaymentRead, PaymentCancel, RefundCreate, RefundRead, PayoutCreate}
 )
 

@@ -30,6 +30,7 @@ func TestRoleMatrix(t *testing.T) {
 		{LogsRead, true, false, false},
 		{SettingsAdmin, true, false, false},
 		{SystemUpdate, true, false, false},
+		{AgentConnect, true, true, false},
 	}
 	if len(rows) != len(AllActions) {
 		t.Fatalf("matrix has %d rows for %d actions", len(rows), len(AllActions))

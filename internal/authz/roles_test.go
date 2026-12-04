@@ -156,3 +156,15 @@ func TestScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentConnectRoles(t *testing.T) {
+	res := Resource{}
+	for role, want := range map[Role]bool{RoleOperator: true, RoleViewer: false, RoleAdmin: true} {
+		if got := Can(Actor{Kind: KindUser, ID: "usr_1", Role: role}, AgentConnect, res); got != want {
+			t.Errorf("%s: got %v want %v", role, got, want)
+		}
+	}
+	if !slices.Contains(Grantable(), AgentConnect) || AgentConnect != "agent.connect" {
+		t.Error("agent.connect must be grantable")
+	}
+}
