@@ -87,7 +87,7 @@ func strictAuthority(a string) bool {
 		if i < 0 || a[:i+1] != "[::1]" {
 			return false
 		}
-		host, port = a[:i+1], a[i+1:]
+		port = a[i+1:]
 		if port != "" {
 			if port[0] != ':' {
 				return false
