@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/velixio/paymux/internal/invoice/irp"
@@ -34,7 +35,7 @@ type Def struct {
 // how long a stolen session lives, which keys vouch for an e-invoice and what
 // the whole server prints to its terminal, so a custom role holding
 // settings.write must not reach them.
-var adminOnlyKeys = []string{"session_idle_hours", "session_max_days", "session_remember_days", "einvoice_irp_keys", "terminal_log_level", "terminal_log_requests"}
+var adminOnlyKeys = []string{"session_idle_hours", "session_max_days", "session_remember_days", "einvoice_irp_keys", "terminal_log_level", "terminal_log_requests", "mcp_refund_cap_per_refund", "mcp_refund_cap_daily"}
 
 // AdminOnly reports whether key may be changed by an admin only.
 func AdminOnly(key string) bool { return slices.Contains(adminOnlyKeys, key) }
@@ -201,6 +202,11 @@ var defs = []Def{
 	{"session_remember_days", `30`, LevelOrg, intRange(0, 90)},
 	// What the server prints to its terminal (stderr). The Logs page does not
 	// follow these: it has PAYMUX_DB_LOG_LEVEL.
+	// mcp_refund_cap_*: per currency (ISO code to minor units), the most one
+	// refund made over MCP may be and the most in a rolling 24 hours. A
+	// currency missing from either map has MCP refunds off.
+	{"mcp_refund_cap_per_refund", `{}`, LevelOrg, currencyCaps},
+	{"mcp_refund_cap_daily", `{}`, LevelOrg, currencyCaps},
 	{"terminal_log_level", `"info"`, LevelOrg, oneOf("error", "warn", "info", "debug")},
 	{"terminal_log_requests", `true`, LevelOrg, isBool},
 }
@@ -372,6 +378,30 @@ func validDunning(raw json.RawMessage) error {
 	for _, h := range hours {
 		if h < 1 || h > 30*24 {
 			return fmt.Errorf("each retry must be 1 to 720 hours after the failure")
+		}
+	}
+	return nil
+}
+
+var currencyCodeRE = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// currencyCaps checks a map of three-letter uppercase currency codes to
+// integer amounts in minor units, 0 to 1e12.
+func currencyCaps(raw json.RawMessage) error {
+	var m map[string]json.RawMessage
+	if err := decodeStrict(raw, &m); err != nil {
+		return err
+	}
+	for k, v := range m {
+		if !currencyCodeRE.MatchString(k) {
+			return fmt.Errorf("%q is not a currency code of three capital letters", k)
+		}
+		n, err := strconv.ParseInt(string(v), 10, 64)
+		if err != nil {
+			return fmt.Errorf("%s: the amount must be a whole number", k)
+		}
+		if n < 0 || n > 1_000_000_000_000 {
+			return fmt.Errorf("%s: the amount must be between 0 and 1000000000000", k)
 		}
 	}
 	return nil

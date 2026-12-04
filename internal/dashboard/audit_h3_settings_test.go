@@ -24,7 +24,8 @@ func TestAuditH3AdminOnlySettings(t *testing.T) {
 		tok := csrfOf(t, e.pageOK(c, "/dashboard/settings"))
 
 		for key, val := range map[string]string{"session_idle_hours": "720", "session_max_days": "90", "session_remember_days": "90",
-			"einvoice_irp_keys": "[]", "terminal_log_level": "debug", "terminal_log_requests": "false"} {
+			"einvoice_irp_keys": "[]", "terminal_log_level": "debug", "terminal_log_requests": "false",
+			"mcp_refund_cap_per_refund": "{}", "mcp_refund_cap_daily": "{}"} {
 			if r, _ := e.post(c, "/dashboard/settings/"+key, url.Values{"csrf": {tok}, "value": {val}}); r.StatusCode != 403 {
 				t.Errorf("custom role setting %s: %d, want 403", key, r.StatusCode)
 			}
@@ -40,7 +41,7 @@ func TestAuditH3AdminSettingsNeedRecentSignIn(t *testing.T) {
 		e := newEnv(t, db)
 		c := staleAdmin(t, e)
 		tok := csrfOf(t, e.pageOK(c, "/dashboard/settings"))
-		for _, key := range []string{"session_idle_hours", "session_max_days", "session_remember_days", "einvoice_irp_keys"} {
+		for _, key := range []string{"session_idle_hours", "session_max_days", "session_remember_days", "einvoice_irp_keys", "mcp_refund_cap_per_refund", "mcp_refund_cap_daily"} {
 			r, _ := e.post(c, "/dashboard/settings/"+key, url.Values{"csrf": {tok}, "value": {"1"}})
 			wantReauth(t, "POST /dashboard/settings/"+key, r)
 		}
