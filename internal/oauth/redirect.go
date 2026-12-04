@@ -2,8 +2,9 @@ package oauth
 
 import (
 	"errors"
-	"net"
 	"net/url"
+	"strconv"
+	"strings"
 )
 
 const maxRedirectURI = 2000
@@ -13,6 +14,9 @@ const maxRedirectURI = 2000
 func ValidateRedirectURI(raw string) error {
 	if raw == "" || len(raw) > maxRedirectURI {
 		return errors.New("redirect URI empty or too long")
+	}
+	if strings.Contains(raw, "#") {
+		return errors.New("redirect URI must not contain a fragment")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -24,18 +28,30 @@ func ValidateRedirectURI(raw string) error {
 	if u.Fragment != "" || u.RawFragment != "" {
 		return errors.New("redirect URI must not contain a fragment")
 	}
+	if !strings.HasPrefix(raw, u.Scheme+":") {
+		return errors.New("redirect URI scheme must be lowercase")
+	}
 	host := u.Hostname()
 	if host == "" {
 		return errors.New("redirect URI has no host")
+	}
+	if host != strings.ToLower(host) {
+		return errors.New("redirect URI host must be lowercase")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("redirect URI has an empty port")
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 || p[0] < '0' || p[0] > '9' {
+			return errors.New("redirect URI port is invalid")
+		}
 	}
 	switch u.Scheme {
 	case "https":
 		return nil
 	case "http":
-		if host == "localhost" {
-			return nil
-		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
 			return nil
 		}
 		return errors.New("http redirect URI must use a loopback host")

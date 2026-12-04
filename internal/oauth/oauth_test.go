@@ -1,6 +1,8 @@
 package oauth
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,6 +16,8 @@ func TestValidateRedirectURI(t *testing.T) {
 		"http://127.0.0.1:33418/callback",
 		"http://localhost:8080/cb",
 		"http://[::1]:9/cb",
+		"http://localhost/cb",
+		"https://claude.ai:65535/cb",
 	}
 	bad := []string{
 		"http://example.com/cb",
@@ -22,6 +26,19 @@ func TestValidateRedirectURI(t *testing.T) {
 		"https://x.com/cb#f",
 		"javascript:alert(1)",
 		"",
+		"https://x.com/cb#",
+		"HTTP://127.0.0.1/cb",
+		"HTTPS://claude.ai/cb",
+		"http://LOCALHOST/cb",
+		"https://Claude.ai/cb",
+		"http://127.0.0.2/cb",
+		"http://localhost./cb",
+		"http://[::ffff:127.0.0.1]/cb",
+		"http://[0:0:0:0:0:0:0:1]/cb",
+		"http://localhost:/cb",
+		"http://localhost:99999/cb",
+		"http://localhost:0/cb",
+		"http://localhost:+80/cb",
 		"https://example.com/" + strings.Repeat("a", 2000),
 	}
 	for _, u := range ok {
@@ -47,6 +64,20 @@ func TestVerifyPKCE(t *testing.T) {
 	}
 	if VerifyPKCE(v[:42], c) {
 		t.Error("42-char verifier passed")
+	}
+	long := strings.Repeat("a", 129)
+	sum := sha256.Sum256([]byte(long))
+	if VerifyPKCE(long, base64.RawURLEncoding.EncodeToString(sum[:])) {
+		t.Error("129-char verifier passed")
+	}
+	for _, bv := range []string{v[:42] + "+", v[:42] + " "} {
+		s2 := sha256.Sum256([]byte(bv))
+		if VerifyPKCE(bv, base64.RawURLEncoding.EncodeToString(s2[:])) {
+			t.Errorf("verifier %q passed", bv)
+		}
+	}
+	if VerifyPKCE(v, "") {
+		t.Error("empty challenge passed")
 	}
 }
 
@@ -90,5 +121,18 @@ func TestServerMetadata(t *testing.T) {
 	}
 	if ResourceMetadata("https://h")["resource"] != "https://h/mcp" {
 		t.Error("resource")
+	}
+}
+
+func TestMetadataCopiesAndTrims(t *testing.T) {
+	m := ServerMetadata("https://h/")
+	if m["issuer"] != "https://h" || m["token_endpoint"] != "https://h/oauth/token" {
+		t.Errorf("not trimmed: %v", m)
+	}
+	m["scopes_supported"].([]string)[0] = "x"
+	r := ResourceMetadata("https://h/")
+	r["scopes_supported"].([]string)[1] = "y"
+	if Scopes[0] != "read" || Scopes[1] != "logs" || r["resource"] != "https://h/mcp" {
+		t.Errorf("aliasing or trim: %v", Scopes)
 	}
 }
