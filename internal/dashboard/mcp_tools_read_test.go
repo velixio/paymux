@@ -338,3 +338,49 @@ func TestAnalyticsRangeCap(t *testing.T) {
 		}
 	})
 }
+
+func TestListPaymentsFilters(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedTestApp("alpha"), e.seedTestApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_old", a.ID, "test", "succeeded", "1", 100, now.Add(-72*time.Hour))
+		e.seedPayment("pay_mid", a.ID, "test", "succeeded", "2", 100, now.Add(-48*time.Hour))
+		e.seedPayment("pay_new", b.ID, "test", "succeeded", "3", 100, now.Add(-time.Hour))
+		e.seedCustomer("cus_1", a.ID, "test", "c1@example.com")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payments SET customer_id = 'cus_1' WHERE id = 'pay_mid'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		tok := e.mcpGrantIn("both@example.com", "test", a.ID, b.ID)
+		narrow := e.mcpGrantIn("narrow@example.com", "test", a.ID)
+		ids := func(tok, args string) string {
+			out, isErr := e.mcpTool(tok, "list_payments", args)
+			if isErr {
+				t.Fatalf("%s: %v", args, out)
+			}
+			return strings.Join(rowIDs(t, out, "payments"), ",")
+		}
+		if got := ids(tok, `{"app_id":"`+b.ID+`"}`); got != "pay_new" {
+			t.Errorf("app filter: %s", got)
+		}
+		if got := ids(tok, `{"customer_id":"cus_1"}`); got != "pay_mid" {
+			t.Errorf("customer filter: %s", got)
+		}
+		from, to := now.Add(-60*time.Hour).Format(time.RFC3339), now.Add(-24*time.Hour).Format(time.RFC3339)
+		if got := ids(tok, `{"created_from":"`+from+`","created_to":"`+to+`"}`); got != "pay_mid" {
+			t.Errorf("date range: %s", got)
+		}
+		if got := ids(tok, `{"created_from":"`+from+`"}`); got != "pay_new,pay_mid" {
+			t.Errorf("from only: %s", got)
+		}
+		// An app outside the grant is refused, not an empty list.
+		for _, args := range []string{`{"app_id":"` + b.ID + `"}`, `{"created_from":"yesterday"}`, `{"created_to":"2026-12-01"}`} {
+			if out, isErr := e.mcpTool(narrow, "list_payments", args); !isErr || out["error"] != "invalid_request" {
+				t.Errorf("%s = %v", args, out)
+			}
+		}
+	})
+}

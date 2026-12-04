@@ -228,20 +228,28 @@ func (d *Dashboard) toolListApps() mcp.Tool {
 // ---- payments ----
 
 func (d *Dashboard) toolListPayments() mcp.Tool {
-	return readTool("list_payments", "Lists payments, newest first, with optional filters: status, flag, q (id, order reference, customer email or provider id) and currency.",
+	return readTool("list_payments", "Lists payments, newest first, with optional filters: status, app_id, customer_id, flag, q (id, order reference, customer email or provider id), currency, and created_from / created_to (RFC 3339, from inclusive, to exclusive).",
 		authz.PaymentRead, listSchema(map[string]any{
-			"status":   map[string]any{"type": "string", "enum": agentStatuses},
-			"flag":     strProp("a flag name such as declined_cards"),
-			"q":        strProp("search text"),
-			"currency": strProp("three-letter currency code"),
+			"status":       map[string]any{"type": "string", "enum": agentStatuses},
+			"flag":         strProp("a flag name such as declined_cards"),
+			"q":            strProp("search text"),
+			"currency":     strProp("three-letter currency code"),
+			"app_id":       strProp("only payments of this app; it must be one this connection may see"),
+			"customer_id":  strProp("only payments of this customer"),
+			"created_from": strProp("only payments created at or after this time, RFC 3339"),
+			"created_to":   strProp("only payments created before this time, RFC 3339"),
 		}),
 		func(ctx context.Context, c mcp.Caller, args json.RawMessage) (any, error) {
 			var a struct {
 				pageArgs
-				Status   string `json:"status"`
-				Flag     string `json:"flag"`
-				Q        string `json:"q"`
-				Currency string `json:"currency"`
+				Status      string `json:"status"`
+				Flag        string `json:"flag"`
+				Q           string `json:"q"`
+				Currency    string `json:"currency"`
+				AppID       string `json:"app_id"`
+				CustomerID  string `json:"customer_id"`
+				CreatedFrom string `json:"created_from"`
+				CreatedTo   string `json:"created_to"`
 			}
 			if err := mcpDecode(args, &a); err != nil {
 				return nil, err
@@ -251,6 +259,29 @@ func (d *Dashboard) toolListPayments() mcp.Tool {
 				return nil, err
 			}
 			f := store.PaymentFilter{OrgID: c.OrgID, Mode: c.Mode, AppIDs: c.AppIDs, Status: a.Status, Flag: a.Flag, Search: a.Q, Currency: a.Currency}
+			if a.AppID != "" {
+				if len(a.AppID) > 128 || !c.App(a.AppID) {
+					return nil, mcpInvalid("app_id is not an app this connection may see")
+				}
+				f.AppID = a.AppID
+			}
+			if len(a.CustomerID) > 128 {
+				return nil, mcpInvalid("customer_id is too long")
+			}
+			f.CustomerID = a.CustomerID
+			for _, t := range []struct {
+				name, val string
+				dst       *time.Time
+			}{{"created_from", a.CreatedFrom, &f.From}, {"created_to", a.CreatedTo, &f.To}} {
+				if t.val == "" {
+					continue
+				}
+				v, err := time.Parse(time.RFC3339, t.val)
+				if err != nil {
+					return nil, mcpInvalid(t.name + " must be an RFC 3339 time, such as 2026-12-01T00:00:00Z")
+				}
+				*t.dst = v
+			}
 			if f.Status != "" && !slices.Contains(agentStatuses, f.Status) {
 				return nil, mcpInvalid("status must be one of " + strings.Join(agentStatuses, ", "))
 			}

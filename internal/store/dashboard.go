@@ -235,6 +235,8 @@ type PaymentFilter struct {
 	OrgID                       string // required: an empty org matches nothing
 	AppID, Mode, Status, Search string
 	Currency, Country           string
+	// CustomerID keeps payments of this customer.
+	CustomerID string
 	// Flag keeps payments carrying this flag (fraud, card_testing, ...).
 	Flag     string
 	From, To time.Time
@@ -265,6 +267,9 @@ func SearchPayments(ctx context.Context, q Queryer, f PaymentFilter, afterID str
 	}
 	if f.Mode != "" {
 		add("mode = ?", f.Mode)
+	}
+	if f.CustomerID != "" {
+		add("customer_id = ?", f.CustomerID)
 	}
 	if f.Status != "" {
 		add("status = ?", f.Status)
