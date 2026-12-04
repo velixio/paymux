@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -294,8 +295,11 @@ func (s *Service) ApproveReviewGuarded(ctx context.Context, actor audit.Actor, p
 	// A held payment is only authorized: capture it first, outside the
 	// transaction. The capture is safe to repeat, and once the captured
 	// snapshot is applied the payment is approved as any after-charge review.
+	// A capture the provider has not confirmed yet keeps the approval on the
+	// payment (FlagApproveOnCapture) for the confirming snapshot to finish.
 	acted, version, err := s.settleHoldAt(ctx, paymentID, false, g)
-	if err != nil {
+	unconfirmed := errors.Is(err, errCaptureUnconfirmed)
+	if err != nil && !unconfirmed {
 		return store.Payment{}, err
 	}
 	g = g.after(acted, version)
@@ -313,46 +317,91 @@ func (s *Service) ApproveReviewGuarded(ctx context.Context, actor audit.Actor, p
 		if !Approvable(p) {
 			return newErr(ErrInvalidState, "only a payment held for a risk review, or a held late success, can be approved")
 		}
-		attempts, err := store.ListAttempts(ctx, tx, p.ID)
+		paid, err := fullyPaidAttempt(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		var paid store.Attempt
-		for _, a := range attempts {
-			if a.Status == string(state.AttemptCaptured) && !a.Duplicate {
-				paid = a
+		if paid.ID == "" {
+			if !unconfirmed && !ApprovalPending(p) {
+				return newErr(ErrInvalidState, "the payment has no captured attempt for its full amount")
 			}
-		}
-		// The buyer paid in full when the capture is the payment's currency and
-		// at least its amount: a provider converting the buyer's currency can
-		// capture a cent more than the price (Whop's 50.41 on a 50.40 plan).
-		if paid.ID == "" || paid.AmountReceived < p.Amount || paid.CurrencyReceived != p.Currency {
-			return newErr(ErrInvalidState, "the payment has no captured attempt for its full amount")
-		}
-		before := ViewPayment(p)
-		p.Status = string(state.PaymentSucceeded)
-		// The capture applied while the payment was in review did not book
-		// what was received; the approval does, as any success does.
-		p.AmountReceived = paid.AmountReceived
-		now := s.nowUTC()
-		if err := store.UpdatePayment(ctx, tx, &p, now); err != nil {
-			return err
-		}
-		if err := s.emitPayment(ctx, tx, "payment.succeeded", p, "", paid.ID); err != nil {
-			return err
-		}
-		if s.onPaymentSucceeded != nil {
-			if err := s.onPaymentSucceeded(context.WithValue(ctx, alertSinkKey{}, &alerts), tx, p, paid); err != nil {
+			if ApprovalPending(p) {
+				return nil
+			}
+			before := ViewPayment(p)
+			addFlag(&p, FlagApproveOnCapture)
+			if err := store.UpdatePayment(ctx, tx, &p, s.nowUTC()); err != nil {
 				return err
 			}
+			return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.approve_requested",
+				Target: p.ID, Before: before, After: ViewPayment(p)})
 		}
-		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.approve",
-			Target: p.ID, Before: before, After: ViewPayment(p)})
+		return s.approveTx(ctx, tx, &p, paid, actor, &alerts)
 	})
 	if err == nil {
 		s.raise(ctx, alerts)
 	}
 	return p, err
+}
+
+// fullyPaidAttempt is the captured attempt of p that paid it in full, or the
+// zero Attempt when there is none yet.
+func fullyPaidAttempt(ctx context.Context, q store.Queryer, p store.Payment) (store.Attempt, error) {
+	attempts, err := store.ListAttempts(ctx, q, p.ID)
+	if err != nil {
+		return store.Attempt{}, err
+	}
+	var paid store.Attempt
+	for _, a := range attempts {
+		if a.Status == string(state.AttemptCaptured) && !a.Duplicate {
+			paid = a
+		}
+	}
+	// The buyer paid in full when the capture is the payment's currency and
+	// at least its amount: a provider converting the buyer's currency can
+	// capture a cent more than the price (Whop's 50.41 on a 50.40 plan).
+	if paid.ID == "" || paid.AmountReceived < p.Amount || paid.CurrencyReceived != p.Currency {
+		return store.Attempt{}, nil
+	}
+	return paid, nil
+}
+
+// approveTx moves approvable payment p, paid by attempt paid, to succeeded
+// inside tx and emits payment.succeeded. The caller holds the payment lock.
+func (s *Service) approveTx(ctx context.Context, tx store.Tx, p *store.Payment, paid store.Attempt, actor audit.Actor, alerts *[]notify.Alert) error {
+	before := ViewPayment(*p)
+	p.Status = string(state.PaymentSucceeded)
+	p.Flags = slices.DeleteFunc(p.Flags, func(f string) bool { return f == FlagApproveOnCapture })
+	// The capture applied while the payment was in review did not book
+	// what was received; the approval does, as any success does.
+	p.AmountReceived = paid.AmountReceived
+	if err := store.UpdatePayment(ctx, tx, p, s.nowUTC()); err != nil {
+		return err
+	}
+	if err := s.emitPayment(ctx, tx, "payment.succeeded", *p, "", paid.ID); err != nil {
+		return err
+	}
+	if s.onPaymentSucceeded != nil {
+		if err := s.onPaymentSucceeded(context.WithValue(ctx, alertSinkKey{}, alerts), tx, *p, paid); err != nil {
+			return err
+		}
+	}
+	return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.approve",
+		Target: p.ID, Before: before, After: ViewPayment(*p)})
+}
+
+// finishPendingApproval approves p, inside tx under its lock, when an
+// operator approved it before its provider confirmed the capture and a
+// captured attempt now pays it in full. It reports whether p was approved.
+func (s *Service) finishPendingApproval(ctx context.Context, tx store.Tx, p *store.Payment, alerts *[]notify.Alert) (bool, error) {
+	if !ApprovalPending(*p) || !Approvable(*p) {
+		return false, nil
+	}
+	paid, err := fullyPaidAttempt(ctx, tx, *p)
+	if err != nil || paid.ID == "" {
+		return false, err
+	}
+	return true, s.approveTx(ctx, tx, p, paid, audit.System, alerts)
 }
 
 // SetCustomerBlocked blocks (blocked true) or unblocks a customer on an

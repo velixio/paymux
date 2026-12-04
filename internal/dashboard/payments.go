@@ -58,7 +58,7 @@ type tagOption struct{ Value, Label string }
 var payTags = []tagOption{
 	{core.FlagFraud, "Fraud"}, {core.FlagRiskBlocked, "Blocked before charge"}, {core.FlagCardTesting, "Card testing"}, {core.FlagDeclinedCards, "Declined cards"},
 	{core.FlagCustomerBlocked, "Blocked customer"}, {core.FlagRefundHistory, "Refund history"}, {core.FlagVPN, "VPN"}, {core.FlagIPMismatch, "IP mismatch"}, {core.FlagAddressMismatch, "Address mismatch"}, {core.FlagCountryMismatch, "IP country mismatch"},
-	{core.FlagHeld, "Held"}, {core.FlagRejected, "Rejected"}, {"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
+	{core.FlagHeld, "Held"}, {core.FlagApproveOnCapture, "Approved, capture pending"}, {core.FlagRejected, "Rejected"}, {"late_success", "Late success"}, {"amount_mismatch", "Amount mismatch"}, {"duplicate_success", "Duplicate"},
 }
 
 type customerDetail struct {
@@ -1154,14 +1154,17 @@ func (d *Dashboard) paymentApproveSubmit(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	if _, err := d.o.Core.ApproveReview(r.Context(), s.auditActor(), p.ID); err != nil {
+	got, err := d.o.Core.ApproveReview(r.Context(), s.auditActor(), p.ID)
+	if err != nil {
 		if errors.Is(err, core.ErrInvalidState) {
-			// Say why: a capture the provider has not confirmed yet is worth
-			// another try in a moment, which a generic refusal hides.
 			d.renderPayment(w, r, s, http.StatusConflict, "Not approved: "+err.Error()+".", "")
 			return
 		}
 		d.fail(w, err)
+		return
+	}
+	if core.ApprovalPending(got) {
+		d.renderPayment(w, r, s, http.StatusOK, "", "Payment approved: the provider is still confirming the capture, and the payment succeeds as soon as it does. There is no need to approve it again.")
 		return
 	}
 	d.renderPayment(w, r, s, http.StatusOK, "", "Payment approved: it is now succeeded and your app was notified.")

@@ -373,7 +373,13 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 				}
 				res.Attempt, res.Changed = a, true
 			}
-			return nil
+			// A capture confirmed before (a webhook while the approval was
+			// being written) still finishes an approval waiting for it.
+			approved, err := s.finishPendingApproval(ctx, tx, &p, &alerts)
+			if approved {
+				res.Payment, res.Changed = p, true
+			}
+			return err
 		}
 		now := s.nowUTC()
 		res.Changed = true
@@ -471,6 +477,10 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			if err := s.onPaymentSucceeded(context.WithValue(ctx, alertSinkKey{}, &alerts), tx, p, a); err != nil {
 				return err
 			}
+		}
+		// The capture an operator's approval waited for: finish the approval.
+		if _, err := s.finishPendingApproval(ctx, tx, &p, &alerts); err != nil {
+			return err
 		}
 		res.Payment, res.Attempt = p, a
 		return nil

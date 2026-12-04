@@ -24,7 +24,22 @@ const (
 	// FlagCaptureRefused marks a held payment that passed Paymux's checks but
 	// whose provider refused Paymux's capture.
 	FlagCaptureRefused = "capture_refused"
+	// FlagApproveOnCapture marks a held payment an operator approved whose
+	// capture the provider had not confirmed when the approval stopped
+	// waiting (Whop captures asynchronously): the snapshot that confirms the
+	// capture finishes the approval, so nobody has to approve it again.
+	FlagApproveOnCapture = "approve_on_capture"
 )
+
+// ApprovalPending reports whether p was approved and waits only for its
+// provider to confirm the capture.
+func ApprovalPending(p store.Payment) bool {
+	return p.Status == string(state.PaymentNeedsReview) && p.HasFlag(FlagApproveOnCapture)
+}
+
+// errCaptureUnconfirmed is settleHoldAt's answer when the provider took the
+// capture but still reports the payment authorized.
+var errCaptureUnconfirmed = errors.New("the provider has not confirmed the capture yet")
 
 // HoldSettler captures or voids the held authorization of an attempt at its
 // provider and applies the provider's answer (*checkout.Service). Both are
@@ -283,7 +298,7 @@ func (s *Service) settleHoldAt(ctx context.Context, id string, void bool, g Revi
 		return true, 0, err
 	}
 	if res.Attempt.Status != string(state.AttemptCaptured) {
-		return true, res.Payment.Version, newErr(ErrInvalidState, "the provider has not confirmed the capture yet; try again in a moment")
+		return true, res.Payment.Version, errCaptureUnconfirmed
 	}
 	return true, res.Payment.Version, nil
 }
