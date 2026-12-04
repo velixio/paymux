@@ -3,13 +3,13 @@ package dashboard
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/velixio/paymux/internal/mcp"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/velixio/paymux/internal/mcp"
 	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -381,6 +381,36 @@ func TestListPaymentsFilters(t *testing.T) {
 			if out, isErr := e.mcpTool(narrow, "list_payments", args); !isErr || out["error"] != "invalid_request" {
 				t.Errorf("%s = %v", args, out)
 			}
+		}
+	})
+}
+
+// Money totals of a narrower grant leave out the other apps' ledger rows and payments.
+func TestAnalyticsExcludesNonGrantedApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_a", a.ID, "live", "succeeded", "A", 500, now)
+		e.seedPayment("pay_b", b.ID, "live", "succeeded", "B", 7000, now)
+		e.seedLedger(ledRow{kind: "charge", amt: 500, cur: "INR", pay: "pay_a", at: now},
+			ledRow{kind: "charge", amt: 7000, cur: "INR", pay: "pay_b", at: now})
+		day := now.Format("2006-01-02")
+		args := `{"from":"` + day + `","to":"` + day + `"}`
+		narrow, _ := e.mcpTool(e.mcpGrantIn("narrow@example.com", "live", a.ID), "get_analytics", args)
+		all, _ := e.mcpTool(e.mcpGrantIn("all@example.com", "live"), "get_analytics", args)
+		row := func(out map[string]any) map[string]any {
+			cur, _ := out["currencies"].([]any)
+			if len(cur) != 1 {
+				t.Fatalf("analytics = %v", out)
+			}
+			return cur[0].(map[string]any)
+		}
+		if r := row(narrow); r["gross"] != float64(500) || r["payments_created"] != float64(1) {
+			t.Errorf("narrow grant sees %v", r)
+		}
+		if r := row(all); r["gross"] != float64(7500) || r["payments_created"] != float64(2) {
+			t.Errorf("all-apps grant sees %v", r)
 		}
 	})
 }

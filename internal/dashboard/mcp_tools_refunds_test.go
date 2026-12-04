@@ -160,6 +160,9 @@ func TestMCPRefundIdempotent(t *testing.T) {
 		if isErr {
 			t.Fatalf("first: %v", first)
 		}
+		if auditCount(t, db, "mcp.create_refund.requested") != 1 || auditCount(t, db, "mcp.create_refund") != 1 {
+			t.Fatal("the refund's request and outcome are not both audited")
+		}
 		// The same call again (even with the version the first one read, now stale) answers the first refund.
 		second, isErr := e.mcpTool(tok, "create_refund", args)
 		if isErr || second["id"] != first["id"] {

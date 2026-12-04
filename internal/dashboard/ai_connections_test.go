@@ -69,14 +69,16 @@ func TestAIConnectionsAdminSeesAll(t *testing.T) {
 	})
 }
 
-func TestRevokeOthersForbidden(t *testing.T) {
+func TestRevokeOthersAndMissingAre404(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e, alice, admin := aiEnv(t, db)
-		r, _ := e.aiForm(alice, aiPage+"/ogr_adm/revoke", url.Values{})
-		if r.StatusCode != 403 {
-			t.Fatalf("status %d, want 403", r.StatusCode)
+		// Another user's grant and a missing one answer alike: no grant-id probing.
+		for _, id := range []string{"ogr_adm", "ogr_nope"} {
+			if r, _ := e.aiForm(alice, aiPage+"/"+id+"/revoke", url.Values{}); r.StatusCode != 404 {
+				t.Fatalf("%s: status %d, want 404", id, r.StatusCode)
+			}
 		}
-		r, _ = e.aiForm(alice, aiPage+"/ogr_op/revoke", url.Values{})
+		r, _ := e.aiForm(alice, aiPage+"/ogr_op/revoke", url.Values{})
 		if r.StatusCode != 303 {
 			t.Fatalf("own revoke: status %d", r.StatusCode)
 		}
@@ -194,6 +196,95 @@ func TestAIConnectionsAdminFormsHiddenFromOperator(t *testing.T) {
 		_, gen = e.get(e.roleClient("viewer"), "/dashboard/settings")
 		if strings.Contains(gen, ">AI connections</a>") {
 			t.Error("a viewer sees the link")
+		}
+	})
+}
+
+func TestAIConnectionsHideEndedGrantsAndOtherOrgs(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, admin := aiEnv(t, db)
+		e.otherOrg()
+		now := e.clk.Now()
+		err := db.Write(ctx, func(tx store.Tx) error {
+			for _, g := range []store.OAuthGrantRow{
+				{ID: "ogr_revoked", OrgID: "org_default", RevokedAt: now.Add(-time.Hour), RevokedBy: "usr_admin", ExpiresAt: now.Add(time.Hour)},
+				{ID: "ogr_expired", OrgID: "org_default", ExpiresAt: now.Add(-time.Hour)},
+				{ID: "ogr_foreign", OrgID: "org_other", ExpiresAt: now.Add(time.Hour)},
+			} {
+				g.UserID, g.ClientID, g.Mode, g.Scopes, g.CreatedAt = "usr_admin", "ocl_1", "test", []string{"read"}, now.Add(-2*time.Hour)
+				if err := store.InsertOAuthGrant(ctx, tx, g); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body := e.get(admin, aiPage)
+		for _, gone := range []string{"ogr_revoked", "ogr_expired", "ogr_foreign"} {
+			if strings.Contains(body, gone) {
+				t.Errorf("page lists %s", gone)
+			}
+		}
+		if !strings.Contains(body, "ogr_op") {
+			t.Error("active grant missing")
+		}
+		if r, _ := e.aiForm(admin, aiPage+"/ogr_foreign/revoke", url.Values{}); r.StatusCode != 404 {
+			t.Errorf("other org's grant: status %d, want 404", r.StatusCode)
+		}
+		if n := e.count(`SELECT COUNT(*) FROM oauth_grants WHERE id = 'ogr_foreign' AND revoked_at = 0`); n != 1 {
+			t.Error("other org's grant was revoked")
+		}
+	})
+}
+
+func TestRefundCapsRefuseNegativeAndOverPrecision(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, admin := aiEnv(t, db)
+		for _, bad := range []url.Values{
+			{"currency": {"JPY"}, "per_refund": {"-5"}, "daily": {"10"}},
+			{"currency": {"JPY"}, "per_refund": {"5"}, "daily": {"-10"}},
+			{"currency": {"JPY"}, "per_refund": {"5.5"}, "daily": {"10"}},
+			{"currency": {"JPY"}, "per_refund": {"5"}, "daily": {"10.50"}},
+			{"currency": {"USD"}, "per_refund": {"5.001"}, "daily": {"10"}},
+			{"currency": {"USD"}, "per_refund": {"-0.01"}, "daily": {"10"}},
+		} {
+			if r, _ := e.aiForm(admin, aiPage+"/refund-caps", bad); r.StatusCode != 400 {
+				t.Errorf("%v: status %d, want 400", bad, r.StatusCode)
+			}
+		}
+		var per map[string]int64
+		_ = db.Read(ctx, func(q store.Querier) (err error) { per, err = capsOf(ctx, q, "org_default", capPerRefundKey); return })
+		if len(per) != 0 {
+			t.Errorf("a refused form saved %v", per)
+		}
+	})
+}
+
+func TestIPAllowNoteSplitsOnAnyWhitespace(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, admin := aiEnv(t, db)
+		if r, body := e.aiForm(admin, aiPage+"/ip-allow", url.Values{"allow": {"203.0.113.0/24\toffice VPN"}}); r.StatusCode != 303 {
+			t.Fatalf("status %d\n%s", r.StatusCode, body)
+		}
+		var rows []store.MCPIPAllowRow
+		_ = db.Read(ctx, func(q store.Querier) (err error) { rows, err = store.ListMCPIPAllow(ctx, q, "org_default"); return })
+		if len(rows) != 1 || rows[0].CIDR != "203.0.113.0/24" || rows[0].Note != "office VPN" {
+			t.Errorf("rows %+v", rows)
+		}
+	})
+}
+
+func TestAIConnectionsNavNeedsAgentConnect(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, _ := aiEnv(t, db)
+		if err := db.CreateRole(ctx, "settings-only", []string{"settings.read", "settings.admin"}, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		_, gen := e.get(e.roleClient("settings-only"), "/dashboard/settings")
+		if strings.Contains(gen, ">AI connections</a>") {
+			t.Error("the link shows without agent.connect")
 		}
 	})
 }

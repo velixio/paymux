@@ -105,7 +105,7 @@ func (d *Dashboard) renderSettings(w http.ResponseWriter, r *http.Request, s *se
 	v := d.shell(r, s, "settings", "Settings")
 	v.Error = errMsg
 	v.SettingsSection = "general"
-	v.ShowAIConn = s.can(authz.AgentConnect) || s.can(authz.SettingsAdmin)
+	v.ShowAIConn = s.can(authz.AgentConnect)
 	switch r.URL.Path {
 	case prefix + "/settings/routing":
 		v.SettingsSection = "routing"

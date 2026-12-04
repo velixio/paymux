@@ -470,3 +470,44 @@ func TestRegisterRejectsTooManyRedirectURIs(t *testing.T) {
 		}
 	})
 }
+
+func TestRefreshReuseWithWrongResourceStillRevokes(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		old := decode(t, e.exchange(e.code(), "https://h/mcp"))["refresh_token"].(string)
+		if w := e.refresh(old); w.Code != 200 {
+			t.Fatalf("refresh: %d", w.Code)
+		}
+		w := e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {old}, "client_id": {"cl_1"}, "resource": {"https://h/other"}}, "")
+		wantErr(t, w, 400, "invalid_grant")
+		if !e.grantRevoked() || len(e.alerts.kind) != 1 {
+			t.Errorf("revoked=%v alerts=%v", e.grantRevoked(), e.alerts.kind)
+		}
+	})
+}
+
+func TestRefreshWithBadResourceDoesNotSpendTheToken(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		tok := decode(t, e.exchange(e.code(), "https://h/mcp"))["refresh_token"].(string)
+		w := e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok}, "client_id": {"cl_1"}, "resource": {"https://h/other"}}, "")
+		wantErr(t, w, 400, "invalid_target")
+		if w := e.refresh(tok); w.Code != 200 {
+			t.Errorf("token was spent by the refused request: %d", w.Code)
+		}
+	})
+}
+
+func TestCodeReplayRaisesAnAlert(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		code := e.code()
+		if w := e.exchange(code, "https://h/mcp"); w.Code != 200 {
+			t.Fatalf("exchange: %d", w.Code)
+		}
+		wantErr(t, e.exchange(code, "https://h/mcp"), 400, "invalid_grant")
+		if !e.grantRevoked() || len(e.alerts.kind) != 1 || e.alerts.kind[0] != "mcp.code_reused" {
+			t.Errorf("revoked=%v alerts=%v", e.grantRevoked(), e.alerts.kind)
+		}
+	})
+}

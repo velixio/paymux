@@ -269,16 +269,25 @@ func tokenGrant(hash string) func(context.Context, store.Querier) (string, error
 // names when it is known, else the hub's single org.
 func (s *Server) ipOrg(w http.ResponseWriter, r *http.Request, grantOf func(context.Context, store.Querier) (string, error)) (string, bool) {
 	var org string
-	_ = s.DB.Read(r.Context(), func(q store.Querier) error {
+	if err := s.DB.Read(r.Context(), func(q store.Querier) error {
 		id, err := grantOf(r.Context(), q)
 		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				s.logger().Warn("oauth: resolve grant for the allowlist", "err", err.Error())
+			}
 			return nil
 		}
-		if g, err := store.GetOAuthGrant(r.Context(), q, id); err == nil {
+		g, err := store.GetOAuthGrant(r.Context(), q, id)
+		switch {
+		case err == nil:
 			org = g.OrgID
+		case !errors.Is(err, store.ErrNotFound):
+			s.logger().Warn("oauth: read grant for the allowlist", "err", err.Error())
 		}
 		return nil
-	})
+	}); err != nil {
+		s.logger().Warn("oauth: read for the allowlist", "err", err.Error())
+	}
 	if org != "" {
 		return org, true
 	}
@@ -378,6 +387,7 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 	var (
 		row      store.OAuthCodeRow
 		replayed bool
+		replayG  store.OAuthGrantRow
 	)
 	err := s.DB.Write(ctx, func(tx store.Tx) (err error) {
 		row, err = store.UseOAuthCode(ctx, tx, hashOf(code), s.now())
@@ -392,17 +402,21 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := store.RevokeOAuthGrant(ctx, tx, used.GrantID, "system", s.now()); err != nil {
+		g, err := store.GetOAuthGrant(ctx, tx, used.GrantID)
+		if err != nil {
 			return err
 		}
-		replayed = true
+		if _, err := store.RevokeOAuthGrant(ctx, tx, g.ID, "system", s.now()); err != nil {
+			return err
+		}
+		replayed, replayG = true, g
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	if replayed {
-		s.logger().Warn("oauth: authorization code reused, grant revoked")
+		s.raiseReuse(ctx, replayG, "mcp.code_reused", "An MCP authorization code was used twice; the connection was revoked.")
 		return nil, grantErr("unknown or used code")
 	}
 	if !s.now().Before(row.ExpiresAt) {
@@ -432,9 +446,6 @@ func (s *Server) exchangeRefresh(r *http.Request) (map[string]any, error) {
 	if raw == "" || clientID == "" {
 		return nil, &tokenErr{http.StatusBadRequest, "invalid_request", "refresh_token and client_id are required"}
 	}
-	if err := s.checkResource(f.Get("resource"), false); err != nil {
-		return nil, err
-	}
 	var (
 		resp    map[string]any
 		reusedG store.OAuthGrantRow
@@ -462,6 +473,12 @@ func (s *Server) exchangeRefresh(r *http.Request) (map[string]any, error) {
 			reused, reusedG = true, g
 			return nil
 		}
+		// Reuse is judged first, so a stolen refresh token replayed with the wrong
+		// client or resource still ends the grant. The checks below only gate a
+		// rotation, and their error rolls the transaction back.
+		if err := s.checkResource(f.Get("resource"), false); err != nil {
+			return err
+		}
 		if !s.now().Before(row.ExpiresAt) {
 			return grantErr("refresh token expired")
 		}
@@ -476,19 +493,19 @@ func (s *Server) exchangeRefresh(r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	if reused {
-		s.raiseReuse(ctx, reusedG)
+		s.raiseReuse(ctx, reusedG, "mcp.refresh_reused", "An MCP refresh token was used twice; the connection was revoked.")
 		return nil, grantErr("refresh token already used; the grant is revoked")
 	}
 	return resp, nil
 }
 
-func (s *Server) raiseReuse(ctx context.Context, g store.OAuthGrantRow) {
-	s.logger().Warn("oauth: refresh token reused, grant revoked", "grant", g.ID, "client", g.ClientID)
+func (s *Server) raiseReuse(ctx context.Context, g store.OAuthGrantRow, kind, msg string) {
+	s.logger().Warn("oauth: "+kind+", grant revoked", "grant", g.ID, "client", g.ClientID)
 	if s.Alerts == nil {
 		return
 	}
-	err := s.Alerts.Raise(ctx, notify.Alert{Severity: notify.SeverityWarning, Kind: "mcp.refresh_reused",
-		Message: "An MCP refresh token was used twice; the connection was revoked.",
+	err := s.Alerts.Raise(ctx, notify.Alert{Severity: notify.SeverityWarning, Kind: kind,
+		Message: msg,
 		Refs:    map[string]string{"grant": g.ID, "client": g.ClientID, "user": g.UserID}})
 	if err != nil {
 		s.logger().Warn("oauth: raise alert", "err", err.Error())

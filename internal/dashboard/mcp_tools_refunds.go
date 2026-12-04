@@ -74,6 +74,8 @@ func (d *Dashboard) toolCreateRefund() mcp.Tool {
 			if err := d.mcpRecord(ctx, c, "mcp.create_refund.requested", p.ID, map[string]any{"version": *a.ExpectedVersion, "amount": a.Amount}); err != nil {
 				return nil, mcpAuditFailed(err, d)
 			}
+			// inserted relies on db.Write not retrying the transaction: the hook
+			// runs once per call, so it is true only for a refund this call created.
 			inserted := false
 			r, err := d.o.Core.CreateRefund(ctx, core.CreateRefundInput{
 				Scope: core.Scope{AppID: p.AppID, Mode: p.Mode}, Actor: mcpActor(c), InitiatedBy: mcpRefundInitBy,
@@ -93,6 +95,7 @@ func (d *Dashboard) toolCreateRefund() mcp.Tool {
 			if inserted {
 				d.mcpRefundAlert(ctx, c, r)
 			}
+			d.mcpOutcome(ctx, c, "create_refund", p.ID, map[string]any{"refund": r.ID, "created": inserted})
 			return core.ViewRefund(r), nil
 		},
 	}

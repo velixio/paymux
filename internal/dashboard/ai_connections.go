@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/authz"
@@ -181,16 +182,14 @@ func (d *Dashboard) aiConnRevoke(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	var g store.OAuthGrantRow
 	err = d.o.DB.Read(ctx, func(q store.Querier) (err error) { g, err = store.GetOAuthGrant(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(ctx, g.OrgID) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		d.fail(w, err)
 		return
 	}
-	if g.UserID != s.User.ID && !s.can(authz.SettingsAdmin) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	// Missing, another org's and another user's grant all answer 404, so grant
+	// ids cannot be probed.
+	if err != nil || !d.inOrg(ctx, g.OrgID) || g.UserID != s.User.ID && !s.can(authz.SettingsAdmin) {
+		http.NotFound(w, r)
 		return
 	}
 	// Tokens are judged against their grant, so ending the grant ends them.
@@ -225,7 +224,10 @@ func (d *Dashboard) aiConnIPAllow(w http.ResponseWriter, r *http.Request, s *ses
 		if line == "" {
 			continue
 		}
-		entry, note, _ := strings.Cut(line, " ")
+		entry, note := line, ""
+		if i := strings.IndexFunc(line, unicode.IsSpace); i >= 0 {
+			entry, note = line[:i], line[i:]
+		}
 		p, err := oauth.ParseAllowEntry(entry)
 		if err != nil {
 			d.renderAIConn(w, r, s, http.StatusBadRequest, "Line "+itoa(i+1)+": "+err.Error(), &text, nil)

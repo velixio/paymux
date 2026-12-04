@@ -306,3 +306,61 @@ func TestEveryMCPToolHasSchema(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPApproveRejectUnknownAndOutOfGrantAreNotFound(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		e.seedReviewPayment("pay_b", b.ID, `["declined_cards"]`)
+		tok := e.mcpGrantApps("narrow@example.com", a.ID)
+		for _, tool := range []string{"approve_payment", "reject_payment"} {
+			for _, id := range []string{"pay_missing", "pay_b"} {
+				out, isErr := e.mcpTool(tok, tool, `{"payment_id":"`+id+`","expected_version":1}`)
+				if !isErr || out["error"] != "not_found" {
+					t.Errorf("%s %s = %v", tool, id, out)
+				}
+			}
+		}
+		if n := auditCount(t, db, "mcp.approve_payment.requested") + auditCount(t, db, "mcp.reject_payment.requested"); n != 0 {
+			t.Errorf("%d requested rows for refused calls", n)
+		}
+	})
+}
+
+// If the request cannot be audited, nothing is done.
+func TestMCPApproveRejectDoNothingWhenAuditFails(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		app := e.seedApp("alpha")
+		p := e.seedReviewPayment("pay_a", app.ID, `["declined_cards"]`)
+		h := e.seedPayment("pay_h", app.ID, "live", "needs_review", "ORD-H", 9900, e.clk.Now())
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payments SET flags = '["held"]' WHERE id = ?`, h.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, tok, _ := e.mcpGrant("op@example.com", "operator", "read", "payments")
+		rename := func(from, to string) {
+			if err := db.Write(ctx, func(tx store.Tx) error {
+				_, err := tx.ExecContext(ctx, `ALTER TABLE `+from+` RENAME TO `+to)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rename("audit_log", "audit_log_off") // every audit write now fails
+		defer rename("audit_log_off", "audit_log")
+		for tool, pay := range map[string]store.Payment{"approve_payment": p, "reject_payment": h} {
+			out, isErr := e.mcpTool(tok, tool, fmt.Sprintf(`{"payment_id":%q,"expected_version":%d}`, pay.ID, pay.Version))
+			if !isErr || out["error"] != "audit_unavailable" {
+				t.Errorf("%s = %v", tool, out)
+			}
+			var now store.Payment
+			_ = db.Read(ctx, func(q store.Querier) (err error) { now, err = store.GetPayment(ctx, q, pay.ID); return })
+			if now.Status != "needs_review" || now.Version != pay.Version {
+				t.Errorf("%s acted: status %s version %d", tool, now.Status, now.Version)
+			}
+		}
+	})
+}
