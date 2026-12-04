@@ -10,6 +10,7 @@ import (
 
 	"github.com/velixio/paymux/internal/auth"
 	"github.com/velixio/paymux/internal/authz"
+	"github.com/velixio/paymux/internal/clientip"
 	"github.com/velixio/paymux/internal/mcp"
 	"github.com/velixio/paymux/internal/oauth"
 	"github.com/velixio/paymux/internal/store"
@@ -18,12 +19,15 @@ import (
 // mcpRequestsPerMinute bounds one grant's requests.
 const mcpRequestsPerMinute = 120
 
+// mcpAnonPerMinute bounds unauthenticated calls per client network.
+const mcpAnonPerMinute = 60
+
 // mcpTouchEvery bounds how often a grant's last use is written.
 const mcpTouchEvery = time.Minute
 
 // MCPHandler serves POST /mcp for OAuth-signed AI clients.
 func (d *Dashboard) MCPHandler() http.Handler {
-	return &mcp.Server{Tools: d.mcpTools(), Auth: d.mcpAuth, Base: d.mcpBase()}
+	return &mcp.Server{Tools: d.mcpTools(), Auth: d.mcpAuth, Base: d.mcpBase(), Logger: d.o.Logger}
 }
 
 func (d *Dashboard) mcpBase() string {
@@ -42,6 +46,8 @@ func (d *Dashboard) mcpTools() []mcp.Tool {
 func (d *Dashboard) toolWhoami() mcp.Tool {
 	return mcp.Tool{
 		Name:        "whoami",
+		Scope:       "read",
+		Action:      authz.AgentConnect,
 		Description: "Shows who this connection acts for: the user's id, the org, the mode, the granted scopes and apps, and the actions the user's role grants now.",
 		Call: func(_ context.Context, c mcp.Caller, _ json.RawMessage) (any, error) {
 			return map[string]any{"user_id": c.UserID, "org_id": c.OrgID, "grant_id": c.GrantID, "client_id": c.ClientID,
@@ -61,7 +67,10 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 		writeMCPError(w, http.StatusInternalServerError, "server_error")
 		return mcp.Caller{}, false
 	}
-	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	raw := ""
+	if h := r.Header.Get("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		raw = h[7:]
+	}
 	hasToken := strings.HasPrefix(raw, oauth.AccessPrefix) && len(raw) <= 128
 
 	var (
@@ -76,8 +85,12 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 			t, err := store.OAuthTokenByHash(ctx, q, auth.HashToken(raw))
 			if err == nil {
 				tok = t
-				if g, err := store.GetOAuthGrant(ctx, q, t.GrantID); err == nil {
+				g, err := store.GetOAuthGrant(ctx, q, t.GrantID)
+				switch {
+				case err == nil:
 					grant, haveG, org = g, true, g.OrgID
+				case !errors.Is(err, store.ErrNotFound):
+					return err
 				}
 			} else if !errors.Is(err, store.ErrNotFound) {
 				return err
@@ -97,6 +110,15 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 		return mcp.Caller{}, false
 	}
 	unauthorized := func() (mcp.Caller, bool) {
+		// Unauthenticated calls are counted per network, so a flood of guesses
+		// is slowed down.
+		key, now := clientip.Group(ip), d.o.Now()
+		if d.mcpAnonLimit.locked(key, now) {
+			w.Header().Set("Retry-After", "60")
+			writeMCPError(w, http.StatusTooManyRequests, "rate_limited")
+			return mcp.Caller{}, false
+		}
+		d.mcpAnonLimit.fail(key, now)
 		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+d.mcpBase()+`/.well-known/oauth-protected-resource"`)
 		writeMCPError(w, http.StatusUnauthorized, "invalid_token")
 		return mcp.Caller{}, false

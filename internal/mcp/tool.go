@@ -19,13 +19,10 @@ type Caller struct {
 }
 
 // Allowed reports whether the caller may use t: its scope was granted and the
-// user's role still grants its action. A tool with no scope or no action does
-// not need one (whoami).
+// user's role still grants its action. It fails closed: a tool declaring no
+// scope or no action is never allowed.
 func (c Caller) Allowed(t Tool) bool {
-	if t.Scope != "" && !slices.Contains(c.Scopes, t.Scope) {
-		return false
-	}
-	return t.Action == "" || slices.Contains(c.Actions, t.Action)
+	return t.Scope != "" && t.Action != "" && slices.Contains(c.Scopes, t.Scope) && slices.Contains(c.Actions, t.Action)
 }
 
 // App reports whether the grant covers the app (no app list means every app).

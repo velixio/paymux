@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,7 +54,7 @@ func TestInitializeEchoesSupportedVersion(t *testing.T) {
 		if res["protocolVersion"] != want {
 			t.Errorf("%s: got %v", in, res["protocolVersion"])
 		}
-		if res["serverInfo"].(map[string]any)["name"] != "paymux" || res["instructions"] != untrustedNote {
+		if res["serverInfo"].(map[string]any)["name"] != "paymux" || res["instructions"] != UntrustedNote {
 			t.Errorf("result %v", res)
 		}
 	}
@@ -87,7 +89,7 @@ func TestCallDeniedTool(t *testing.T) {
 		t.Fatalf("result %v", res)
 	}
 	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.HasPrefix(text, untrustedNote) || !strings.Contains(text, `"error":"insufficient_scope"`) {
+	if !strings.HasPrefix(text, UntrustedNote) || !strings.Contains(text, `"error":"insufficient_scope"`) {
 		t.Errorf("text %q", text)
 	}
 	ok := decode(t, post(testServer(reader), `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_it"}}`, ""))
@@ -127,6 +129,61 @@ func TestNotificationGets202(t *testing.T) {
 func TestUnknownMethod(t *testing.T) {
 	m := decode(t, post(testServer(reader), `{"jsonrpc":"2.0","id":1,"method":"nope"}`, ""))
 	if m["error"].(map[string]any)["code"] != float64(-32601) {
+		t.Errorf("got %v", m)
+	}
+}
+
+func TestToolWithoutScopeOrActionFailsClosed(t *testing.T) {
+	c := Caller{Scopes: []string{"read"}, Actions: []authz.Action{authz.PaymentRead}}
+	for _, tl := range []Tool{{Name: "a"}, {Name: "b", Scope: "read"}, {Name: "c", Action: authz.PaymentRead}} {
+		if c.Allowed(tl) {
+			t.Errorf("%s allowed", tl.Name)
+		}
+	}
+}
+
+func TestToolFailureIsLoggedNotShown(t *testing.T) {
+	var buf strings.Builder
+	s := testServer(Caller{GrantID: "ogr_1", Scopes: []string{"read"}, Actions: []authz.Action{authz.PaymentRead}})
+	s.Logger = slog.New(slog.NewTextHandler(&buf, nil))
+	s.Tools = []Tool{{Name: "boom", Scope: "read", Action: authz.PaymentRead,
+		Call: func(context.Context, Caller, json.RawMessage) (any, error) { return nil, errors.New("db exploded") }}}
+	w := post(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"boom","arguments":{"secret":"x"}}}`, "")
+	if strings.Contains(w.Body.String(), "db exploded") || !strings.Contains(w.Body.String(), "internal error") {
+		t.Errorf("client saw %s", w.Body.String())
+	}
+	if l := buf.String(); !strings.Contains(l, "boom") || !strings.Contains(l, "db exploded") || !strings.Contains(l, "ogr_1") || strings.Contains(l, "secret") {
+		t.Errorf("log %q", l)
+	}
+}
+
+func TestProtocolHardening(t *testing.T) {
+	s := testServer(reader)
+	if w := post(s, `{"jsonrpc":"2.0","id":1,"result":{}}`, ""); w.Code != http.StatusAccepted {
+		t.Errorf("client response: %d", w.Code)
+	}
+	m := decode(t, post(s, `{"jsonrpc":"1.0","id":1,"method":"ping"}`, ""))
+	if m["error"].(map[string]any)["code"] != float64(-32600) {
+		t.Errorf("bad jsonrpc: %v", m)
+	}
+	r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	r.Header.Set("MCP-Protocol-Version", "1999-01-01")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("bad protocol version: %d", w.Code)
+	}
+	m = decode(t, post(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"<script>"}}`, ""))
+	if strings.Contains(w2s(m), "script") {
+		t.Errorf("unknown tool echoed: %v", m)
+	}
+}
+
+func w2s(m map[string]any) string { b, _ := json.Marshal(m); return string(b) }
+
+func TestOversizedBodyRefused(t *testing.T) {
+	m := decode(t, post(testServer(reader), `{"jsonrpc":"2.0","id":1,"method":"ping","params":"`+strings.Repeat("a", 1<<20)+`"}`, ""))
+	if m["error"] == nil {
 		t.Errorf("got %v", m)
 	}
 }

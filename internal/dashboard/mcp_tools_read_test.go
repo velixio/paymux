@@ -3,6 +3,7 @@ package dashboard
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/velixio/paymux/internal/mcp"
 	"net/http"
 	"strings"
 	"testing"
@@ -55,7 +56,7 @@ func (e *env) mcpTool(token, name, args string) (map[string]any, bool) {
 		e.t.Fatalf("%s: body %s", name, raw)
 	}
 	out := map[string]any{}
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(rsp.Result.Content[0].Text, untrustedNoteForTest)), &out); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(rsp.Result.Content[0].Text, mcp.UntrustedNote)), &out); err != nil {
 		e.t.Fatalf("%s: text %q", name, rsp.Result.Content[0].Text)
 	}
 	return out, rsp.Result.IsError
