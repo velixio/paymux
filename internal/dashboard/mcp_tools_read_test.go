@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/velixio/paymux/internal/mcp"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,42 +139,140 @@ func TestListPaymentsCursor(t *testing.T) {
 	})
 }
 
-func TestReadToolsPageTheOtherLists(t *testing.T) {
+// TestReadToolsTenancyAcrossEveryList seeds, for each object kind, three rows the
+// grant may see, one of another mode and one of a non-granted app. Lists page
+// over exactly the three; gets of the other two answer not_found.
+func TestReadToolsTenancyAcrossEveryList(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		live, _ := e.taxApp("gamma", supplierGSTIN)
+		a, b := e.seedTestApp("alpha"), e.seedTestApp("beta")
+		now := e.clk.Now()
+		base := e.invoicesOf(e.pay(live, 118000, "INR", intraB2C).ID)[0]
+		e.runJobs()
+		base = e.invoicesOf(base.PaymentID)[0]
+		e.seedPayment("pay_1", a.ID, "test", "succeeded", "1", 100, now)
+
+		type kind struct {
+			list, key, get string
+			seed           func(id, appID, mode string, i int)
+		}
+		write := func(f func(tx store.Tx) error) {
+			t.Helper()
+			if err := db.Write(ctx, f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		kinds := []kind{
+			{"list_refunds", "refunds", "get_refund", func(id, appID, mode string, i int) {
+				at := now.Add(time.Duration(i) * time.Minute)
+				write(func(tx store.Tx) error {
+					return store.InsertRefund(ctx, tx, store.Refund{ID: id, OrgID: store.DefaultOrgID, AppID: appID, Mode: mode, PaymentID: "pay_1",
+						AttemptID: "att_x", Amount: 10, Currency: "INR", Status: "succeeded", ProviderRef: "r_" + id, InitiatedBy: "api", CreatedAt: at, UpdatedAt: at})
+				})
+			}},
+			{"list_customers", "customers", "get_customer", func(id, appID, mode string, i int) {
+				write(func(tx store.Tx) error {
+					_, err := store.UpsertCustomer(ctx, tx, store.Customer{ID: id, OrgID: store.DefaultOrgID, AppID: appID, Mode: mode, Name: id, Email: id + "@example.com"},
+						now.Add(time.Duration(i)*time.Minute))
+					return err
+				})
+			}},
+			{"list_disputes", "disputes", "get_dispute", func(id, appID, mode string, i int) {
+				at := now.Add(time.Duration(i) * time.Minute)
+				write(func(tx store.Tx) error {
+					return store.InsertDispute(ctx, tx, store.Dispute{ID: id, OrgID: store.DefaultOrgID, AppID: appID, Mode: mode, PaymentID: "pay_1", AttemptID: "att_x",
+						ProviderAccountID: "pa_x", ProviderDisputeID: "pd_" + id, Amount: 1, Currency: "INR", Status: "needs_response", Source: "webhook", Evidence: "{}",
+						CreatedAt: at, UpdatedAt: at})
+				})
+			}},
+			{"list_subscriptions", "subscriptions", "get_subscription", func(id, appID, mode string, i int) {
+				e.seedSub(id, appID, "cus_x", mode, "active", func(s *store.Subscription) { s.CreatedAt = now.Add(time.Duration(i) * time.Minute) })
+			}},
+			{"list_invoices", "invoices", "get_invoice", func(id, appID, mode string, i int) {
+				write(func(tx store.Tx) error {
+					inv := base
+					inv.ID, inv.AppID, inv.Mode, inv.Number = id, appID, mode, "INV/T/"+id
+					inv.PaymentID, inv.AttemptID, inv.AccessTokenHash = "pay_"+id, "att_"+id, "h"+id
+					return store.InsertInvoice(ctx, tx, inv)
+				})
+			}},
+		}
+		for _, k := range kinds {
+			p := strings.TrimSuffix(k.key, "s")
+			for i := 1; i <= 3; i++ {
+				k.seed(fmt.Sprintf("%s_ok%d", p, i), a.ID, "test", i)
+			}
+			k.seed(p+"_livemode", live.ID, "live", 4)
+			k.seed(p+"_otherapp", b.ID, "test", 5)
+		}
+		tok := e.mcpGrantIn("op@example.com", "test", a.ID)
+		for _, k := range kinds {
+			p := strings.TrimSuffix(k.key, "s")
+			first, isErr := e.mcpTool(tok, k.list, `{"limit":2}`)
+			next, _ := first["next_cursor"].(string)
+			got := rowIDs(t, first, k.key)
+			if isErr || len(got) != 2 || next == "" {
+				t.Fatalf("%s page 1 = %v %q %v", k.list, got, next, first)
+			}
+			second, _ := e.mcpTool(tok, k.list, `{"limit":2,"cursor":"`+next+`"}`)
+			got = append(got, rowIDs(t, second, k.key)...)
+			slices.Sort(got)
+			want := []string{p + "_ok1", p + "_ok2", p + "_ok3"}
+			if !slices.Equal(got, want) || second["next_cursor"] != "" {
+				t.Errorf("%s paged = %v, want %v", k.list, got, want)
+			}
+			for _, id := range []string{p + "_livemode", p + "_otherapp", p + "_missing"} {
+				if out, isErr := e.mcpTool(tok, k.get, `{"id":"`+id+`"}`); !isErr || out["error"] != "not_found" {
+					t.Errorf("%s %s = %v", k.get, id, out)
+				}
+			}
+			if out, isErr := e.mcpTool(tok, k.get, `{"id":"`+p+`_ok1"}`); isErr || out["id"] != p+"_ok1" {
+				t.Errorf("%s ok = %v", k.get, out)
+			}
+		}
+	})
+}
+
+// A cursor naming a payment the caller may not see is refused like a missing one.
+func TestListPaymentsCursorMustBeVisible(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		live := e.seedApp("gamma")
+		a, b := e.seedTestApp("alpha"), e.seedTestApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_a", a.ID, "test", "succeeded", "A", 100, now)
+		e.seedPayment("pay_live", live.ID, "live", "succeeded", "L", 100, now)
+		e.seedPayment("pay_b", b.ID, "test", "succeeded", "B", 100, now)
+		tok := e.mcpGrantIn("op@example.com", "test", a.ID)
+		for _, id := range []string{"pay_live", "pay_b", "pay_missing"} {
+			cursor := encodeCursor(now, id)
+			out, isErr := e.mcpTool(tok, "list_payments", `{"cursor":"`+cursor+`"}`)
+			if !isErr || out["error"] != "invalid_request" || out["message"] != "bad cursor" {
+				t.Errorf("cursor %s = %v", id, out)
+			}
+		}
+	})
+}
+
+// A grant that lists an app twice must not double count.
+func TestAnalyticsDoesNotDoubleCountRepeatedApps(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e, _ := consentEnv(t, db)
 		app := e.seedApp("alpha")
 		now := e.clk.Now()
-		e.seedPayment("pay_1", app.ID, "live", "succeeded", "1", 100, now)
-		err := db.Write(ctx, func(tx store.Tx) error {
-			for i, id := range []string{"ref_1", "ref_2", "ref_3"} {
-				at := now.Add(time.Duration(i) * time.Minute)
-				if err := store.InsertRefund(ctx, tx, store.Refund{ID: id, OrgID: store.DefaultOrgID, AppID: app.ID, Mode: "live", PaymentID: "pay_1",
-					AttemptID: "att_x", Amount: 10, Currency: "INR", Status: "succeeded", ProviderRef: "r_" + id, InitiatedBy: "api", CreatedAt: at, UpdatedAt: at}); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
+		e.seedPayment("pay_1", app.ID, "live", "succeeded", "1", 500, now)
+		e.seedLedger(ledRow{kind: "charge", amt: 500, cur: "INR", pay: "pay_1", at: now})
+		tok := e.mcpGrantIn("op@example.com", "live", app.ID, app.ID)
+		day := now.Format("2006-01-02")
+		out, isErr := e.mcpTool(tok, "get_analytics", `{"from":"`+day+`","to":"`+day+`"}`)
+		cur, _ := out["currencies"].([]any)
+		if isErr || len(cur) != 1 {
+			t.Fatalf("analytics = %v", out)
 		}
-		tok := e.mcpGrantIn("op@example.com", "live")
-		first, _ := e.mcpTool(tok, "list_refunds", `{"limit":2}`)
-		next, _ := first["next_cursor"].(string)
-		if got := rowIDs(t, first, "refunds"); len(got) != 2 || got[0] != "ref_3" || next == "" {
-			t.Fatalf("refunds page 1 %v", got)
-		}
-		second, _ := e.mcpTool(tok, "list_refunds", `{"limit":2,"cursor":"`+next+`"}`)
-		if got := rowIDs(t, second, "refunds"); len(got) != 1 || got[0] != "ref_1" {
-			t.Fatalf("refunds page 2 %v", got)
-		}
-		if out, isErr := e.mcpTool(tok, "get_refund", `{"id":"ref_2"}`); isErr || out["id"] != "ref_2" {
-			t.Errorf("get_refund %v", out)
-		}
-		for _, name := range []string{"list_customers", "list_disputes", "list_subscriptions", "list_invoices"} {
-			if out, isErr := e.mcpTool(tok, name, ""); isErr || out["next_cursor"] != "" {
-				t.Errorf("%s = %v", name, out)
-			}
+		row := cur[0].(map[string]any)
+		if row["gross"] != float64(500) || row["payments_created"] != float64(1) {
+			t.Errorf("row = %v", row)
 		}
 	})
 }

@@ -149,6 +149,19 @@ func (a idArgs) check(what string) error {
 	return nil
 }
 
+func dedupe(ids []string) []string {
+	if len(ids) == 0 {
+		return ids
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func tptr(t time.Time) *time.Time {
 	if t.IsZero() {
 		return nil
@@ -172,12 +185,15 @@ func parseDay(name, s string, loc *time.Location) (time.Time, error) {
 	return t, nil
 }
 
-var (
-	readScope = "read"
-)
+const readScope = "read"
 
+// readTool builds a read tool; the caller's app list is de-duplicated before use.
 func readTool(name, desc string, action authz.Action, input json.RawMessage, call func(context.Context, mcp.Caller, json.RawMessage) (any, error)) mcp.Tool {
-	return mcp.Tool{Name: name, Description: desc, Scope: readScope, Action: action, Input: input, Call: call}
+	return mcp.Tool{Name: name, Description: desc, Scope: readScope, Action: action, Input: input,
+		Call: func(ctx context.Context, c mcp.Caller, args json.RawMessage) (any, error) {
+			c.AppIDs = dedupe(c.AppIDs)
+			return call(ctx, c, args)
+		}}
 }
 
 // ---- apps ----
@@ -246,6 +262,17 @@ func (d *Dashboard) toolListPayments() mcp.Tool {
 			}
 			var rows []store.Payment
 			if err := d.mcpRead(ctx, func(q store.Querier) (err error) {
+				// SearchPayments resolves the cursor's position by id whatever its
+				// mode or app, so the id must be one the caller may see.
+				if cur.ID != "" {
+					cp, err := store.GetPayment(ctx, q, cur.ID)
+					if errors.Is(err, store.ErrNotFound) || (err == nil && !visible(c, cp.OrgID, cp.Mode, cp.AppID)) {
+						return mcpInvalid("bad cursor")
+					}
+					if err != nil {
+						return err
+					}
+				}
 				rows, err = store.SearchPayments(ctx, q, f, cur.ID, limit+1)
 				return
 			}); err != nil {
@@ -830,31 +857,23 @@ func (d *Dashboard) toolGetAnalytics() mcp.Tool {
 			if from.AddDate(0, 0, mcpAnalyticsMaxDays).Before(to) {
 				return nil, mcpInvalid("the range may span at most 366 days")
 			}
-			// One ledger query for every app, or one per granted app.
-			apps := c.AppIDs
-			if len(apps) == 0 {
-				apps = []string{""}
-			}
 			type sum struct{ gross, refunds int64 }
 			money := map[string]*sum{}
 			var counts []store.PaymentCounts
 			if err := d.mcpRead(ctx, func(q store.Querier) error {
-				for _, app := range apps {
-					rows, err := store.LedgerSeries(ctx, q, store.SeriesFilter{OrgID: c.OrgID, Mode: c.Mode, AppID: app, From: from, To: to})
-					if err != nil {
-						return err
-					}
-					for _, r := range rows {
-						s := money[r.Currency]
-						if s == nil {
-							s = &sum{}
-							money[r.Currency] = s
-						}
-						s.gross += r.Gross
-						s.refunds += r.Refunds
-					}
+				rows, err := store.LedgerSeries(ctx, q, store.SeriesFilter{OrgID: c.OrgID, Mode: c.Mode, AppIDs: c.AppIDs, From: from, To: to})
+				if err != nil {
+					return err
 				}
-				var err error
+				for _, r := range rows {
+					s := money[r.Currency]
+					if s == nil {
+						s = &sum{}
+						money[r.Currency] = s
+					}
+					s.gross += r.Gross
+					s.refunds += r.Refunds
+				}
 				counts, err = store.CountPaymentsByCurrency(ctx, q, c.OrgID, c.Mode, c.AppIDs, from, to)
 				return err
 			}); err != nil {

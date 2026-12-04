@@ -369,9 +369,11 @@ func LedgerTotals(ctx context.Context, q Queryer, orgID, mode string, since time
 // UTC offset at From, so slots are local days (or hours).
 type SeriesFilter struct {
 	OrgID, Mode, AppID string // AppID "" = all apps
-	From, To           time.Time
-	Hourly             bool // false = daily slots
-	OffsetSeconds      int
+	// AppIDs, when set, keeps only these apps (in addition to AppID).
+	AppIDs        []string
+	From, To      time.Time
+	Hourly        bool // false = daily slots
+	OffsetSeconds int
 }
 
 // SeriesRow is the money moved in one slot and currency. Slot is
@@ -394,10 +396,18 @@ func LedgerSeries(ctx context.Context, q Queryer, f SeriesFilter) ([]SeriesRow, 
 	// already enforced by l.org_id, and skipping it lets the covering index
 	// answer the query.
 	from, appClause := "ledger_entries l", ""
-	if f.AppID != "" {
+	if f.AppID != "" || len(f.AppIDs) > 0 {
 		from = "ledger_entries l JOIN payments p ON p.id = l.payment_id"
-		appClause = " AND p.org_id = ? AND p.app_id = ?"
-		args = append(args, f.OrgID, f.AppID)
+		appClause = " AND p.org_id = ?"
+		args = append(args, f.OrgID)
+		if f.AppID != "" {
+			appClause += " AND p.app_id = ?"
+			args = append(args, f.AppID)
+		}
+		if len(f.AppIDs) > 0 {
+			appClause += " AND p.app_id IN (" + placeholders(len(f.AppIDs)) + ")"
+			args = append(args, anyStrings(f.AppIDs)...)
+		}
 	}
 	rows, err := q.QueryContext(ctx, `SELECT (l.occurred_at + ?) / ? AS slot, l.currency,
 			COALESCE(SUM(CASE WHEN l.kind = 'charge' THEN l.amount ELSE 0 END), 0),
