@@ -292,7 +292,16 @@ export function RuntimeProvider({
         page.href,
       location.origin,
     );
-    if (action.origin !== location.origin) {
+    // Another origin, or a form that must leave the workspace (OAuth consent
+    // redirects to the client): the browser submits it as a page.
+    if (action.origin !== location.origin || form.hasAttribute("data-native")) {
+      if (button?.name) {
+        const pressed = document.createElement("input");
+        pressed.type = "hidden";
+        pressed.name = button.name;
+        pressed.value = button.value;
+        form.append(pressed);
+      }
       form.submit();
       return;
     }

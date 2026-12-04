@@ -5,7 +5,7 @@
 {{with .Consent}}<h1>Connect {{.Client}} to Paymux</h1>
 <p>It will send you back to <strong>{{.Host}}</strong>. Only continue if you started this from that app.</p>
 {{if .FirstTime}}<p class="notice" role="status">First time this app connects.</p>{{end}}
-<form method="post" action="/dashboard/oauth/authorize" class="stack">
+<form method="post" action="/dashboard/oauth/authorize" class="stack" data-native>
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 {{range .Params}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
 {{end}}<fieldset>
