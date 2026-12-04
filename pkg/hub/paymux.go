@@ -530,7 +530,20 @@ func (a *App) Start(ctx context.Context) error {
 		updater = selfupdate.New(selfupdate.Config{Repo: su.repo, Exe: su.exe, Current: func() string { return Version },
 			Restart: a.requestRestart, Logger: a.log})
 	}
-	dash, err := dashboard.New(dashboard.Options{Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
+	// OAuth for MCP clients: metadata, client registration, token and revocation.
+	oauthRoles := authz.NewCache(func(ctx context.Context) (map[authz.Role][]authz.Action, error) { return customRoleActions(ctx, db) }, 5*time.Second, nil)
+	oauthSrv := &oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log,
+		UserActive: func(ctx context.Context, userID string) (bool, error) {
+			u, err := db.UserByID(ctx, userID)
+			if errors.Is(err, store.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil || u.Disabled {
+				return false, err
+			}
+			return authz.CanWith(oauthRoles, authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}, authz.AgentConnect, authz.Resource{}), nil
+		}}
+	dash, err := dashboard.New(dashboard.Options{OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
 		Subscriptions: subs, PaymentLinks: links, Alerts: alertCenter, Location: a.cfg.Location,
@@ -547,20 +560,8 @@ func (a *App) Start(ctx context.Context) error {
 	srv.HandleFunc("GET /s/{id}", subs.ServeHosted)
 	srv.HandleFunc("POST /s/{id}", subs.SubmitBilling)
 	srv.HandleFunc("/dashboard/", dash.ServeHTTP)
-	// OAuth for MCP clients: metadata, client registration, token and revocation.
-	oauthRoles := authz.NewCache(func(ctx context.Context) (map[authz.Role][]authz.Action, error) { return customRoleActions(ctx, db) }, 5*time.Second, nil)
 	oauthMux := http.NewServeMux()
-	(&oauth.Server{DB: db, Base: a.cfg.BaseURL.String(), TrustedProxies: a.cfg.TrustedProxies, Alerts: alerts, Logger: a.log,
-		UserActive: func(ctx context.Context, userID string) (bool, error) {
-			u, err := db.UserByID(ctx, userID)
-			if errors.Is(err, store.ErrNotFound) {
-				return false, nil
-			}
-			if err != nil || u.Disabled {
-				return false, err
-			}
-			return authz.CanWith(oauthRoles, authz.Actor{Kind: authz.KindUser, ID: u.ID, Role: authz.Role(u.Role)}, authz.AgentConnect, authz.Resource{}), nil
-		}}).Routes(oauthMux)
+	oauthSrv.Routes(oauthMux)
 	for _, pattern := range []string{"GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp",
 		"GET /.well-known/oauth-authorization-server", "POST /oauth/register", "POST /oauth/token", "POST /oauth/revoke"} {
 		srv.HandleFunc(pattern, oauthMux.ServeHTTP)

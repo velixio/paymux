@@ -1,0 +1,8 @@
+{{define "title"}}{{.Title}} - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>{{.Title}}</h1>
+<p class="error" role="alert">{{.Error}}</p>
+<p class="muted">Nothing was connected. Go back to the app and start the connection again.</p>
+{{template "dash_close" .}}{{end}}
