@@ -287,6 +287,12 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.recent(d.roleUpdate)))
 	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.recent(d.roleDelete)))
 
+	// AI connections: everyone with agent.connect sees their own; admins see all and set the policy.
+	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.aiConnPage))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.recent(d.aiConnRevoke)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.recent(d.aiConnIPAllow)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.recent(d.aiConnRefundCaps)))
+
 	d.routesPages()
 	d.updateRoutes()
 	d.routesSubscriptions()

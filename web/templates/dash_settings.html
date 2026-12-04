@@ -6,12 +6,7 @@
   <div><p class="eyebrow">Workspace</p><h1>Organization settings</h1><p class="muted">Control payment behavior for every app in this organization.</p></div>
   <div class="setting-scope"><strong>{{.Mode}} mode</strong><span>Notifications use this mode. Routing applies organization-wide.</span></div>
 </header>
-<nav class="setting-nav" aria-label="Organization settings">
-  <a href="/dashboard/settings"{{if eq .SettingsSection "general"}} class="active" aria-current="page"{{end}}>General</a>
-  <a href="/dashboard/settings/routing"{{if eq .SettingsSection "routing"}} class="active" aria-current="page"{{end}}>Routing</a>
-  <a href="/dashboard/settings/notifications"{{if eq .SettingsSection "notifications"}} class="active" aria-current="page"{{end}}>Notifications</a>
-  <a href="/dashboard/users">Team</a><a href="/dashboard/roles">Roles</a><a href="/dashboard/appearance">Appearance</a>
-</nav>
+{{template "dash_settings_nav" .}}
 {{with .Error}}<p class="error settings-error" role="alert" tabindex="-1">{{.}}</p>{{end}}
 
 {{if eq .SettingsSection "general"}}

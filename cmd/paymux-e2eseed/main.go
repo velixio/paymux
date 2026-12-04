@@ -39,6 +39,10 @@ func run(ctx context.Context, dataDir string) error {
 	if err := db.Migrate(ctx, migrations.FS); err != nil {
 		return err
 	}
+	owner, err := db.UserByEmail(ctx, "owner@example.com")
+	if err != nil {
+		return fmt.Errorf("owner user: %w", err)
+	}
 	return db.Write(ctx, func(tx store.Tx) error {
 		apps, err := store.ListAppsInMode(ctx, tx, store.DefaultOrgID, "live")
 		if err != nil {
@@ -181,6 +185,16 @@ func run(ctx context.Context, dataDir string) error {
 				ExpiresAt: at.Add(time.Hour), Version: 1, Flags: []string{}, CreatedAt: at, UpdatedAt: at}); err != nil {
 				return err
 			}
+		}
+		// One MCP connection, for the AI connections page.
+		if err := store.InsertOAuthClient(ctx, tx, store.OAuthClientRow{ID: "ocl_e2e", Name: "Claude Desktop",
+			RedirectURIs: []string{"http://127.0.0.1:53682/callback"}, CreatedAt: now}); err != nil {
+			return err
+		}
+		if err := store.InsertOAuthGrant(ctx, tx, store.OAuthGrantRow{ID: "ogr_e2e", OrgID: store.DefaultOrgID, UserID: owner.ID, ClientID: "ocl_e2e",
+			Mode: "test", Scopes: []string{"read", "payments"}, CreatedAt: now, ExpiresAt: now.Add(30 * 24 * time.Hour),
+			LastUsedAt: now, LastUsedIP: "203.0.113.9"}); err != nil {
+			return err
 		}
 		return store.InsertAttempt(ctx, tx, store.Attempt{ID: "att_e2e_sparse", OrgID: store.DefaultOrgID, Mode: "live", PaymentID: "pay_e2e_sparse",
 			ProviderAccountID: "pa_e2e_whop", ProviderRef: "pr_e2e_sparse", Status: "failed", Method: "card", FailureCode: "failed", CreatedAt: at, UpdatedAt: at})

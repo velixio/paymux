@@ -49,6 +49,8 @@ type Page struct {
 	TestForm        testForm
 	Notifications   *notificationView
 	SettingsSection string
+	ShowAIConn      bool // the settings nav offers AI connections
+	AIConn          *aiConnView
 
 	// invoices and credit notes
 	DocRows        []docRow
