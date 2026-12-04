@@ -35,6 +35,9 @@ const (
 	maxStateLen    = 512
 )
 
+// authorizeKeys are the authorize request parameters the hub reads.
+var authorizeKeys = []string{"response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "resource"}
+
 // consentScopeDesc is the one-line description of each scope.
 var consentScopeDesc = map[string]string{
 	"read":     "Read payments, refunds, customers, disputes, subscriptions, invoices and apps.",
@@ -166,8 +169,10 @@ func (d *Dashboard) consent(w http.ResponseWriter, r *http.Request, s *session) 
 // message for the error page.
 func (d *Dashboard) verifyAuthorize(r *http.Request, in url.Values) (consentRequest, string) {
 	const bad = "This connection request is not valid. Start again from the app."
-	for _, vs := range in { // RFC 6749 section 3.1: a parameter may not repeat
-		if len(vs) > 1 {
+	// RFC 6749 section 3.1: an authorize parameter may not repeat. Only these
+	// are checked: the consent form's own scopes and app fields repeat by design.
+	for _, k := range authorizeKeys {
+		if len(in[k]) > 1 {
 			return consentRequest{}, bad
 		}
 	}

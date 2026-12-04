@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -203,6 +204,67 @@ func TestConsentAllow(t *testing.T) {
 		_, page := e.consentGet(c, authorizeQuery(nil))
 		if strings.Contains(page, "First time this app connects") {
 			t.Error("still the first time")
+		}
+	})
+}
+
+// consentGrant returns the only grant of the org.
+func consentGrant(t *testing.T, db *store.DB) store.OAuthGrantRow {
+	t.Helper()
+	var grants []store.OAuthGrantRow
+	if err := db.Read(ctx, func(q store.Querier) (err error) {
+		grants, err = store.ListOAuthGrants(ctx, q, "org_default", "")
+		return
+	}); err != nil || len(grants) != 1 {
+		t.Fatalf("grants %v %v", grants, err)
+	}
+	return grants[0]
+}
+
+func TestConsentAllowSeveralScopes(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		c := e.roleClient("admin")
+		r, body := e.consentPost(c, authorizeQuery(nil), url.Values{"decision": {"allow"}, "scopes": {"payments", "refunds"}, "mode": {"live"}, "apps": {"all"}})
+		if r.StatusCode != 303 {
+			t.Fatalf("status %d\n%s", r.StatusCode, body)
+		}
+		if got := strings.Join(consentGrant(t, db).Scopes, ","); got != "read,payments,refunds" {
+			t.Errorf("scopes %q", got)
+		}
+	})
+}
+
+func TestConsentAllowSeveralApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedTestApp("alpha"), e.seedTestApp("beta")
+		c := e.roleClient("admin")
+		r, body := e.consentPost(c, authorizeQuery(nil), url.Values{"decision": {"allow"}, "scopes": {"payments"}, "mode": {"test"}, "apps": {"some"}, "app": {a.ID, b.ID}})
+		if r.StatusCode != 303 {
+			t.Fatalf("status %d\n%s", r.StatusCode, body)
+		}
+		g := consentGrant(t, db)
+		if len(g.AppIDs) != 2 || !slices.Contains(g.AppIDs, a.ID) || !slices.Contains(g.AppIDs, b.ID) {
+			t.Errorf("apps %v", g.AppIDs)
+		}
+	})
+}
+
+func TestConsentPostRefusesRepeatedAuthorizeParams(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		c := e.roleClient("admin")
+		for _, k := range []string{"client_id", "redirect_uri", "state", "resource", "code_challenge", "response_type"} {
+			q := authorizeQuery(nil)
+			_, page := e.consentGet(c, q)
+			form := url.Values{"csrf": {csrfOf(t, page)}, "decision": {"allow"}, "scopes": {"payments"}, "mode": {"live"}, "apps": {"all"}}
+			for kk, v := range q {
+				form[kk] = v
+			}
+			form.Add(k, q.Get(k))
+			r, body := e.post(c, "/dashboard/oauth/authorize", form)
+			wantErrorPage(t, "repeated "+k, r, body)
 		}
 	})
 }
