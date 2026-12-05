@@ -13,9 +13,9 @@ import (
 	"github.com/velixio/paymux/internal/store"
 )
 
-// The payment action tools do what the dashboard's buttons and the agent API
-// do, through the same core calls, as the user behind the grant. Each is
-// audited with a "mcp.<tool>.requested" entry before anything is done; the
+// The payment action tools do what the dashboard's buttons do, through the
+// same core calls, as the user behind the grant. Each is audited with a
+// "mcp.<tool>.requested" entry before anything is done; the
 // core writes its own entry for the change, and a "mcp.<tool>" entry follows a
 // success. There is deliberately no tool to clear a fraud tag or unblock a
 // customer: those flags make approve a person's call, and an AI client may add
@@ -90,9 +90,9 @@ func (d *Dashboard) mcpPaymentResult(ctx context.Context, id string) (any, error
 		return nil, err
 	}
 	return struct {
-		agentPaymentSummary
+		mcpPaymentSummary
 		ApprovalPending bool `json:"approval_pending,omitempty"`
-	}{agentSummary(now), core.ApprovalPending(now)}, nil
+	}{mcpSummary(now), core.ApprovalPending(now)}, nil
 }
 
 type paymentActionArgs struct {
