@@ -10,10 +10,11 @@ GOBUILD = CGO_ENABLED=0 go build -trimpath
 build: build-paymux build-home
 	@ls -1 bin/
 
-# Remove build output only (what .gitignore marks as generated). Never touches
-# data/, .env or node_modules.
+# Remove the binaries, the UI builds, test output and the frontend dependencies
+# (make build reinstalls them). Never touches data/ or .env.
 clean:
 	rm -rf bin web/static/dashboard coverage frontend/test-results frontend/playwright-report
+	rm -rf frontend/node_modules
 	find cmd/paymux-home/dist -mindepth 1 ! -name .keep -exec rm -rf {} +
 
 # The payment hub (with the dashboard frontend embedded).
