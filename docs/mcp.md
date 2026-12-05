@@ -2,7 +2,7 @@
 
 A Paymux hub serves a Model Context Protocol endpoint at `https://<host>/mcp`. An AI client such as Claude Code or claude.ai connects to it over OAuth, then acts as the dashboard user who approved it, with fewer rights than that user. This page is for the operator of the hub.
 
-This replaces the old `paymux-mcp` binary and agent tokens, which are removed in a later release.
+This replaces the old stdio `paymux-mcp` binary and agent tokens, which have been removed.
 
 ## Connect
 

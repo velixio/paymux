@@ -180,7 +180,6 @@ type Dashboard struct {
 	// roles resolves custom roles from the roles table (short TTL cache).
 	roles *authz.Cache
 
-	agentLimit   *limiter // requests per agent token and minute
 	mcpLimit     *limiter // requests per OAuth grant and minute
 	mcpAnonLimit *limiter // refused /mcp requests per client network and minute
 
@@ -228,7 +227,6 @@ func New(o Options) (*Dashboard, error) {
 		// Cookies are Secure everywhere except plain-http local development.
 		secure: o.BaseURL.Scheme == "https"}
 	d.roles = authz.NewCache(d.loadRoles, rolesTTL, o.Now)
-	d.agentLimit = newLimiter(agentRequestsPerMinute, time.Minute)
 	d.mcpLimit = newLimiter(mcpRequestsPerMinute, time.Minute)
 	d.mcpAnonLimit = newLimiter(mcpAnonPerMinute, time.Minute)
 	d.routes()
@@ -296,7 +294,6 @@ func (d *Dashboard) routes() {
 	d.routesPages()
 	d.updateRoutes()
 	d.routesSubscriptions()
-	d.routesAgent()
 	d.routesConsent()
 	m.HandleFunc("GET "+prefix+"/{section}", d.authed(authz.PaymentRead, d.section))
 }

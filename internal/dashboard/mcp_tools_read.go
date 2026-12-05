@@ -230,7 +230,7 @@ func (d *Dashboard) toolListApps() mcp.Tool {
 func (d *Dashboard) toolListPayments() mcp.Tool {
 	return readTool("list_payments", "Lists payments, newest first, with optional filters: status, app_id, customer_id, flag, q (id, order reference, customer email or provider id), currency, and created_from / created_to (RFC 3339, from inclusive, to exclusive).",
 		authz.PaymentRead, listSchema(map[string]any{
-			"status":       map[string]any{"type": "string", "enum": agentStatuses},
+			"status":       map[string]any{"type": "string", "enum": paymentStatuses},
 			"flag":         strProp("a flag name such as declined_cards"),
 			"q":            strProp("search text"),
 			"currency":     strProp("three-letter currency code"),
@@ -282,10 +282,10 @@ func (d *Dashboard) toolListPayments() mcp.Tool {
 				}
 				*t.dst = v
 			}
-			if f.Status != "" && !slices.Contains(agentStatuses, f.Status) {
-				return nil, mcpInvalid("status must be one of " + strings.Join(agentStatuses, ", "))
+			if f.Status != "" && !slices.Contains(paymentStatuses, f.Status) {
+				return nil, mcpInvalid("status must be one of " + strings.Join(paymentStatuses, ", "))
 			}
-			if f.Flag != "" && !agentFlagPattern.MatchString(f.Flag) {
+			if f.Flag != "" && !paymentFlagPattern.MatchString(f.Flag) {
 				return nil, mcpInvalid("flag must be a flag name such as declined_cards")
 			}
 			if f.Currency != "" && !currencyRE.MatchString(f.Currency) {
@@ -310,9 +310,9 @@ func (d *Dashboard) toolListPayments() mcp.Tool {
 				return nil, err
 			}
 			rows, next := pageOut(rows, limit, func(p store.Payment) (time.Time, string) { return p.CreatedAt, p.ID })
-			out := make([]agentPaymentSummary, 0, len(rows))
+			out := make([]mcpPaymentSummary, 0, len(rows))
 			for _, p := range rows {
-				out = append(out, agentSummary(p))
+				out = append(out, mcpSummary(p))
 			}
 			return map[string]any{"payments": out, "next_cursor": next}, nil
 		})
@@ -377,12 +377,12 @@ func (d *Dashboard) toolGetPayment() mcp.Tool {
 			}
 			slices.SortStableFunc(timeline, func(x, y timelineEntry) int { return x.At.Compare(y.At) })
 			return struct {
-				agentPaymentSummary
+				mcpPaymentSummary
 				Approvable bool               `json:"approvable"`
 				Attempts   []core.AttemptView `json:"attempts"`
 				Timeline   []timelineEntry    `json:"timeline"`
 				Refunds    []core.RefundView  `json:"refunds"`
-			}{agentSummary(p), core.Approvable(p), attempts, timeline, rv}, nil
+			}{mcpSummary(p), core.Approvable(p), attempts, timeline, rv}, nil
 		})
 }
 
@@ -530,16 +530,16 @@ func (d *Dashboard) toolGetCustomer() mcp.Tool {
 			if err != nil {
 				return nil, notFoundOr(err, "customer")
 			}
-			recent := make([]agentPaymentSummary, 0, len(pays))
+			recent := make([]mcpPaymentSummary, 0, len(pays))
 			for _, p := range pays {
-				recent = append(recent, agentSummary(p))
+				recent = append(recent, mcpSummary(p))
 			}
 			return struct {
 				customerOut
-				Billing       store.Billing         `json:"billing"`
-				BlockedAt     *time.Time            `json:"blocked_at,omitempty"`
-				BlockedReason string                `json:"blocked_reason,omitempty"`
-				Payments      []agentPaymentSummary `json:"recent_payments"`
+				Billing       store.Billing       `json:"billing"`
+				BlockedAt     *time.Time          `json:"blocked_at,omitempty"`
+				BlockedReason string              `json:"blocked_reason,omitempty"`
+				Payments      []mcpPaymentSummary `json:"recent_payments"`
 			}{viewCustomer(cu), cu.Billing, tptr(cu.BlockedAt), cu.BlockedReason, recent}, nil
 		})
 }
