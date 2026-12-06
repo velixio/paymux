@@ -1223,8 +1223,13 @@ main.dash:has(#paymux-react-root) {
   border: 1px solid var(--border);
   border-radius: 8px;
   margin: 4px 0 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .react-content nav.range-presets a {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 4px 12px;
   border-radius: 6px;
   color: var(--muted-foreground);
@@ -1252,13 +1257,6 @@ main.dash:has(#paymux-react-root) {
 }
 .react-content .revenue-toolbar nav.range-presets {
   margin: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.react-content .revenue-toolbar nav.range-presets a {
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 .react-content .revenue-filters-row {
   display: flex;

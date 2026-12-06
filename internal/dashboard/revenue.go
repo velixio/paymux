@@ -20,7 +20,7 @@ import (
 
 // revenueQuery is the parsed, resolved query of the overview revenue chart.
 type revenueQuery struct {
-	Range    string // today|7d|30d|3m|6m|12m|ytd|all|custom; default 30d
+	Range    string // today|7d|30d|month|lastmonth|3m|6m|12m|ytd|all|custom; default 30d
 	Bucket   string // auto|hour|day|week|month|quarter; default auto
 	App      string
 	Currency string    // "" = the default_currency setting, else the default rule (spec §6); an ISO code is a native view
@@ -28,7 +28,8 @@ type revenueQuery struct {
 }
 
 var (
-	revenueRanges = []struct{ ID, Label string }{{"today", "Today"}, {"7d", "7D"}, {"30d", "30D"}, {"3m", "3M"}, {"6m", "6M"},
+	revenueRanges = []struct{ ID, Label string }{{"today", "Today"}, {"7d", "7D"}, {"30d", "30D"},
+		{"month", "This month"}, {"lastmonth", "Last month"}, {"3m", "3M"}, {"6m", "6M"},
 		{"12m", "12M"}, {"ytd", "YTD"}, {"all", "All time"}}
 )
 
@@ -61,6 +62,11 @@ func parseRevenueQuery(v url.Values, now time.Time, loc *time.Location, first ti
 		rq.From = rq.To.AddDate(0, 0, -7)
 	case "30d":
 		rq.From = rq.To.AddDate(0, 0, -30)
+	case "month":
+		rq.From = time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, loc)
+	case "lastmonth":
+		rq.To = time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, loc)
+		rq.From = rq.To.AddDate(0, -1, 0)
 	case "3m":
 		rq.From = rq.To.AddDate(0, -3, 0)
 	case "6m":
@@ -105,7 +111,7 @@ func autoBucket(rangeID string, from, to time.Time) string {
 	switch rangeID {
 	case "today":
 		return "hour"
-	case "7d", "30d":
+	case "7d", "30d", "month", "lastmonth":
 		return "day"
 	case "3m", "6m":
 		return "week"
@@ -206,6 +212,9 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 	if rq.To.After(rq.From) {
 		days := int(math.Round(rq.To.Sub(rq.From).Hours() / 24))
 		prevFrom = rq.From.AddDate(0, 0, -days)
+		if rq.Range == "lastmonth" {
+			prevFrom = rq.From.AddDate(0, -1, 0) // the whole month before, not the same number of days
+		}
 		f := store.SeriesFilter{OrgID: org, Mode: mode, AppID: rq.App, From: rq.From, To: rq.To, Hourly: hourly, OffsetSeconds: off}
 		var err error
 		if rows, err = store.LedgerSeries(ctx, q, f); err != nil {
