@@ -36,6 +36,8 @@ func TestParseRevenueQuery(t *testing.T) {
 		{"default", "", tomorrow.AddDate(0, 0, -30), tomorrow, "30d", "auto"},
 		{"today", "range=today", istDay(2026, 10, 25), tomorrow, "today", "auto"},
 		{"7d", "range=7d", tomorrow.AddDate(0, 0, -7), tomorrow, "7d", "auto"},
+		{"this month", "range=month", istDay(2026, 10, 1), tomorrow, "month", "auto"},
+		{"last month", "range=lastmonth", istDay(2026, 9, 1), istDay(2026, 10, 1), "lastmonth", "auto"},
 		{"3m", "range=3m", istDay(2026, 7, 26), tomorrow, "3m", "auto"},
 		{"6m", "range=6m", istDay(2026, 4, 26), tomorrow, "6m", "auto"},
 		{"12m", "range=12m", istDay(2025, 10, 26), tomorrow, "12m", "auto"},
@@ -54,6 +56,12 @@ func TestParseRevenueQuery(t *testing.T) {
 		if !rq.From.Equal(c.from) || !rq.To.Equal(c.to) || rq.Range != c.rng || rq.Bucket != c.bucket {
 			t.Errorf("%s: got %v..%v %s/%s want %v..%v %s/%s", c.name, rq.From, rq.To, rq.Range, rq.Bucket, c.from, c.to, c.rng, c.bucket)
 		}
+	}
+	// last month in January is December of the year before
+	jan := time.Date(2027, 1, 15, 9, 0, 0, 0, ist)
+	if rq, err := parseRevenueQuery(url.Values{"range": {"lastmonth"}}, jan, ist, first, true); err != nil ||
+		!rq.From.Equal(istDay(2026, 12, 1)) || !rq.To.Equal(istDay(2027, 1, 1)) {
+		t.Errorf("last month in January: %v..%v %v", rq.From, rq.To, err)
 	}
 	// all time with no entries is an empty window, not an error
 	rq, err := parseRevenueQuery(url.Values{"range": {"all"}}, now, ist, time.Time{}, false)
@@ -88,6 +96,8 @@ func TestAutoBucket(t *testing.T) {
 		{"today", istDay(2026, 10, 25), "hour", time.Time{}},
 		{"7d", to.AddDate(0, 0, -7), "day", time.Time{}},
 		{"30d", to.AddDate(0, 0, -30), "day", time.Time{}},
+		{"month", istDay(2026, 10, 1), "day", time.Time{}},
+		{"lastmonth", istDay(2026, 9, 1), "day", time.Time{}},
 		{"3m", to.AddDate(0, -3, 0), "week", time.Time{}},
 		{"6m", to.AddDate(0, -6, 0), "week", time.Time{}},
 		{"12m", to.AddDate(-1, 0, 0), "month", time.Time{}},
