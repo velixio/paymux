@@ -23,7 +23,7 @@ func TestPaymentPageShowsRiskReviewInItsPanel(t *testing.T) {
 	e.seedRiskPayment("pay_risk", `{"score":19,"ip_address":"203.0.113.24","city":"Testville","region":"Sample State","country":"US",
 		"address_check":"no_match","postal_check":"match","cvv_check":"match","three_d_secure":false,"authorization_code":"A1B2C3"}`)
 	body := e.pageOK(c, "/dashboard/payments/pay_risk")
-	has(t, body, `pt-risk"`, "19 Low", "Testville, Sample State, US", "203.0.113.24",
+	has(t, body, `pt-risk"`, "19 Low", "Testville, Sample State, United States", "203.0.113.24",
 		"Address", "ZIP / postal", "No match", "Match", "Not verified", "A1B2C3")
 	lacks(t, regexpFind(t, `(?s)(pt-risk".*?</div>)`, body), "19 Low")
 }
@@ -179,7 +179,7 @@ func TestPaymentPageSaysTheCardWasBilledElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, e.pageOK(c, "/dashboard/payments/pay_addr"), "<dt>Card billing address</dt>", "Racheltown, North Carolina, IQ",
+	has(t, e.pageOK(c, "/dashboard/payments/pay_addr"), "<dt>Card billing address</dt>", "Racheltown, North Carolina, Iraq",
 		`risk-tag risk-tag-warn">Order billed to US</span>`)
 }
 

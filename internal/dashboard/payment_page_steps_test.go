@@ -60,11 +60,23 @@ func TestWebhooksListApartFromSteps(t *testing.T) {
 
 func TestAddressLines(t *testing.T) {
 	got := addressLines(store.Billing{Line1: "Flat 74", Line2: " ", City: "Watford", StateCode: "England", PostalCode: "WD18 7ER", Country: "GB"})
-	if len(got) != 2 || got[0] != "Flat 74" || got[1] != "Watford, England WD18 7ER, GB" {
+	if len(got) != 2 || got[0] != "Flat 74" || got[1] != "Watford, England WD18 7ER, United Kingdom" {
 		t.Errorf("addressLines = %q", got)
 	}
-	if got := addressLines(store.Billing{Country: "IN"}); len(got) != 1 || got[0] != "IN" {
+	if got := addressLines(store.Billing{Country: "IN"}); len(got) != 1 || got[0] != "India" {
 		t.Errorf("country only = %q", got)
+	}
+	// a country that is no ISO code is shown as given
+	if got := addressLines(store.Billing{City: "Pune", Country: "Bharat"}); len(got) != 1 || got[0] != "Pune, Bharat" {
+		t.Errorf("free-text country = %q", got)
+	}
+}
+
+func TestCountryName(t *testing.T) {
+	for code, want := range map[string]string{"US": "United States", "us": "United States", "AR": "Argentina", "": "", "XX": "XX", "Bharat": "Bharat"} {
+		if got := countryName(code); got != want {
+			t.Errorf("countryName(%q) = %q, want %q", code, got, want)
+		}
 	}
 }
 

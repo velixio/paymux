@@ -62,13 +62,23 @@ func countryFlag(code string) (flag, name string) {
 		return "", ""
 	}
 	flag = string([]rune{0x1F1E6 + rune(code[0]-'A'), 0x1F1E6 + rune(code[1]-'A')})
-	name = code
-	if region, err := language.ParseRegion(code); err == nil {
-		if n := display.English.Regions().Name(region); n != "" {
-			name = n
-		}
+	return flag, countryName(code)
+}
+
+// countryName is the English name of a two-letter country code ("US" is
+// "United States"); anything it cannot name is returned as given.
+func countryName(code string) string {
+	if len(code) != 2 {
+		return code
 	}
-	return flag, name
+	region, err := language.ParseRegion(code)
+	if err != nil || !region.IsCountry() {
+		return code
+	}
+	if n := display.English.Regions().Name(region); n != "" {
+		return n
+	}
+	return code
 }
 
 // riskBand labels a 0-100 risk score. These bands are Paymux's own display
@@ -134,7 +144,7 @@ func riskViewFromJSON(raw, status string) *riskView {
 		v.Score = "Not scored"
 	}
 	location := make([]string, 0, 3)
-	for _, part := range []string{r.City, r.Region, r.Country} {
+	for _, part := range []string{r.City, r.Region, countryName(r.Country)} {
 		if part != "" {
 			location = append(location, part)
 		}
