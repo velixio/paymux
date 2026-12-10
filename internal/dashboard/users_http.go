@@ -61,9 +61,9 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 		d.fail(w, err)
 		return
 	}
-	names := map[string]string{}
+	names, twinOf := map[string]string{}, map[string]string{}
 	for _, a := range all {
-		names[a.ID] = a.Name
+		names[a.ID], twinOf[a.ID] = a.Name, a.TwinID
 	}
 	for _, a := range inMode {
 		v.ModeApps = append(v.ModeApps, appChoice{ID: a.ID, Name: a.Name})
@@ -80,9 +80,16 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 			}
 			row.Scoped, row.Checked = true, map[string]bool{}
 			var ns []string
+			listed := map[string]bool{}
 			for _, id := range ids {
 				row.Checked[id] = true
-				ns = append(ns, names[id])
+				if t := twinOf[id]; t != "" {
+					row.Checked[t] = true // access to an app covers its twin
+				}
+				if !listed[twinOf[id]] { // a live/test pair is named once
+					ns = append(ns, names[id])
+				}
+				listed[id] = true
 			}
 			row.AppNames = "No apps"
 			if len(ns) > 0 {

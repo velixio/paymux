@@ -759,3 +759,80 @@ func TestScopedUserAllTimeStartsAtTheirFirstActivity(t *testing.T) {
 		}
 	})
 }
+
+// Access to an app covers its test/live twin; another app's twin stays hidden.
+func TestScopedUserSeesTheTwinOfTheirApp(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		var twinA, twinB store.App
+		if err := db.Read(ctx, func(q store.Querier) (err error) {
+			if twinA, err = store.GetApp(ctx, q, a.TwinID); err != nil {
+				return err
+			}
+			twinB, err = store.GetApp(ctx, q, b.TwinID)
+			return
+		}); err != nil {
+			t.Fatal(err)
+		}
+		now := e.clk.Now()
+		e.seedPayment("pay_ta", twinA.ID, "test", "succeeded", "TA", 100, now)
+		e.seedPayment("pay_tb", twinB.ID, "test", "succeeded", "TB", 100, now)
+		e.seedPayment("pay_la", a.ID, "live", "succeeded", "LA", 100, now)
+		c := e.scopedTo("scoped@example.com", "operator", a.ID) // the live app only
+		e.setMode(c, "test")
+		body := e.pageOK(c, "/dashboard/payments")
+		has(t, body, "/dashboard/payments/pay_ta")
+		lacks(t, body, "/dashboard/payments/pay_tb")
+		e.pageOK(c, "/dashboard/payments/pay_ta")
+		if r, _ := e.get(c, "/dashboard/payments/pay_tb"); r.StatusCode != 404 {
+			t.Errorf("twin of another app's payment = %d, want 404", r.StatusCode)
+		}
+		has(t, e.pageOK(c, "/dashboard/apps"), twinA.Name)
+		e.setMode(c, "live")
+		has(t, e.pageOK(c, "/dashboard/payments"), "/dashboard/payments/pay_la")
+	})
+}
+
+func TestScopedUserMCPCoversTheTwinOfTheirApp(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_ta", a.TwinID, "test", "succeeded", "TA", 100, now)
+		e.seedPayment("pay_tb", b.TwinID, "test", "succeeded", "TB", 100, now)
+		tok := e.mcpGrantIn("scoped@example.com", "test")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE users SET role = 'operator' WHERE id = 'usr_scoped'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SetUserAppAccess(ctx, "usr_scoped", "apps", []string{a.ID}); err != nil {
+			t.Fatal(err)
+		}
+		out, isErr := e.mcpTool(tok, "list_payments", "")
+		if isErr {
+			t.Fatalf("list_payments: %v", out)
+		}
+		if got := rowIDs(t, out, "payments"); len(got) != 1 || got[0] != "pay_ta" {
+			t.Fatalf("test-mode list for a user granted live A = %v, want [pay_ta]", got)
+		}
+		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_tb"}`); !isErr || out["error"] != "not_found" {
+			t.Errorf("get_payment pay_tb = %v", out)
+		}
+	})
+}
+
+func TestUsersPageNamesALiveTestPairOnce(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a := e.seedApp("alpha")
+		e.scopedTo("scoped@example.com", "operator", a.ID, a.TwinID)
+		body := e.pageOK(e.roleClient("admin"), "/dashboard/users")
+		if n := strings.Count(body, "Alpha, Alpha"); n != 0 {
+			t.Errorf("pair listed twice in:\n%s", body)
+		}
+		has(t, body, "Alpha")
+	})
+}

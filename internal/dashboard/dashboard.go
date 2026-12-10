@@ -830,7 +830,7 @@ func (d *Dashboard) loadSession(r *http.Request, touch bool) (*session, bool) {
 	}
 	sess := &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}
 	if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
-		apps, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+		apps, err := d.o.DB.UserEffectiveAppIDs(r.Context(), u.ID)
 		if err != nil {
 			d.o.Logger.Warn("dashboard: user apps", "err", err)
 			return nil, false
