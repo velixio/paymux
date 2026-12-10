@@ -2,6 +2,9 @@ package dashboard
 
 import (
 	"fmt"
+	"github.com/velixio/paymux/internal/audit"
+	"github.com/velixio/paymux/internal/core"
+	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/pkg/connector"
 	"net/http"
 	"net/url"
@@ -258,8 +261,8 @@ func TestScopedUserListsOnlyTheirApps(t *testing.T) {
 	})
 }
 
-// opsRole creates a custom role that may use every by-id route.
-func (e *env) opsRole() {
+// opsRole creates a custom role that may use every by-id route; it returns the admin client that made it.
+func (e *env) opsRole() *http.Client {
 	e.t.Helper()
 	admin := e.roleClient("admin")
 	tok := e.authedCSRF(admin)
@@ -268,6 +271,7 @@ func (e *env) opsRole() {
 	if r, _ := e.post(admin, "/dashboard/roles", url.Values{"name": {"ops"}, "action": acts, "csrf": {tok}}); r.StatusCode != 303 {
 		e.t.Fatalf("create role: %d", r.StatusCode)
 	}
+	return admin
 }
 
 func countOf(t *testing.T, db *store.DB, query string, args ...any) (n int) {
@@ -392,7 +396,7 @@ func TestScopedUserCannotOpenOtherAppRecords(t *testing.T) {
 			return []int{
 				countOf(t, db, "SELECT COUNT(*) FROM refunds WHERE payment_id = ?", payB.ID),
 				countOf(t, db, "SELECT COUNT(*) FROM subscriptions WHERE id = 'sub_b' AND status = 'active'"),
-				countOf(t, db, "SELECT COUNT(*) FROM payment_links WHERE id = ? AND active", linkB.ID),
+				countOf(t, db, "SELECT COUNT(*) FROM payment_links WHERE id = ? AND active = 1", linkB.ID),
 				countOf(t, db, "SELECT COUNT(*) FROM webhook_endpoints WHERE app_id = ?", b.ID),
 				countOf(t, db, "SELECT COUNT(*) FROM invoices WHERE app_id = ?", b.ID),
 				countOf(t, db, "SELECT COUNT(*) FROM disputes WHERE id = ? AND status = ?", dB.ID, dB.Status),
@@ -549,6 +553,177 @@ func TestScopedMCPRefundCapDoesNotRevealOtherApps(t *testing.T) {
 		out, isErr = e.mcpTool(full, "create_refund", e.refundArgs("pay_a", 5000, "k3"))
 		if !isErr || !strings.Contains(fmt.Sprint(out["message"]), "40.00") {
 			t.Fatalf("unscoped caller keeps the figure: %v", out)
+		}
+	})
+}
+
+// An org-wide tax entity linked to another app must not be named or listed to
+// a limited user, in any page.
+func TestScopedUserDoesNotSeeOtherAppsTaxEntities(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		admin := e.opsRole()
+		gB := gstin(t, "29AAPFU0939F1Z")
+		if _, err := e.inv.AddTaxEntity(ctx, audit.System, invoice.TaxEntityInput{LegalName: "Secret Legal Beta", TradeName: "Secret Trade Beta", GSTIN: gB,
+			Address: "2 MG Road, Bengaluru 560001", LUTNumber: "AD290226000002B", LUTFrom: e.clk.Now().AddDate(-1, 0, 0),
+			LUTTo: e.clk.Now().AddDate(0, 0, 5), SignatoryName: "B. Signatory", SupportEmail: "b@example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		a, entA := e.taxApp("alpha", supplierGSTIN)
+		b, entB := e.taxApp("beta", gB)
+		c := e.scopedTo("scoped@example.com", "ops", a.ID)
+		e.setMode(c, "live")
+		e.setMode(admin, "live")
+		secrets := []string{"Secret Trade Beta", "Secret Legal Beta", gB, "AD290226000002B", entB.ID}
+
+		has(t, e.pageOK(admin, "/dashboard/overview"), "AD290226000002B")
+		lacks(t, e.pageOK(c, "/dashboard/overview"), secrets...)
+		inv := e.pageOK(c, "/dashboard/invoices")
+		lacks(t, inv, secrets...)
+		has(t, inv, entA.ID)
+		lacks(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"), secrets...)
+		has(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"), entA.ID)
+		has(t, e.pageOK(admin, "/dashboard/apps/"+a.ID+"?tab=tax"), entB.ID)
+
+		// Assigning the app to an entity the user cannot see fails like an unknown one.
+		tok := csrfOf(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"))
+		form := func(ent string) url.Values {
+			return url.Values{"csrf": {tok}, "tax_entity_id": {ent}, "gst_rate": {"18"}, "sac_code": {"998315"}, "issue_invoices": {"on"}}
+		}
+		r, body := e.post(c, "/dashboard/apps/"+a.ID+"/tax", form(entB.ID))
+		if r.StatusCode != 400 {
+			t.Fatalf("assign to hidden entity = %d, want 400", r.StatusCode)
+		}
+		lacks(t, body, secrets[:4]...)
+		var got string
+		_ = db.Read(ctx, func(q store.Querier) error {
+			p, err := store.GetAppTaxProfile(ctx, q, a.ID)
+			got = p.TaxEntityID
+			return err
+		})
+		if got != entA.ID {
+			t.Errorf("app entity = %s, want %s", got, entA.ID)
+		}
+		if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/tax", form(entA.ID)); r.StatusCode != 303 {
+			t.Errorf("save own entity = %d, want 303", r.StatusCode)
+		}
+		_ = b
+	})
+}
+
+// The credit-note cutoff list names refunds; a limited user gets only theirs.
+func TestScopedUserCutoffFlagListsOnlyTheirRefunds(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN) // the same entity
+		payA, payB := e.pay(a, 118000, "INR", intraB2C), e.pay(b, 118000, "INR", intraB2C)
+		var ids []string
+		for _, p := range []struct {
+			app store.App
+			pay store.Payment
+		}{{a, payA}, {b, payB}} {
+			r, err := e.core.CreateRefund(ctx, core.CreateRefundInput{Scope: core.Scope{AppID: p.app.ID, Mode: "live"}, Actor: audit.System, InitiatedBy: "api", PaymentID: p.pay.ID, Amount: 1000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, r.ID)
+			if err := db.Write(ctx, func(tx store.Tx) error {
+				return store.AddRefundFlag(ctx, tx, r.ID, invoice.FlagCutoffPassed, e.clk.Now())
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c := e.scopedTo("scoped@example.com", "viewer", a.ID)
+		e.setMode(c, "live")
+		body := e.pageOK(c, "/dashboard/invoices?flag=credit_note_cutoff_passed")
+		has(t, body, ids[0], payA.ID)
+		lacks(t, body, ids[1], payB.ID)
+	})
+}
+
+// The providers tab lists only accounts linked to the user's apps, and the
+// save refuses to link any other account.
+func TestScopedUserSeesOnlyProviderAccountsOfTheirApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		admin := e.opsRole()
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		mk := func(id, name string) {
+			if err := db.Write(ctx, func(tx store.Tx) error {
+				return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: id, OrgID: store.DefaultOrgID, Mode: "live", Connector: "fake",
+					Name: name, Status: "active", CreatedAt: e.clk.Now()})
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mk("pa_mine", "Mine account")
+		mk("pa_theirs", "Secret theirs account")
+		mk("pa_free", "Secret unlinked account")
+		link := func(app store.App, id string) {
+			if err := db.Write(ctx, func(tx store.Tx) error { return store.SetAppProviderAccounts(ctx, tx, app.ID, []string{id}) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link(a, "pa_mine")
+		link(b, "pa_theirs")
+		e.setMode(admin, "live")
+		has(t, e.pageOK(admin, "/dashboard/apps/"+a.ID+"?tab=providers"), "Secret theirs account", "Secret unlinked account")
+		c := e.scopedTo("scoped@example.com", "ops", a.ID)
+		e.setMode(c, "live")
+		page := e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=providers")
+		has(t, page, "Mine account")
+		lacks(t, page, "Secret theirs account", "Secret unlinked account", "pa_theirs", "pa_free")
+
+		tok := csrfOf(t, page)
+		for _, id := range []string{"pa_theirs", "pa_free"} {
+			r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/providers", url.Values{"csrf": {tok}, "account": {"pa_mine", id}})
+			if r.StatusCode != 400 {
+				t.Errorf("link %s = %d, want 400", id, r.StatusCode)
+			}
+		}
+		if got := countOf(t, db, "SELECT COUNT(*) FROM app_provider_accounts WHERE app_id = ?", a.ID); got != 1 {
+			t.Errorf("links of app = %d, want 1", got)
+		}
+		if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/providers", url.Values{"csrf": {tok}, "account": {"pa_mine"}}); r.StatusCode != 303 {
+			t.Errorf("save own = %d, want 303", r.StatusCode)
+		}
+	})
+}
+
+// A grant over [A, B] of a user later limited to [B] reaches only B.
+func TestMCPGrantIsBoundByUsersCurrentApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_a", a.ID, "live", "succeeded", "A", 100, now)
+		e.seedPayment("pay_b", b.ID, "live", "succeeded", "B", 100, now)
+		tok := e.mcpGrantIn("scoped@example.com", "live", a.ID, b.ID)
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE users SET role = 'operator' WHERE id = 'usr_scoped'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		list := func() []string {
+			out, isErr := e.mcpTool(tok, "list_payments", "")
+			if isErr {
+				t.Fatalf("list_payments: %v", out)
+			}
+			return rowIDs(t, out, "payments")
+		}
+		if got := list(); len(got) != 2 {
+			t.Fatalf("unscoped list = %v", got)
+		}
+		if err := db.SetUserAppAccess(ctx, "usr_scoped", "apps", []string{b.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(); len(got) != 1 || got[0] != "pay_b" {
+			t.Fatalf("grant [A,B] ∩ user [B] = %v, want [pay_b]", got)
+		}
+		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_a"}`); !isErr || out["error"] != "not_found" {
+			t.Errorf("get_payment pay_a = %v", out)
 		}
 	})
 }

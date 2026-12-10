@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -365,4 +366,31 @@ func GetTaxEntityDSC(ctx context.Context, q Queryer, entityID string) (d EntityD
 	}
 	d.NotAfter, d.UploadedAt = fromMSZero(notAfter), fromMSZero(uploaded)
 	return d, true, nil
+}
+
+// TaxEntityIDsOfApps lists the distinct tax entities the app tax profiles of
+// the given apps point at.
+func TaxEntityIDsOfApps(ctx context.Context, q Queryer, appIDs []string) ([]string, error) {
+	if len(appIDs) == 0 {
+		return nil, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(appIDs)), ",")
+	args := make([]any, len(appIDs))
+	for i, id := range appIDs {
+		args[i] = id
+	}
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT tax_entity_id FROM app_tax_profiles WHERE app_id IN (`+marks+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

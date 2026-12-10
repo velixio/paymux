@@ -109,7 +109,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 		}
 		v.Analytics = &analytics
 	}
-	if ents, err := d.listEntities(ctx); err == nil {
+	if ents, err := d.listEntities(ctx); err == nil && !s.Scoped {
 		v.Warnings = d.lutWarnings(ents)
 	}
 	d.render(w, http.StatusOK, "dash_overview", v)

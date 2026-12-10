@@ -80,19 +80,12 @@ func monthBounds(month string) (from, to time.Time, err error) {
 	return t.UTC(), t.AddDate(0, 1, 0).UTC(), nil
 }
 
-func (d *Dashboard) entityOpts(r *http.Request) ([]entityOpt, error) {
+func (d *Dashboard) entityOpts(r *http.Request, s *session) ([]entityOpt, error) {
+	ents, err := d.entitiesFor(r.Context(), s)
 	var out []entityOpt
-	err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
-		org, err := store.FirstOrgID(r.Context(), q)
-		if err != nil {
-			return err
-		}
-		ents, err := store.ListTaxEntities(r.Context(), q, org)
-		for _, e := range ents {
-			out = append(out, entityOpt{ID: e.ID, Name: firstNonBlank(e.TradeName, e.LegalName), GSTIN: e.GSTIN})
-		}
-		return err
-	})
+	for _, e := range ents {
+		out = append(out, entityOpt{ID: e.ID, Name: firstNonBlank(e.TradeName, e.LegalName), GSTIN: e.GSTIN})
+	}
 	return out, err
 }
 
@@ -133,7 +126,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 			return
 		}
 	}
-	ents, err := d.entityOpts(r)
+	ents, err := d.entityOpts(r, s)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -183,7 +176,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 					if err != nil {
 						return err
 					}
-					if rf.Mode == sf.Mode {
+					if rf.Mode == sf.Mode && s.seesApp(rf.AppID) {
 						v.FlaggedRefunds = append(v.FlaggedRefunds, flaggedRefund{RefundID: rf.ID, PaymentID: rf.PaymentID, Flag: fl.Flag, At: d.fmtTime(fl.CreatedAt)})
 					}
 				}

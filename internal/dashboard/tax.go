@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,22 @@ func (d *Dashboard) listEntities(ctx context.Context) ([]store.TaxEntity, error)
 	return ents, err
 }
 
+// entitiesFor lists the tax entities the session may see: all of them when it
+// is unscoped, otherwise only those the tax profiles of its apps point at, plus
+// the entities in extra. Other businesses' names and GSTINs stay hidden.
+func (d *Dashboard) entitiesFor(ctx context.Context, s *session, extra ...string) ([]store.TaxEntity, error) {
+	ents, err := d.listEntities(ctx)
+	if err != nil || !s.Scoped {
+		return ents, err
+	}
+	var linked []string
+	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { linked, err = store.TaxEntityIDsOfApps(ctx, q, s.Apps); return }); err != nil {
+		return nil, err
+	}
+	linked = append(linked, extra...)
+	return slices.DeleteFunc(ents, func(e store.TaxEntity) bool { return !slices.Contains(linked, e.ID) }), nil
+}
+
 // ---- reports ----
 
 // reportRequest validates entity and month of a report request.
@@ -141,7 +158,7 @@ func (d *Dashboard) reportRequest(r *http.Request) (store.TaxEntity, string, err
 }
 
 func (d *Dashboard) reportsPage(w http.ResponseWriter, r *http.Request, s *session) {
-	ents, err := d.entityOpts(r)
+	ents, err := d.entityOpts(r, s)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -568,7 +585,7 @@ func parsePercent(s string) (int, error) {
 	return int(bp), nil
 }
 
-func (d *Dashboard) taxProfileFor(ctx context.Context, appID string) (*taxProfileView, error) {
+func (d *Dashboard) taxProfileFor(ctx context.Context, s *session, appID string) (*taxProfileView, error) {
 	pv := &taxProfileView{SAC: "998315", RatePct: "18", Issue: true, Inclusive: true}
 	var prof store.AppTaxProfile
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { prof, err = store.GetAppTaxProfile(ctx, q, appID); return })
@@ -579,7 +596,7 @@ func (d *Dashboard) taxProfileFor(ctx context.Context, appID string) (*taxProfil
 	case !errors.Is(err, store.ErrNotFound):
 		return nil, err
 	}
-	ents, err := d.listEntities(ctx)
+	ents, err := d.entitiesFor(ctx, s, pv.TaxEntityID)
 	for _, e := range ents {
 		pv.Entities = append(pv.Entities, entityOpt{ID: e.ID, Name: firstNonBlank(e.TradeName, e.LegalName), GSTIN: e.GSTIN})
 	}
@@ -593,6 +610,23 @@ func (d *Dashboard) appTaxSave(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 	g := func(k string) string { return strings.TrimSpace(r.PostForm.Get(k)) }
 	bp, err := parsePercent(g("gst_rate"))
+	if err == nil && s.Scoped {
+		// A limited user may only pick entities they are shown; others read as unknown.
+		var current string
+		_ = d.o.DB.Read(r.Context(), func(q store.Querier) error {
+			p, err := store.GetAppTaxProfile(r.Context(), q, app.ID)
+			current = p.TaxEntityID
+			return err
+		})
+		var ents []store.TaxEntity
+		if ents, err = d.entitiesFor(r.Context(), s, current); err != nil {
+			d.fail(w, err)
+			return
+		}
+		if !slices.ContainsFunc(ents, func(e store.TaxEntity) bool { return e.ID == g("tax_entity_id") }) {
+			err = fmt.Errorf("%w: no tax entity %q", invoice.ErrInvalid, g("tax_entity_id"))
+		}
+	}
 	if err == nil {
 		_, err = d.o.Invoice.SetAppTaxProfile(r.Context(), s.auditActor(), invoice.AppTaxInput{AppID: app.ID, TaxEntityID: g("tax_entity_id"),
 			IssueInvoices: r.PostForm.Get("issue_invoices") != "", SACCode: g("sac_code"), GSTRateBP: bp, PricesIncludeTax: r.PostForm.Get("prices_include_tax") != "",

@@ -707,8 +707,8 @@ type session struct {
 	Apps   []string
 }
 
-// noApps is a filter value that matches no app, so an empty scope never means all.
-const noApps = "\x00none"
+// noApps is a filter value that matches no app (no app id can start with "!"), so an empty scope never means all. It must be NUL-free: Postgres rejects NUL in text.
+const noApps = "!none"
 
 // appIDs is the app filter for store queries: nil when unscoped.
 func (s *session) appIDs() []string {
@@ -797,7 +797,11 @@ func sessionID() string {
 
 // currentSession resolves the cookie to a live session, deleting it when it
 // has idled out or passed its absolute limit.
-func (d *Dashboard) currentSession(r *http.Request) (*session, bool) {
+func (d *Dashboard) currentSession(r *http.Request) (*session, bool) { return d.loadSession(r, true) }
+
+// loadSession resolves the request's sign-in. A long-lived stream passes touch
+// false so that watching does not count as activity against the idle limit.
+func (d *Dashboard) loadSession(r *http.Request, touch bool) (*session, bool) {
 	c, err := r.Cookie(cookieSession)
 	if err != nil || c.Value == "" {
 		return nil, false
@@ -819,7 +823,7 @@ func (d *Dashboard) currentSession(r *http.Request) (*session, bool) {
 	if u.Disabled {
 		return nil, false
 	}
-	if now.Sub(s.LastSeenAt) > touchEvery {
+	if touch && now.Sub(s.LastSeenAt) > touchEvery {
 		if err := d.o.DB.TouchSession(r.Context(), s.ID, now); err != nil {
 			d.o.Logger.Warn("dashboard: touch session", "err", err)
 		}

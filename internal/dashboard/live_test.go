@@ -128,3 +128,47 @@ func TestScopedLiveEventsOnlyTheirApps(t *testing.T) {
 		}
 	})
 }
+
+// An open stream must not outlive the scope it was opened with.
+func TestLiveStreamClosesWhenScopeChanges(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, func(o *Options) {
+			o.LivePollInterval = time.Millisecond
+			o.LiveHeartbeatInterval = 5 * time.Millisecond
+		})
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		c := e.scopedTo("scoped@example.com", "viewer", a.ID)
+		streamCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, e.srv.URL+"/dashboard/events", nil)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		for beats := 0; beats < 3 && sc.Scan(); {
+			if strings.Contains(sc.Text(), "dashboard.sync") {
+				beats++
+			}
+		}
+		if err := db.SetUserAppAccess(ctx, "usr_scoped", "apps", []string{b.ID}); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			for sc.Scan() {
+			}
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stream stayed open after the user's apps changed")
+		}
+		if streamCtx.Err() != nil {
+			t.Fatal("the stream only ended with the test's timeout")
+		}
+	})
+}
