@@ -135,10 +135,13 @@ func (d *Dashboard) mcpRefundPolicy(ctx context.Context, tx store.Tx, c mcp.Call
 		return err
 	}
 	if used+amount > dayCap {
-		left := max(dayCap-used, 0)
-		return &mcp.ToolError{Code: "over_daily_cap",
-			Message: "this refund would pass the 24-hour cap of " + moneyText(dayCap, currency) + " set for MCP; " +
-				moneyText(left, currency) + " is left in the last 24 hours"}
+		msg := "this refund would pass the 24-hour cap of " + moneyText(dayCap, currency) + " set for MCP"
+		if len(c.AppIDs) == 0 {
+			// Only a caller who sees every app may learn how much is left: the
+			// total counts refunds of apps a scoped caller cannot see.
+			msg += "; " + moneyText(max(dayCap-used, 0), currency) + " is left in the last 24 hours"
+		}
+		return &mcp.ToolError{Code: "over_daily_cap", Message: msg}
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"fmt"
 	"github.com/velixio/paymux/pkg/connector"
 	"net/http"
 	"net/url"
@@ -515,6 +516,39 @@ func TestScopedUserConsentOffersOnlyTheirApps(t *testing.T) {
 		r, _ = e.consentPost(c, authorizeQuery(nil), url.Values{"decision": {"allow"}, "scopes": {"read"}, "mode": {"live"}, "apps": {"some"}, "app": {a.ID}})
 		if r.StatusCode != 303 {
 			t.Errorf("own app = %d", r.StatusCode)
+		}
+	})
+}
+
+func TestScopedMCPRefundCapDoesNotRevealOtherApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		e.seedRefundable("pay_a", a.ID)
+		e.seedRefundable("pay_b", b.ID)
+		e.setCaps(`{"INR":10000}`, `{"INR":10000}`)
+		_, full, _ := e.mcpGrant("full@example.com", "operator", "read", "refunds")
+		_, tok, _ := e.mcpGrant("scoped@example.com", "operator", "read", "refunds")
+		var uid string
+		if err := db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, `SELECT user_id FROM oauth_grants WHERE id = ?`, "ogr_scoped").Scan(&uid)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SetUserAppAccess(ctx, uid, "apps", []string{a.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if out, isErr := e.mcpTool(full, "create_refund", e.refundArgs("pay_b", 6000, "k1")); isErr {
+			t.Fatalf("refund on B: %v", out)
+		}
+		out, isErr := e.mcpTool(tok, "create_refund", e.refundArgs("pay_a", 5000, "k2"))
+		msg := fmt.Sprint(out["message"])
+		if !isErr || out["error"] != "over_daily_cap" || strings.Contains(msg, "40.00") || strings.Contains(msg, "left") {
+			t.Fatalf("scoped caller: %v", out)
+		}
+		out, isErr = e.mcpTool(full, "create_refund", e.refundArgs("pay_a", 5000, "k3"))
+		if !isErr || !strings.Contains(fmt.Sprint(out["message"]), "40.00") {
+			t.Fatalf("unscoped caller keeps the figure: %v", out)
 		}
 	})
 }
