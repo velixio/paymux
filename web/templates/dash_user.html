@@ -50,17 +50,17 @@
 <form method="post" action="/dashboard/users/{{.ID}}/sessions/revoke">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <p class="muted">Ends every session of this user, wherever they are signed in.</p>
-<button class="btn" type="submit">Sign out everywhere</button>
+<button class="btn secondary" type="submit">Sign out everywhere</button>
 </form>
 {{if not .Enrolled}}<form method="post" action="/dashboard/users/{{.ID}}/enrolment">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <p class="muted">Makes a new one-time code for setting up two-factor sign-in. This also signs the user out.</p>
-<button class="btn" type="submit">Enrolment code</button>
+<button class="btn secondary" type="submit">Enrolment code</button>
 </form>{{end}}
 {{if $.SSO}}<form method="post" action="/dashboard/users/{{.ID}}/sso-link">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <p class="muted">Lets this account sign in through the identity provider, once.</p>
-<button class="btn" type="submit">Allow SSO</button>
+<button class="btn secondary" type="submit">Allow SSO</button>
 </form>{{end}}
 </section>
 
@@ -70,7 +70,7 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="action" value="{{if .Disabled}}enable{{else}}disable{{end}}">
 <p class="muted">{{if .Disabled}}This user cannot sign in. Enabling lets them sign in again.{{else}}Disabling signs this user out and stops them signing in.{{end}}</p>
-<button class="btn" type="submit">{{if .Disabled}}Enable user{{else}}Disable user{{end}}</button>
+<button class="btn{{if not .Disabled}} danger{{end}}" type="submit">{{if .Disabled}}Enable user{{else}}Disable user{{end}}</button>
 </form>
 </section>
 {{end}}

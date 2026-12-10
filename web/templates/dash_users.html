@@ -28,7 +28,7 @@
 <form method="post" action="/dashboard/users" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input class="field" name="email" type="email" placeholder="Email" required aria-label="Email">
-<select class="field" name="role" aria-label="Role">{{range .Roles}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+<select class="field" name="role" aria-label="Role">{{range .Roles}}<option value="{{.}}"{{if eq . "viewer"}} selected{{end}}>{{.}}</option>{{end}}</select>
 <input class="field" name="password" type="password" placeholder="Initial password (12+ characters)" autocomplete="new-password" minlength="12" required aria-label="Initial password (12+ characters)">
 <button class="btn" type="submit">Create user</button>
 </form>
