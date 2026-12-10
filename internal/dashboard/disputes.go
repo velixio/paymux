@@ -98,7 +98,7 @@ func (d *Dashboard) renderDisputes(w http.ResponseWriter, r *http.Request, s *se
 		d.fail(w, err)
 		return
 	}
-	all, err := d.o.Disputes.List(ctx, scope, false)
+	all, err := d.o.Disputes.ListForApps(ctx, scope, false, s.appIDs())
 	if err != nil {
 		d.fail(w, err)
 		return

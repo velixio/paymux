@@ -93,14 +93,20 @@ func UpdateDispute(ctx context.Context, tx Tx, d *Dispute, now time.Time) error 
 }
 
 // ListDisputes returns an org's disputes, soonest deadline first (disputes
-// without one last), optionally only the open ones.
-func ListDisputes(ctx context.Context, q Queryer, orgID string, openOnly bool, limit int) ([]Dispute, error) {
+// without one last), optionally only the open ones. appIDs, when not empty,
+// keeps only the disputes of those apps; the limit applies after that.
+func ListDisputes(ctx context.Context, q Queryer, orgID string, openOnly bool, appIDs []string, limit int) ([]Dispute, error) {
 	query := "SELECT " + disputeCols + " FROM disputes WHERE org_id = ?"
+	args := []any{orgID}
+	if len(appIDs) > 0 {
+		query += " AND app_id IN (" + placeholders(len(appIDs)) + ")"
+		args = append(args, anyStrings(appIDs)...)
+	}
 	if openOnly {
 		query += " AND status IN ('needs_response','under_review')"
 	}
 	query += " ORDER BY (due_by IS NULL), due_by, id LIMIT ?"
-	return listDisputes(ctx, q, query, orgID, limit)
+	return listDisputes(ctx, q, query, append(args, limit)...)
 }
 
 // CountDisputesNeedingResponse is how many of an org's disputes wait for the
