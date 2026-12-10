@@ -131,7 +131,15 @@ const sections = [
   { name: "Billing", keys: ["subscriptions", "invoices"] },
   {
     name: "Operations",
-    keys: ["disputes", "reconciliation", "analytics", "reports", "alerts", "audit", "logs"],
+    keys: [
+      "disputes",
+      "reconciliation",
+      "analytics",
+      "reports",
+      "alerts",
+      "audit",
+      "logs",
+    ],
   },
   { name: "Connections", keys: ["apps", "providers"] },
   {

@@ -7,7 +7,7 @@
 # be moved to other content, a digest cannot. Dependabot (docker) proposes both
 # together. Changing GO_VERSION also needs the digest of that golang tag.
 # Declared before the first FROM so every FROM line can use it.
-ARG GO_VERSION=1.27
+ARG GO_VERSION=1.27.5
 
 # Frontends are compiled once; the runtime images remain static Go binaries.
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS frontend
@@ -22,7 +22,7 @@ COPY llms.txt llms-full.txt /src/
 RUN bun run typecheck && bun run build
 
 # ---- build -------------------------------------------------------------------
-FROM golang:${GO_VERSION}@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS build
+FROM golang:${GO_VERSION}@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS build
 WORKDIR /src
 
 # Dependencies first, so a code change does not download them again.
