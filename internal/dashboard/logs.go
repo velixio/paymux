@@ -234,7 +234,7 @@ func (d *Dashboard) logPage(w http.ResponseWriter, r *http.Request, s *session) 
 			d.fail(w, oerr)
 			return
 		}
-		if row.OrgID != "" && row.OrgID != org {
+		if row.OrgID != "" && row.OrgID != org || !s.seesApp(row.AppID) {
 			err = store.ErrNotFound
 		}
 	}

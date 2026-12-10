@@ -193,7 +193,7 @@ func (d *Dashboard) disputeManual(w http.ResponseWriter, r *http.Request, s *ses
 		p, err = store.GetPayment(r.Context(), q, strings.TrimSpace(f.Get("payment_id")))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (p.OrgID != scope.OrgID || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (p.OrgID != scope.OrgID || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -236,7 +236,7 @@ func (d *Dashboard) loadDispute(w http.ResponseWriter, r *http.Request, s *sessi
 		d.fail(w, err)
 		return dp, false
 	}
-	if dp.Mode != d.mode(r, s) {
+	if dp.Mode != d.mode(r, s) || !s.seesApp(dp.AppID) {
 		http.NotFound(w, r)
 		return dp, false
 	}

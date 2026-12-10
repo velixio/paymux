@@ -291,7 +291,7 @@ func (d *Dashboard) renderInvoice(w http.ResponseWriter, r *http.Request, s *ses
 		app, err = store.GetApp(ctx, q, inv.AppID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, inv.OrgID) || inv.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, inv.OrgID) || !s.seesApp(inv.AppID) || inv.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -363,7 +363,7 @@ func (d *Dashboard) invoicePDF(w http.ResponseWriter, r *http.Request, s *sessio
 		inv, err = store.GetInvoice(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), inv.OrgID) || inv.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), inv.OrgID) || !s.seesApp(inv.AppID) || inv.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -401,7 +401,7 @@ func (d *Dashboard) renderCreditNote(w http.ResponseWriter, r *http.Request, s *
 		app, err = store.GetApp(ctx, q, cn.AppID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, cn.OrgID) || cn.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, cn.OrgID) || !s.seesApp(cn.AppID) || cn.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -431,7 +431,7 @@ func (d *Dashboard) creditNotePDF(w http.ResponseWriter, r *http.Request, s *ses
 		cn, err = store.GetCreditNote(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), cn.OrgID) || cn.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), cn.OrgID) || !s.seesApp(cn.AppID) || cn.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -448,7 +448,7 @@ func (d *Dashboard) resend(w http.ResponseWriter, r *http.Request, s *session, k
 	render := d.renderInvoice
 	exists := func(q store.Querier) error {
 		i, err := store.GetInvoice(r.Context(), q, id)
-		if err == nil && !d.inOrg(r.Context(), i.OrgID) {
+		if err == nil && (!d.inOrg(r.Context(), i.OrgID) || !s.seesApp(i.AppID)) {
 			return store.ErrNotFound
 		}
 		return err
@@ -457,7 +457,7 @@ func (d *Dashboard) resend(w http.ResponseWriter, r *http.Request, s *session, k
 		render = d.renderCreditNote
 		exists = func(q store.Querier) error {
 			c, err := store.GetCreditNote(r.Context(), q, id)
-			if err == nil && !d.inOrg(r.Context(), c.OrgID) {
+			if err == nil && (!d.inOrg(r.Context(), c.OrgID) || !s.seesApp(c.AppID)) {
 				return store.ErrNotFound
 			}
 			return err
@@ -497,7 +497,7 @@ func (d *Dashboard) invoiceReissue(w http.ResponseWriter, r *http.Request, s *se
 	id := r.PathValue("id")
 	if err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		i, err := store.GetInvoice(r.Context(), q, id)
-		if err == nil && !d.inOrg(r.Context(), i.OrgID) {
+		if err == nil && (!d.inOrg(r.Context(), i.OrgID) || !s.seesApp(i.AppID)) {
 			return store.ErrNotFound
 		}
 		return err

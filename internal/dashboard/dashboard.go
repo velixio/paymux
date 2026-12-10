@@ -888,7 +888,9 @@ func (d *Dashboard) shell(r *http.Request, s *session, active, title string) vie
 	v.Nav = slices.DeleteFunc(slices.Clone(navItems), func(n navItem) bool {
 		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
-	v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
+	if !s.Scoped {
+		v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
+	}
 	v.DisputesOpen = d.disputeCount(r, s)
 	return v
 }

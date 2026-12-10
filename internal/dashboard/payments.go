@@ -499,7 +499,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		}
 		return nil
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -671,7 +671,7 @@ func (d *Dashboard) paymentSyncSubmit(w http.ResponseWriter, r *http.Request, s 
 		attempts, err = store.ListAttempts(ctx, q, id)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -806,7 +806,7 @@ func (d *Dashboard) refundSubmit(w http.ResponseWriter, r *http.Request, s *sess
 	ctx := r.Context()
 	var p store.Payment
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { p, err = store.GetPayment(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -849,7 +849,7 @@ func (d *Dashboard) replaySubmit(w http.ResponseWriter, r *http.Request, s *sess
 	ctx := r.Context()
 	id := r.PathValue("id")
 	det, err := d.o.DB.GetDelivery(ctx, id)
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(ctx, det.Event.OrgID) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, det.Event.OrgID) || !s.seesApp(det.Event.AppID)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -893,7 +893,7 @@ func (d *Dashboard) webhookResendSubmit(w http.ResponseWriter, r *http.Request, 
 		events, err = store.ListPaymentEvents(ctx, q, p.ID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -951,7 +951,7 @@ func (d *Dashboard) simulatorTarget(w http.ResponseWriter, r *http.Request, s *s
 		attempts, err = store.ListAttempts(ctx, q, p.ID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return p, store.Attempt{}, nil, false
 	}
@@ -1068,7 +1068,7 @@ func (d *Dashboard) paymentWebhookSubmit(w http.ResponseWriter, r *http.Request,
 		if err != nil {
 			return err
 		}
-		if !d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s) {
+		if !d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s) {
 			return store.ErrNotFound
 		}
 		typ := "payment." + p.Status
@@ -1138,7 +1138,7 @@ func (d *Dashboard) reviewedPayment(w http.ResponseWriter, r *http.Request, s *s
 	ctx := r.Context()
 	var p store.Payment
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { p, err = store.GetPayment(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || p.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, p.OrgID) || !s.seesApp(p.AppID) || p.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return store.Payment{}, false
 	}

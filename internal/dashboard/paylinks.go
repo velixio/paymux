@@ -138,7 +138,7 @@ func (d *Dashboard) linkCreate(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 	var app store.App
 	err = d.o.DB.Read(ctx, func(q store.Querier) (err error) { app, err = store.GetApp(ctx, q, form.App); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(ctx, app.OrgID) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, app.OrgID) || !s.seesApp(app.ID)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -216,6 +216,18 @@ func (d *Dashboard) linkDeactivate(w http.ResponseWriter, r *http.Request, s *se
 	if err != nil {
 		d.fail(w, err)
 		return
+	}
+	// A link of an app the user may not see answers as a missing one.
+	if s.Scoped {
+		var l store.PaymentLink
+		err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
+			l, err = store.GetPaymentLink(r.Context(), q, r.PathValue("id"))
+			return
+		})
+		if err == nil && !s.seesApp(l.AppID) {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	if _, err := d.o.PaymentLinks.DeactivateInOrg(r.Context(), s.auditActor(), org, r.PathValue("id")); err != nil {
 		if errors.Is(err, paylinks.ErrNotFound) {

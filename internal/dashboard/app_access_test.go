@@ -256,3 +256,201 @@ func TestScopedUserListsOnlyTheirApps(t *testing.T) {
 		lacks(t, csv, "123.45", "999.00")
 	})
 }
+
+// opsRole creates a custom role that may use every by-id route.
+func (e *env) opsRole() {
+	e.t.Helper()
+	admin := e.roleClient("admin")
+	tok := e.authedCSRF(admin)
+	acts := []string{"payment.create", "payment.read", "payment.cancel", "refund.create", "refund.read", "dispute.manage", "webhook.replay",
+		"invoice.reissue", "settings.read", "settings.write", "api_key.create", "provider_account.manage", "logs.read"}
+	if r, _ := e.post(admin, "/dashboard/roles", url.Values{"name": {"ops"}, "action": acts, "csrf": {tok}}); r.StatusCode != 303 {
+		e.t.Fatalf("create role: %d", r.StatusCode)
+	}
+}
+
+func countOf(t *testing.T, db *store.DB, query string, args ...any) (n int) {
+	t.Helper()
+	if err := db.Read(ctx, func(q store.Querier) error { return q.QueryRowContext(ctx, query, args...).Scan(&n) }); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A record of an app the user may not see answers exactly like a missing one,
+// on every by-id route, and is left untouched.
+func TestScopedUserCannotOpenOtherAppRecords(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		l := logsOf(t, db)
+		e := newEnv(t, db, func(o *Options) { o.LogDB = l; o.PageSize = 50 })
+		e.enableSubscriptions()
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		pa, st := e.disputeAccount(a, true)
+		pb, stb := e.disputeAccount(b, true)
+		payA, payB := e.payVia(a, 12345, "INR", intraB2C, pa.ID), e.payVia(b, 99900, "INR", intraB2C, pb.ID)
+		dA := e.openDispute(st, pa, e.payVia(a, 5000, "INR", intraB2C, pa.ID), "dsp_a", connector.DisputeNeedsResponse, e.clk.Now().Add(24*time.Hour))
+		dB := e.openDispute(stb, pb, e.payVia(b, 5000, "INR", intraB2C, pb.ID), "dsp_b", connector.DisputeNeedsResponse, e.clk.Now().Add(24*time.Hour))
+		e.seedCustomer("cus_a", a.ID, "live", "ann@example.com")
+		e.seedCustomer("cus_b", b.ID, "live", "bob@example.com")
+		e.seedSub("sub_a", a.ID, "cus_a", "live", "active", nil)
+		e.seedSub("sub_b", b.ID, "cus_b", "live", "active", nil)
+		linkA, linkB := e.seedLink(a, "live", nil), e.seedLink(b, "live", nil)
+		invA, invB := e.invoicesOf(payA.ID)[0], e.invoicesOf(payB.ID)[0]
+		e.refundSucceeded(payA, 1000)
+		e.refundSucceeded(payB, 1000)
+		e.runJobs()
+		cnA, cnB := e.creditNotesOf(payA.ID)[0], e.creditNotesOf(payB.ID)[0]
+		if err := l.Write(ctx, func(tx store.Tx) error {
+			return store.InsertLogs(ctx, tx, []store.LogRow{
+				{ID: "log_a1", At: e.clk.Now(), Level: "error", Kind: "app", Component: "x", Msg: "A broke", OrgID: store.DefaultOrgID, AppID: a.ID},
+				{ID: "log_b1", At: e.clk.Now(), Level: "error", Kind: "app", Component: "x", Msg: "B broke", OrgID: store.DefaultOrgID, AppID: b.ID},
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.opsRole()
+		c := e.scopedTo("scoped@example.com", "ops", a.ID)
+		tok := csrfOfPage(t, e, c)
+		d := "/dashboard/"
+
+		type route struct {
+			name, method string
+			mine, other  string // paths for an app the user sees / may not see
+			missing      string // the same route for an id that does not exist
+			form         url.Values
+		}
+		gets := func(name, tmpl, mine, other, missing string) route {
+			return route{name, "GET", d + strings.ReplaceAll(tmpl, "{id}", mine), d + strings.ReplaceAll(tmpl, "{id}", other), d + strings.ReplaceAll(tmpl, "{id}", missing), nil}
+		}
+		posts := func(name, tmpl, mine, other, missing string, form url.Values) route {
+			r := gets(name, tmpl, mine, other, missing)
+			r.method, r.form = "POST", form
+			return r
+		}
+		routes := []route{
+			gets("payment", "payments/{id}", payA.ID, payB.ID, "pay_nope"),
+			gets("subscription", "subscriptions/{id}", "sub_a", "sub_b", "sub_nope"),
+			gets("dispute", "disputes/{id}", dA.ID, dB.ID, "dsp_nope"),
+			gets("dispute evidence", "disputes/{id}/evidence/blob_x", dA.ID, dB.ID, "dsp_nope"),
+			gets("invoice", "invoices/{id}", invA.ID, invB.ID, "inv_nope"),
+			gets("invoice pdf", "invoices/{id}/pdf", invA.ID, invB.ID, "inv_nope"),
+			gets("invoice einvoice", "invoices/{id}/einvoice.json", invA.ID, invB.ID, "inv_nope"),
+			gets("credit note", "credit-notes/{id}", cnA.ID, cnB.ID, "crn_nope"),
+			gets("credit note pdf", "credit-notes/{id}/pdf", cnA.ID, cnB.ID, "crn_nope"),
+			gets("credit note einvoice", "credit-notes/{id}/einvoice.json", cnA.ID, cnB.ID, "crn_nope"),
+			gets("log", "logs/{id}", "log_a1", "log_b1", "log_nope"),
+			gets("app", "apps/{id}", a.ID, b.ID, "app_nope"),
+			gets("app logo", "apps/{id}/logo", a.ID, b.ID, "app_nope"),
+			posts("payment sync", "payments/{id}/sync", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment approve", "payments/{id}/approve", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment reject", "payments/{id}/reject", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment fraud", "payments/{id}/fraud", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment allow", "payments/{id}/allow", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment customer block", "payments/{id}/customer-block", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment webhook", "payments/{id}/webhook", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment webhook replay", "payments/{id}/webhooks/replay", payA.ID, payB.ID, "pay_nope", url.Values{"event_id": {"evt_x"}}),
+			posts("payment refund", "payments/{id}/refund", payA.ID, payB.ID, "pay_nope", url.Values{"amount": {"1.00"}}),
+			posts("payment simulate dispute", "payments/{id}/simulate-dispute", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("payment simulate refund", "payments/{id}/simulate-refund", payA.ID, payB.ID, "pay_nope", url.Values{}),
+			posts("subscription cancel", "subscriptions/{id}/cancel", "sub_a", "sub_b", "sub_nope", url.Values{"when": {"now"}}),
+			posts("subscription amount", "subscriptions/{id}/amount", "sub_a", "sub_b", "sub_nope", url.Values{"amount": {"5.00"}}),
+			posts("subscription link", "subscriptions/{id}/checkout-link", "sub_a", "sub_b", "sub_nope", url.Values{}),
+			posts("subscription renewal", "subscriptions/{id}/simulate-renewal", "sub_a", "sub_b", "sub_nope", url.Values{}),
+			posts("dispute accept", "disputes/{id}/accept", dA.ID, dB.ID, "dsp_nope", url.Values{}),
+			posts("dispute evidence text", "disputes/{id}/evidence", dA.ID, dB.ID, "dsp_nope", url.Values{}),
+			posts("dispute status", "disputes/{id}/status", dA.ID, dB.ID, "dsp_nope", url.Values{"status": {"won"}}),
+			posts("dispute credit note", "disputes/{id}/credit-note", dA.ID, dB.ID, "dsp_nope", url.Values{}),
+			posts("invoice resend", "invoices/{id}/resend", invA.ID, invB.ID, "inv_nope", url.Values{}),
+			posts("invoice reissue", "invoices/{id}/reissue", invA.ID, invB.ID, "inv_nope", url.Values{"reason": {"x"}}),
+			posts("invoice einvoice record", "invoices/{id}/einvoice", invA.ID, invB.ID, "inv_nope", url.Values{"irn": {"x"}}),
+			posts("credit note resend", "credit-notes/{id}/resend", cnA.ID, cnB.ID, "crn_nope", url.Values{}),
+			posts("payment link deactivate", "payment-links/{id}/deactivate", linkA.ID, linkB.ID, "plk_nope", url.Values{}),
+			posts("endpoint create", "apps/{id}/endpoints", a.ID, b.ID, "app_nope", url.Values{"url": {"https://example.com/hook"}, "event_scope": {"all"}}),
+			posts("app keys", "apps/{id}/keys", a.ID, b.ID, "app_nope", url.Values{}),
+			posts("app branding", "apps/{id}/branding", a.ID, b.ID, "app_nope", url.Values{}),
+			posts("app tax", "apps/{id}/tax", a.ID, b.ID, "app_nope", url.Values{}),
+			posts("app domains", "apps/{id}/domains", a.ID, b.ID, "app_nope", url.Values{"domain": {"pay.example.com"}}),
+		}
+		do := func(rt route, path string) (int, string) {
+			var r *http.Response
+			var body string
+			if rt.method == "GET" {
+				r, body = e.get(c, path)
+			} else {
+				f := url.Values{"csrf": {tok}}
+				for k, v := range rt.form {
+					f[k] = v
+				}
+				r, body = e.post(c, path, f)
+			}
+			return r.StatusCode, body
+		}
+
+		before := func() []int {
+			return []int{
+				countOf(t, db, "SELECT COUNT(*) FROM refunds WHERE payment_id = ?", payB.ID),
+				countOf(t, db, "SELECT COUNT(*) FROM subscriptions WHERE id = 'sub_b' AND status = 'active'"),
+				countOf(t, db, "SELECT COUNT(*) FROM payment_links WHERE id = ? AND active", linkB.ID),
+				countOf(t, db, "SELECT COUNT(*) FROM webhook_endpoints WHERE app_id = ?", b.ID),
+				countOf(t, db, "SELECT COUNT(*) FROM invoices WHERE app_id = ?", b.ID),
+				countOf(t, db, "SELECT COUNT(*) FROM disputes WHERE id = ? AND status = ?", dB.ID, dB.Status),
+				countOf(t, db, "SELECT COUNT(*) FROM audit_log"),
+			}
+		}
+		want := before()
+
+		for _, rt := range routes {
+			missing, _ := do(rt, rt.missing)
+			if missing != 404 {
+				t.Errorf("%s: a missing id answers %d, want 404", rt.name, missing)
+			}
+			got, body := do(rt, rt.other)
+			if got != missing {
+				t.Errorf("%s: another app's record answers %d, want %d like a missing one\n%s", rt.name, got, missing, body)
+			}
+			// A blob or logo that was never uploaded is legitimately absent.
+			if mine, _ := do(rt, rt.mine); (mine == 404 && rt.name != "dispute evidence" && rt.name != "app logo") || mine == 403 {
+				t.Errorf("%s: the user's own app's record answers %d", rt.name, mine)
+			}
+		}
+		// Only the requests for A may have written; B's rows are untouched.
+		if got := before(); got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] || got[4] != want[4] || got[5] != want[5] {
+			t.Errorf("app B's data changed: %v, was %v", got, want)
+		}
+	})
+}
+
+// Replaying a delivery of an app the user may not see answers as not found.
+func TestScopedUserCannotReplayOtherAppDelivery(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		f := e.detailFixture()
+		var delID string
+		_ = db.Read(ctx, func(q store.Querier) error {
+			rows, err := store.ListPaymentDeliveries(ctx, q, f.pay.ID)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("deliveries %v %v", rows, err)
+			}
+			delID = rows[0].DeliveryID
+			return nil
+		})
+		other := e.seedApp("beta")
+		e.opsRole()
+		blind := e.scopedTo("blind@example.com", "ops", other.ID)
+		tok := csrfOfPage(t, e, blind)
+		r, _ := e.post(blind, "/dashboard/deliveries/"+delID+"/replay", url.Values{"csrf": {tok}})
+		m, _ := e.post(blind, "/dashboard/deliveries/dlv_nope/replay", url.Values{"csrf": {tok}})
+		if r.StatusCode != 404 || m.StatusCode != 404 {
+			t.Errorf("replay of another app's delivery = %d (%s), missing = %d, want 404", r.StatusCode, r.Header.Get("Location"), m.StatusCode)
+		}
+		if f.sink.count() != 1 {
+			t.Errorf("the delivery was sent again: %d", f.sink.count())
+		}
+		own := e.scopedTo("own@example.com", "ops", f.pay.AppID)
+		tok = csrfOfPage(t, e, own)
+		if r, _ := e.post(own, "/dashboard/deliveries/"+delID+"/replay", url.Values{"csrf": {tok}}); r.StatusCode != 303 {
+			t.Errorf("replay of the user's own delivery = %d, want 303", r.StatusCode)
+		}
+	})
+}
