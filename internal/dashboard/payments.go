@@ -187,7 +187,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 	sf := store.PaymentFilter{OrgID: org, AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q,
-		Currency: f.Currency, Country: f.Country, Flag: f.Tag}
+		Currency: f.Currency, Country: f.Country, Flag: f.Tag, AppIDs: s.appIDs()}
 	if f.Currency != "" && len(f.Currency) != 3 {
 		badRequest(w, "currency must be a three-letter code")
 		return
@@ -233,6 +233,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		if apps, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s)); err != nil {
 			return err
 		}
+		apps = s.visibleApps(apps)
 		if rows, err = store.SearchPayments(r.Context(), q, sf, after, d.o.PageSize+1); err != nil {
 			return err
 		}

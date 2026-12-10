@@ -1,9 +1,12 @@
 package dashboard
 
 import (
+	"github.com/velixio/paymux/pkg/connector"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -138,5 +141,118 @@ func TestAdminSetsUserApps(t *testing.T) {
 		if u, _ := db.UserByID(ctx, adminID); u.AppScope != "all" {
 			t.Errorf("admin scope = %q", u.AppScope)
 		}
+	})
+}
+
+// scopedTo makes a signed-in client limited to the given apps.
+func (e *env) scopedTo(email, role string, apps ...string) *http.Client {
+	e.t.Helper()
+	id, secret := e.seedUser(email, role, true)
+	if err := e.db.SetUserAppAccess(ctx, id, "apps", apps); err != nil {
+		e.t.Fatal(err)
+	}
+	c := e.client()
+	e.loginAs(c, email, secret, false)
+	return c
+}
+
+func TestScopedUserListsOnlyTheirApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		l := logsOf(t, db)
+		e := newEnv(t, db, func(o *Options) { o.LogDB = l; o.PageSize = 50 })
+		e.enableSubscriptions()
+		a, ta := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		_ = ta
+		pa, st := e.disputeAccount(a, true)
+		pb, stb := e.disputeAccount(b, true)
+		payA, payB := e.payVia(a, 12345, "INR", intraB2C, pa.ID), e.payVia(b, 99900, "INR", intraB2C, pb.ID)
+		dA := e.openDispute(st, pa, payA, "dsp_a", connector.DisputeNeedsResponse, e.clk.Now().Add(24*time.Hour))
+		dB := e.openDispute(stb, pb, payB, "dsp_b", connector.DisputeNeedsResponse, e.clk.Now().Add(24*time.Hour))
+		e.seedCustomer("cus_a", a.ID, "live", "ann@example.com")
+		e.seedCustomer("cus_b", b.ID, "live", "bob@example.com")
+		e.seedSub("sub_a", a.ID, "cus_a", "live", "active", nil)
+		e.seedSub("sub_b", b.ID, "cus_b", "live", "active", nil)
+		linkA, linkB := e.seedLink(a, "live", nil), e.seedLink(b, "live", nil)
+		invA, invB := e.invoicesOf(payA.ID)[0], e.invoicesOf(payB.ID)[0]
+		if err := l.Write(ctx, func(tx store.Tx) error {
+			return store.InsertLogs(ctx, tx, []store.LogRow{
+				{ID: "log_a1", At: e.clk.Now(), Level: "error", Kind: "app", Component: "x", Msg: "A broke", OrgID: store.DefaultOrgID, AppID: a.ID},
+				{ID: "log_b1", At: e.clk.Now(), Level: "error", Kind: "app", Component: "x", Msg: "B broke", OrgID: store.DefaultOrgID, AppID: b.ID},
+				{ID: "log_w1", At: e.clk.Now(), Level: "error", Kind: "app", Component: "x", Msg: "process wide"},
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// A role that may read logs, so the scoped user reaches the Logs page.
+		admin := e.roleClient("admin")
+		tok := e.authedCSRF(admin)
+		if r, _ := e.post(admin, "/dashboard/roles", url.Values{"name": {"support"}, "action": {"payment.read", "logs.read", "settings.read"}, "csrf": {tok}}); r.StatusCode != 303 {
+			t.Fatalf("create role: %d", r.StatusCode)
+		}
+		c := e.scopedTo("scoped@example.com", "support", a.ID)
+
+		type page struct {
+			path        string
+			mine, other string
+		}
+		pages := []page{
+			{"/dashboard/payments", "/dashboard/payments/" + payA.ID, "/dashboard/payments/" + payB.ID},
+			{"/dashboard/subscriptions", "/dashboard/subscriptions/sub_a", "/dashboard/subscriptions/sub_b"},
+			{"/dashboard/invoices", "/dashboard/invoices/" + invA.ID, "/dashboard/invoices/" + invB.ID},
+			{"/dashboard/payment-links", linkA.ID, linkB.ID},
+			{"/dashboard/disputes", "/dashboard/disputes/" + dA.ID, "/dashboard/disputes/" + dB.ID},
+			{"/dashboard/logs", "log_a1", "log_b1"},
+			{"/dashboard/apps", a.Name, b.Name},
+		}
+		for _, p := range pages {
+			body := e.pageOK(c, p.path)
+			has(t, body, p.mine)
+			lacks(t, body, p.other)
+			if p.path != "/dashboard/apps" && p.path != "/dashboard/logs" {
+				// B's id as the filter shows no rows, and never falls back to all.
+				if r, body := e.get(c, p.path+"?app="+b.ID); r.StatusCode == 200 {
+					lacks(t, body, p.mine, p.other)
+				}
+			}
+		}
+		lacks(t, e.pageOK(c, "/dashboard/logs"), "process wide")
+		has(t, e.pageOK(admin, "/dashboard/logs"), "log_a1", "log_b1", "process wide")
+		has(t, e.pageOK(admin, "/dashboard/logs"), "log_a1", "log_b1", "process wide")
+		// The dispute badge counts A's alone.
+		has(t, e.pageOK(admin, "/dashboard/payments"), `data-count="2"`)
+		body := e.pageOK(c, "/dashboard/payments")
+		has(t, body, `data-count="1"`)
+		lacks(t, body, `data-count="2"`)
+
+		// Totals equal A's alone.
+		_, mine := e.get(c, "/dashboard/overview/revenue.csv?range=7d")
+		_, wantA := e.get(admin, "/dashboard/overview/revenue.csv?range=7d&app="+a.ID)
+		_, all := e.get(admin, "/dashboard/overview/revenue.csv?range=7d")
+		if mine != wantA || mine == all || !strings.Contains(mine, "123.45") || strings.Contains(mine, "999.00") {
+			t.Errorf("revenue csv for the scoped user:\n%s\nwant app A's:\n%s\nall:\n%s", mine, wantA, all)
+		}
+		_, mine = e.get(c, "/dashboard/analytics/countries.csv?range=7d")
+		_, wantA = e.get(admin, "/dashboard/analytics/countries.csv?range=7d&app="+a.ID)
+		_, all = e.get(admin, "/dashboard/analytics/countries.csv?range=7d")
+		if mine != wantA || mine == all {
+			t.Errorf("analytics csv for the scoped user:\n%s\nwant app A's:\n%s\nall:\n%s", mine, wantA, all)
+		}
+		has(t, e.pageOK(c, "/dashboard/overview"), a.Name)
+		lacks(t, e.pageOK(c, "/dashboard/overview"), b.Name)
+		if r, _ := e.get(c, "/dashboard/analytics?app="+b.ID); r.StatusCode != 400 {
+			t.Errorf("analytics for another app = %d, want 400 like an unknown app", r.StatusCode)
+		}
+
+		// A scoped user with no apps sees none of either.
+		none := e.scopedTo("none@example.com", "support")
+		for _, p := range pages {
+			body := e.pageOK(none, p.path)
+			lacks(t, body, p.mine, p.other)
+		}
+		lacks(t, e.pageOK(none, "/dashboard/payments"), `data-count=`)
+		_, csv := e.get(none, "/dashboard/overview/revenue.csv?range=7d")
+		lacks(t, csv, "123.45", "999.00")
 	})
 }

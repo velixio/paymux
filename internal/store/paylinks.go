@@ -83,6 +83,8 @@ type PaymentLinkFilter struct {
 	OrgID, AppID, Mode, StartingAfter string
 	Active                            *bool
 	Limit                             int
+	// AppIDs, when set, keeps only links of these apps (as well as AppID).
+	AppIDs []string
 }
 
 // ListPaymentLinks returns the links matching f.
@@ -91,6 +93,10 @@ func ListPaymentLinks(ctx context.Context, q Queryer, f PaymentLinkFilter) ([]Pa
 	if f.AppID != "" {
 		where += " AND app_id = ?"
 		args = append(args, f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		where += " AND app_id IN (" + placeholders(len(f.AppIDs)) + ")"
+		args = append(args, anyStrings(f.AppIDs)...)
 	}
 	if f.Mode != "" {
 		where += " AND mode = ?"

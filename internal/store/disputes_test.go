@@ -29,10 +29,10 @@ func TestCountDisputesNeedingResponse(t *testing.T) {
 		}
 		var n, none int
 		_ = db.Read(ctx, func(q store.Querier) (err error) {
-			if n, err = store.CountDisputesNeedingResponse(ctx, q, store.DefaultOrgID); err != nil {
+			if n, err = store.CountDisputesNeedingResponse(ctx, q, store.DefaultOrgID, nil); err != nil {
 				return
 			}
-			none, err = store.CountDisputesNeedingResponse(ctx, q, "org_nobody")
+			none, err = store.CountDisputesNeedingResponse(ctx, q, "org_nobody", nil)
 			return
 		})
 		if n != 2 || none != 0 {

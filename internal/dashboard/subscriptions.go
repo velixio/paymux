@@ -149,7 +149,8 @@ func (d *Dashboard) subscriptionsPage(w http.ResponseWriter, r *http.Request, s 
 		if apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); err != nil {
 			return err
 		}
-		if rows, err = store.SearchSubscriptions(ctx, q, store.SubFilter{AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q}, after, d.o.PageSize+1); err != nil {
+		apps = s.visibleApps(apps)
+		if rows, err = store.SearchSubscriptions(ctx, q, store.SubFilter{AppIDs: s.appIDs(), AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q}, after, d.o.PageSize+1); err != nil {
 			return err
 		}
 		for _, sub := range rows {

@@ -723,6 +723,14 @@ func (s *session) appIDs() []string {
 
 func (s *session) seesApp(id string) bool { return s.actor().SeesApp(id) }
 
+// visibleApps keeps the apps the session may see (all of them when unscoped).
+func (s *session) visibleApps(apps []store.App) []store.App {
+	if !s.Scoped {
+		return apps
+	}
+	return slices.DeleteFunc(slices.Clone(apps), func(a store.App) bool { return !s.seesApp(a.ID) })
+}
+
 // orgWide wraps h for pages that are not tied to an app: scoped sessions get 403.
 func (d *Dashboard) orgWide(h authedHandler) authedHandler {
 	return func(w http.ResponseWriter, r *http.Request, s *session) {
@@ -881,7 +889,7 @@ func (d *Dashboard) shell(r *http.Request, s *session, active, title string) vie
 		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
 	v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
-	v.DisputesOpen = d.disputeCount(r)
+	v.DisputesOpen = d.disputeCount(r, s)
 	return v
 }
 

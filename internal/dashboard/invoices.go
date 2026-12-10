@@ -125,7 +125,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	sf := store.DocFilter{OrgID: org, EntityID: f.Entity, AppID: f.App, Mode: d.mode(r, s), Flag: f.Flag, Q: f.Q}
+	sf := store.DocFilter{OrgID: org, EntityID: f.Entity, AppID: f.App, AppIDs: s.appIDs(), Mode: d.mode(r, s), Flag: f.Flag, Q: f.Q}
 	if f.Month != "" {
 		var err error
 		if sf.From, sf.To, err = monthBounds(f.Month); err != nil {
@@ -151,6 +151,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
+	apps = s.visibleApps(apps)
 	appName := map[string]string{}
 	v := d.shell(r, s, "invoices", "Invoices")
 	for _, a := range apps {

@@ -9,8 +9,10 @@ import (
 type AnalyticsFilter struct {
 	OrgID, Mode, AppID, Currency, Country string
 	From, To                              time.Time
-	Hourly                                bool
-	OffsetSeconds                         int
+	// AppIDs, when set, keeps only payments of these apps (as well as AppID).
+	AppIDs        []string
+	Hourly        bool
+	OffsetSeconds int
 }
 
 // PaymentOutcomePoint is one time bucket of payment-level outcomes. Created
@@ -55,6 +57,10 @@ func analyticsWhere(f AnalyticsFilter, alias string) (string, []any) {
 	add := func(clause string, arg any) { where += " AND " + clause; args = append(args, arg) }
 	if f.AppID != "" {
 		add(alias+`.app_id = ?`, f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		where += " AND " + alias + ".app_id IN (" + placeholders(len(f.AppIDs)) + ")"
+		args = append(args, anyStrings(f.AppIDs)...)
 	}
 	if f.Currency != "" {
 		add(alias+`.currency = ?`, f.Currency)

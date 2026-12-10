@@ -375,11 +375,13 @@ type OrgListParams struct {
 	AppID, Mode, StartingAfter string
 	Active                     *bool
 	Limit                      int
+	// AppIDs, when set, keeps only links of these apps (as well as AppID).
+	AppIDs []string
 }
 
 // ListOrg returns the org's links, newest first (dashboard).
 func (s *Service) ListOrg(ctx context.Context, orgID string, p OrgListParams) ([]store.PaymentLink, error) {
-	return s.list(ctx, store.PaymentLinkFilter{OrgID: orgID, AppID: p.AppID, Mode: p.Mode, Active: p.Active, StartingAfter: p.StartingAfter, Limit: p.Limit})
+	return s.list(ctx, store.PaymentLinkFilter{OrgID: orgID, AppID: p.AppID, AppIDs: p.AppIDs, Mode: p.Mode, Active: p.Active, StartingAfter: p.StartingAfter, Limit: p.Limit})
 }
 
 func (s *Service) list(ctx context.Context, f store.PaymentLinkFilter) ([]store.PaymentLink, error) {

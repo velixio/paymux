@@ -87,7 +87,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	rev, bad, err := d.revenueData(ctx, r, org, mode)
+	rev, bad, err := d.revenueData(ctx, r, s, org, mode)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -98,7 +98,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	v := d.shell(r, s, "overview", "Overview")
 	v.Revenue = rev
-	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, org, mode)
+	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, s, org, mode)
 	if analyticsErr != nil {
 		d.fail(w, analyticsErr)
 		return

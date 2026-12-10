@@ -71,6 +71,7 @@ func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *sessi
 		d.fail(w, err)
 		return
 	}
+	apps = s.visibleApps(apps)
 	v := d.shell(r, s, "payment-links", "Payment links")
 	names := map[string]string{}
 	for _, a := range apps {
@@ -84,7 +85,7 @@ func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *sessi
 		}
 	}
 	mode := d.mode(r, s)
-	links, err := d.o.PaymentLinks.ListOrg(ctx, org, paylinks.OrgListParams{AppID: f.App, Mode: mode, Limit: maxLinkRows})
+	links, err := d.o.PaymentLinks.ListOrg(ctx, org, paylinks.OrgListParams{AppID: f.App, AppIDs: s.appIDs(), Mode: mode, Limit: maxLinkRows})
 	if err != nil {
 		d.fail(w, err)
 		return

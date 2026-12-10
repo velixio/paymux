@@ -109,6 +109,7 @@ func (d *Dashboard) renderDisputes(w http.ResponseWriter, r *http.Request, s *se
 		if apps, err = store.ListAppsInMode(ctx, q, scope.OrgID, d.mode(r, s)); err != nil {
 			return err
 		}
+		apps = s.visibleApps(apps)
 		accts, err = store.ListProviderAccounts(ctx, q, scope.OrgID, d.mode(r, s))
 		return err
 	})
@@ -138,7 +139,7 @@ func (d *Dashboard) renderDisputes(w http.ResponseWriter, r *http.Request, s *se
 	slices.Sort(v.ProviderOpts)
 	mode, now := d.mode(r, s), d.o.Now()
 	for _, dp := range all {
-		if dp.Mode != mode || f.Status != "" && dp.Status != f.Status || f.App != "" && dp.AppID != f.App || f.Provider != "" && connOf[dp.ProviderAccountID] != f.Provider {
+		if !s.seesApp(dp.AppID) || dp.Mode != mode || f.Status != "" && dp.Status != f.Status || f.App != "" && dp.AppID != f.App || f.Provider != "" && connOf[dp.ProviderAccountID] != f.Provider {
 			continue
 		}
 		row := dispRow{ID: dp.ID, App: appName[dp.AppID], Provider: connOf[dp.ProviderAccountID], Status: dp.Status, Amount: fmtMoney(dp.Amount, dp.Currency),
@@ -475,13 +476,13 @@ func (d *Dashboard) disputeCreditNote(w http.ResponseWriter, r *http.Request, s 
 
 // disputeCount is the number of disputes needing a response, for the nav; a
 // failure shows no count rather than failing the page.
-func (d *Dashboard) disputeCount(r *http.Request) (n int) {
+func (d *Dashboard) disputeCount(r *http.Request, s *session) (n int) {
 	org, err := d.orgID(r.Context())
 	if err != nil {
 		return 0
 	}
 	_ = d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
-		n, err = store.CountDisputesNeedingResponse(r.Context(), q, org)
+		n, err = store.CountDisputesNeedingResponse(r.Context(), q, org, s.appIDs())
 		return
 	})
 	return n

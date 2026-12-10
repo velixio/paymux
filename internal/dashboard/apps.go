@@ -155,6 +155,7 @@ func (d *Dashboard) renderApps(w http.ResponseWriter, r *http.Request, s *sessio
 		d.fail(w, err)
 		return
 	}
+	apps = s.visibleApps(apps)
 	v := d.shell(r, s, "apps", "Apps")
 	v.Error = errMsg
 	v.CanManage = s.can(authz.AppCreate)

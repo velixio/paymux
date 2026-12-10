@@ -105,9 +105,15 @@ func ListDisputes(ctx context.Context, q Queryer, orgID string, openOnly bool, l
 
 // CountDisputesNeedingResponse is how many of an org's disputes wait for the
 // merchant's answer (the nav badge); those under review wait on the provider.
-func CountDisputesNeedingResponse(ctx context.Context, q Queryer, orgID string) (int, error) {
+// appIDs, when not empty, counts only the disputes of those apps.
+func CountDisputesNeedingResponse(ctx context.Context, q Queryer, orgID string, appIDs []string) (int, error) {
 	var n int
-	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM disputes WHERE org_id = ? AND status = 'needs_response'`, orgID).Scan(&n)
+	query, args := `SELECT COUNT(*) FROM disputes WHERE org_id = ? AND status = 'needs_response'`, []any{orgID}
+	if len(appIDs) > 0 {
+		query += " AND app_id IN (" + placeholders(len(appIDs)) + ")"
+		args = append(args, anyStrings(appIDs)...)
+	}
+	err := q.QueryRowContext(ctx, query, args...).Scan(&n)
 	return n, err
 }
 
