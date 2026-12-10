@@ -3,7 +3,7 @@
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
 <h1>Overview <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
-<p class="muted">{{if .Revenue.Converted}}Gross charges, refunds and net from the ledger, reported in {{.Revenue.Currency}}. Choose a currency to see it on its own.{{else}}Gross charges, refunds and net, per app and currency, from the ledger. Each currency is reported separately.{{end}}</p><nav class="overview-actions" aria-label="Workspace actions"><a class="btn" href="/dashboard/payments">View payments</a><a href="/dashboard/providers">Manage provider accounts</a><a href="/docs">API reference</a></nav>
+<p class="muted">{{if .Revenue.Converted}}Gross charges, refunds and net from the ledger, reported in {{.Revenue.Currency}}. Choose a currency to see it on its own.{{else}}Gross charges, refunds and net, per app and currency, from the ledger. Each currency is reported separately.{{end}}</p><nav class="overview-actions" aria-label="Workspace actions"><a class="btn" href="/dashboard/payments">View payments</a>{{if not .Scoped}}<a href="/dashboard/providers">Manage provider accounts</a>{{end}}<a href="/docs">API reference</a></nav>
 {{with .Revenue}}
 <section id="revenue" aria-label="Revenue">
 <h2>Revenue</h2>

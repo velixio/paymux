@@ -102,7 +102,13 @@ type Actor struct {
 	OrgID string
 	AppID string
 	Mode  string
+	// Scoped limits a user to Apps: an empty Apps list sees no app at all.
+	Scoped bool
+	Apps   []string
 }
+
+// SeesApp reports whether the actor may see records of app id.
+func (a Actor) SeesApp(id string) bool { return !a.Scoped || slices.Contains(a.Apps, id) }
 
 // Resource is what the action targets. Empty fields mean "not applicable".
 type Resource struct {
@@ -136,6 +142,9 @@ func CanWith(r Resolver, actor Actor, action Action, res Resource) bool {
 			(res.Mode == "" || res.Mode == actor.Mode) &&
 			slices.Contains(apiKeyActions, action)
 	case KindUser:
+		if actor.Scoped && res.AppID != "" && !slices.Contains(actor.Apps, res.AppID) {
+			return false
+		}
 		if actor.OrgID != "" && res.OrgID != "" && actor.OrgID != res.OrgID {
 			return false
 		}

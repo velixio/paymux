@@ -401,6 +401,8 @@ type view struct {
 
 	// CanLogs says the user may read the logs: pages show "logs for this ..." links.
 	CanLogs bool
+	// Scoped says the session is limited to some apps: org-wide links are left out.
+	Scoped bool
 
 	// header: test/live toggle and where to come back to
 	Mode, Path string
@@ -692,7 +694,41 @@ type session struct {
 	// is when the user last gave the password and the second factor.
 	Remember        bool
 	AuthenticatedAt time.Time
+	// Scoped is true for a non-admin user limited to Apps (an empty list sees no app).
+	Scoped bool
+	Apps   []string
 }
+
+// noApps is a filter value that matches no app, so an empty scope never means all.
+const noApps = "\x00none"
+
+// appIDs is the app filter for store queries: nil when unscoped.
+func (s *session) appIDs() []string {
+	if !s.Scoped {
+		return nil
+	}
+	if len(s.Apps) == 0 {
+		return []string{noApps}
+	}
+	return s.Apps
+}
+
+func (s *session) seesApp(id string) bool { return !s.Scoped || slices.Contains(s.Apps, id) }
+
+// orgWide wraps h for pages that are not tied to an app: scoped sessions get 403.
+func (d *Dashboard) orgWide(h authedHandler) authedHandler {
+	return func(w http.ResponseWriter, r *http.Request, s *session) {
+		if s.Scoped {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		h(w, r, s)
+	}
+}
+
+// scopedHiddenNav are the menu entries that are org-wide, hidden from scoped sessions.
+var scopedHiddenNav = []string{"reconciliation", "reports", "alerts", "audit", "providers", "settings",
+	"tax-entities", "fx", "appearance", "users", "roles", "update"}
 
 func (s *session) csrf() string { return auth.CSRFToken(s.CSRFKey, s.ID) }
 
@@ -772,14 +808,23 @@ func (d *Dashboard) currentSession(r *http.Request) (*session, bool) {
 			d.o.Logger.Warn("dashboard: touch session", "err", err)
 		}
 	}
-	return &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}, true
+	sess := &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}
+	if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
+		apps, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+		if err != nil {
+			d.o.Logger.Warn("dashboard: user apps", "err", err)
+			return nil, false
+		}
+		sess.Scoped, sess.Apps = true, apps
+	}
+	return sess, true
 }
 
 type authedHandler func(w http.ResponseWriter, r *http.Request, s *session)
 
 // actor is the session's user as an authz actor.
 func (s *session) actor() authz.Actor {
-	return authz.Actor{Kind: authz.KindUser, ID: s.User.ID, Role: authz.Role(s.User.Role), OrgID: s.OrgID}
+	return authz.Actor{Kind: authz.KindUser, ID: s.User.ID, Role: authz.Role(s.User.Role), OrgID: s.OrgID, Scoped: s.Scoped, Apps: s.Apps}
 }
 
 // can reports whether the session's user may perform action.
@@ -823,9 +868,9 @@ func (d *Dashboard) authed(action authz.Action, h authedHandler) http.HandlerFun
 func (d *Dashboard) shell(r *http.Request, s *session, active, title string) view {
 	u := s.User
 	v := view{Title: title, Nav: navItems, Active: active, User: &u, CSRF: s.csrf(), Self: u.ID,
-		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead)}
+		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead), Scoped: s.Scoped}
 	v.Nav = slices.DeleteFunc(slices.Clone(navItems), func(n navItem) bool {
-		return n.Key == "logs" && !v.CanLogs || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
+		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
 	v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
 	v.DisputesOpen = d.disputeCount(r)
