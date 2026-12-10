@@ -28,7 +28,8 @@ type sessionRow struct {
 
 // recent wraps a handler of a sensitive action. It runs only when the user
 // proved who they are within recentAuthWindow; otherwise the user is sent to
-// confirm with the password and the authenticator code and comes back. The
+// confirm with the password and the authenticator code and comes back; a
+// refused form post is kept and applied once that is done. The
 // closed list of such actions: creating and rotating API keys; creating users,
 // changing roles, issuing enrolment codes and allowing single sign-on for an
 // account; creating, changing and connecting provider accounts; adding webhook
@@ -49,8 +50,11 @@ func (d *Dashboard) recent(h authedHandler) authedHandler {
 		}
 		back, unsaved := r.URL.RequestURI(), ""
 		if r.Method != http.MethodGet {
-			unsaved = "&unsaved=1"      // the confirmation page says the change was not made
-			back = prefix + "/overview" // the form that was posted is not replayed
+			unsaved = "&unsaved=1" // the confirmation page says the change was not made
+			if d.keepRefusedWrite(r, s) {
+				unsaved = "&resume=1" // kept: confirming applies it
+			}
+			back = prefix + "/overview"
 			if ref, err := url.Parse(r.Referer()); err == nil && ref.Path != "" {
 				// Keep the query: a form page such as providers/new?connector=x
 				// is not found without it.
@@ -73,6 +77,7 @@ func (d *Dashboard) renderReauth(w http.ResponseWriter, r *http.Request, s *sess
 	v := d.shell(r, s, "", "Confirm it is you")
 	v.Error, v.Next = msg, safeNext(next, prefix+"/overview")
 	v.Unsaved = flagOn(r.URL.Query().Get("unsaved")) || flagOn(r.PostForm.Get("unsaved"))
+	v.Resume = !v.Unsaved && (flagOn(r.URL.Query().Get("resume")) || flagOn(r.PostForm.Get("resume")))
 	v.NeedCode = !d.o.DevSkip2FA && s.User.TOTPLastStep >= 0
 	d.render(w, status, "dash_reauth", v)
 }
@@ -133,6 +138,9 @@ func (d *Dashboard) reauthSubmit(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	if err := d.record(r.Context(), r, s, "session.reauth", s.ID, nil, nil); err != nil {
 		d.fail(w, err)
+		return
+	}
+	if flagOn(r.PostForm.Get("resume")) && d.replayRefusedWrite(w, r, s) {
 		return
 	}
 	http.Redirect(w, r, safeNext(next, prefix+"/overview"), http.StatusSeeOther)
