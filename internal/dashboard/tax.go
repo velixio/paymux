@@ -66,19 +66,19 @@ type taxProfileView struct {
 
 func (d *Dashboard) routesTax() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/reports", d.authed(authz.PaymentRead, d.reportsPage))
-	m.HandleFunc("GET "+prefix+"/reports/file", d.authed(authz.PaymentRead, d.reportFile))
-	m.HandleFunc("GET "+prefix+"/reports/zip", d.authed(authz.PaymentRead, d.reportZip))
-	m.HandleFunc("GET "+prefix+"/tax-entities", d.authed(authz.SettingsRead, d.taxEntitiesPage))
-	m.HandleFunc("POST "+prefix+"/tax-entities", d.authed(authz.SettingsWrite, d.recent(d.taxEntityCreate)))
-	m.HandleFunc("GET "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsRead, d.taxEntityPage))
-	m.HandleFunc("GET "+prefix+"/tax-entities/{id}/logo", d.authed(authz.SettingsRead, d.taxEntityLogo))
-	m.HandleFunc("POST "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsWrite, d.recent(d.taxEntityUpdate)))
-	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc", d.authed(authz.SettingsWrite, d.recent(d.taxEntityDSCSet)))
-	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc/remove", d.authed(authz.SettingsWrite, d.recent(d.taxEntityDSCRemove)))
+	m.HandleFunc("GET "+prefix+"/reports", d.authed(authz.PaymentRead, d.orgWide(d.reportsPage)))
+	m.HandleFunc("GET "+prefix+"/reports/file", d.authed(authz.PaymentRead, d.orgWide(d.reportFile)))
+	m.HandleFunc("GET "+prefix+"/reports/zip", d.authed(authz.PaymentRead, d.orgWide(d.reportZip)))
+	m.HandleFunc("GET "+prefix+"/tax-entities", d.authed(authz.SettingsRead, d.orgWide(d.taxEntitiesPage)))
+	m.HandleFunc("POST "+prefix+"/tax-entities", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityCreate))))
+	m.HandleFunc("GET "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityPage)))
+	m.HandleFunc("GET "+prefix+"/tax-entities/{id}/logo", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityLogo)))
+	m.HandleFunc("POST "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityUpdate))))
+	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCSet))))
+	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc/remove", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCRemove))))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/tax", d.authed(authz.SettingsWrite, d.recent(d.appTaxSave)))
-	m.HandleFunc("GET "+prefix+"/fx", d.authed(authz.SettingsRead, d.fxPage))
-	m.HandleFunc("POST "+prefix+"/fx", d.authed(authz.SettingsWrite, d.recent(d.fxSave)))
+	m.HandleFunc("GET "+prefix+"/fx", d.authed(authz.SettingsRead, d.orgWide(d.fxPage)))
+	m.HandleFunc("POST "+prefix+"/fx", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.fxSave))))
 }
 
 func (d *Dashboard) today() string { return d.o.Now().In(tax.IST).Format("2006-01-02") }

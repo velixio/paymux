@@ -16,7 +16,7 @@ type auditRow struct {
 }
 
 func (d *Dashboard) routesAuditOverview() {
-	d.mux.HandleFunc("GET "+prefix+"/audit", d.authed(authz.AuditRead, d.auditPage))
+	d.mux.HandleFunc("GET "+prefix+"/audit", d.authed(authz.AuditRead, d.orgWide(d.auditPage)))
 	d.mux.HandleFunc("GET "+prefix+"/overview", d.authed(authz.PaymentRead, d.overviewPage))
 	d.mux.HandleFunc("GET "+prefix+"/overview/revenue.csv", d.authed(authz.PaymentRead, d.revenueCSV))
 }

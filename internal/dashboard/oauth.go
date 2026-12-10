@@ -49,9 +49,9 @@ var oauthNotices = map[string]string{
 
 func (d *Dashboard) routesOAuth() {
 	m := d.mux
-	m.HandleFunc("POST "+prefix+"/providers/{id}/oauth/connect", d.authed(authz.ProviderAccountManage, d.recent(d.oauthConnect)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/oauth/code", d.authed(authz.ProviderAccountManage, d.recent(d.oauthPasteCode)))
-	m.HandleFunc("GET "+prefix+"/oauth/callback", d.authed(authz.ProviderAccountManage, d.oauthCallback))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/oauth/connect", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.oauthConnect))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/oauth/code", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.oauthPasteCode))))
+	m.HandleFunc("GET "+prefix+"/oauth/callback", d.authed(authz.ProviderAccountManage, d.orgWide(d.oauthCallback)))
 }
 
 // oauthPanel is what the account page shows for a connector that can connect.

@@ -273,24 +273,25 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/mode", d.authed(authz.PaymentRead, d.setMode))
 
 	// Users. The list is visible to everyone who can read settings.
-	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.usersPage))
-	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.recent(d.userCreate)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.recent(d.userRole)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/enrolment", d.authed(authz.UserManage, d.recent(d.userEnrolment)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/sso-link", d.authed(authz.UserManage, d.recent(d.userSSOLink)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/disable", d.authed(authz.UserManage, d.recent(d.userDisable)))
+	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.orgWide(d.usersPage)))
+	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.orgWide(d.recent(d.userCreate))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/apps", d.authed(authz.UserManage, d.orgWide(d.recent(d.userApps))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.orgWide(d.recent(d.userRole))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/enrolment", d.authed(authz.UserManage, d.orgWide(d.recent(d.userEnrolment))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/sso-link", d.authed(authz.UserManage, d.orgWide(d.recent(d.userSSOLink))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/disable", d.authed(authz.UserManage, d.orgWide(d.recent(d.userDisable))))
 
 	// Roles: admin only (role.manage is never grantable to a custom role).
-	m.HandleFunc("GET "+prefix+"/roles", d.authed(authz.RoleManage, d.rolesPage))
-	m.HandleFunc("POST "+prefix+"/roles", d.authed(authz.RoleManage, d.recent(d.roleCreate)))
-	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.recent(d.roleUpdate)))
-	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.recent(d.roleDelete)))
+	m.HandleFunc("GET "+prefix+"/roles", d.authed(authz.RoleManage, d.orgWide(d.rolesPage)))
+	m.HandleFunc("POST "+prefix+"/roles", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleCreate))))
+	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleUpdate))))
+	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleDelete))))
 
 	// AI connections: everyone with agent.connect sees their own; admins see all and set the policy.
-	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.aiConnPage))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.recent(d.aiConnRevoke)))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.recent(d.aiConnIPAllow)))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.recent(d.aiConnRefundCaps)))
+	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.orgWide(d.aiConnPage)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.orgWide(d.recent(d.aiConnRevoke))))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnIPAllow))))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnRefundCaps))))
 
 	d.routesPages()
 	d.updateRoutes()
@@ -387,6 +388,7 @@ type view struct {
 	TOTPSecret, TOTPURI string
 	// users
 	Users     []userRow
+	ModeApps  []appChoice // the apps of the current mode, for the per-user access form
 	Roles     []string
 	RoleRows  []roleRow
 	NewBoxes  []actionBox
@@ -412,12 +414,18 @@ type view struct {
 	Page // page-specific data of the part-2 pages
 }
 
+// appChoice is one app offered as a checkbox.
+type appChoice struct{ ID, Name string }
+
 type userRow struct {
 	ID, Email, Role string
 	Disabled        bool
 	Enrolled        bool
 	Created         string
 	IsSelf          bool
+	Scoped          bool            // limited to the apps below (none when empty)
+	Checked         map[string]bool // the apps a scoped user sees
+	AppNames        string          // display: "All apps" or the app names
 }
 
 // dashboardTheme is the org's theme, which the dashboard wears.
@@ -713,7 +721,7 @@ func (s *session) appIDs() []string {
 	return s.Apps
 }
 
-func (s *session) seesApp(id string) bool { return !s.Scoped || slices.Contains(s.Apps, id) }
+func (s *session) seesApp(id string) bool { return s.actor().SeesApp(id) }
 
 // orgWide wraps h for pages that are not tied to an app: scoped sessions get 403.
 func (d *Dashboard) orgWide(h authedHandler) authedHandler {

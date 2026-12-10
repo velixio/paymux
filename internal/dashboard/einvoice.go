@@ -47,7 +47,7 @@ func (d *Dashboard) routesEInvoice() {
 	m.HandleFunc("GET "+prefix+"/invoices/{id}/einvoice.json", d.authed(authz.PaymentRead, d.invoiceEInvoiceJSON))
 	// Recording what the portal returned is an operator action, like resending.
 	m.HandleFunc("POST "+prefix+"/invoices/{id}/einvoice", d.authed(authz.InvoiceReissue, d.invoiceEInvoiceRecord))
-	m.HandleFunc("GET "+prefix+"/reports/einvoice.json", d.authed(authz.PaymentRead, d.reportEInvoiceJSON))
+	m.HandleFunc("GET "+prefix+"/reports/einvoice.json", d.authed(authz.PaymentRead, d.orgWide(d.reportEInvoiceJSON)))
 }
 
 func (d *Dashboard) loadInvoiceInOrg(w http.ResponseWriter, r *http.Request) (store.Invoice, bool) {

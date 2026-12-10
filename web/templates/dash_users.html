@@ -10,11 +10,12 @@
 <p><code id="enrolment-code">{{.EnrolCode}}</code></p>
 </div>{{end}}
 <div class="table-scroll"><table class="grid">
-<thead><tr><th>Email</th><th>Role</th><th>Status</th><th>2FA</th><th>Created</th>{{if .CanManage}}<th>Actions</th>{{end}}</tr></thead>
+<thead><tr><th>Email</th><th>Role</th><th>Apps</th><th>Status</th><th>2FA</th><th>Created</th>{{if .CanManage}}<th>Actions</th>{{end}}</tr></thead>
 <tbody>
 {{range .Users}}<tr>
 <td>{{.Email}}{{if .IsSelf}} <span class="muted">(you)</span>{{end}}</td>
 <td>{{.Role}}</td>
+<td>{{.AppNames}}</td>
 <td>{{if .Disabled}}disabled{{else}}active{{end}}</td>
 <td>{{if .Enrolled}}enrolled{{else}}pending{{end}}</td>
 <td>{{.Created}}</td>
@@ -24,7 +25,16 @@
 <select name="role" aria-label="Role for {{.Email}}">{{$row := .}}{{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}</select>
 <button class="linkbtn" type="submit">Set role</button>
 </form>
-<form class="inline" method="post" action="/dashboard/users/{{.ID}}/sessions/revoke">
+{{if ne .Role "admin"}}<form class="inline" method="post" action="/dashboard/users/{{.ID}}/apps">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset><legend>App access for {{.Email}}</legend>
+<label><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}> All apps</label>
+<label><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}> Only</label>
+{{$row := .}}{{range $.ModeApps}}<label><input type="checkbox" name="app" value="{{.ID}}"{{if index $row.Checked .ID}} checked{{end}}> {{.Name}}</label>
+{{end}}<button class="linkbtn" type="submit">Set apps</button>
+</fieldset>
+</form>
+{{end}}<form class="inline" method="post" action="/dashboard/users/{{.ID}}/sessions/revoke">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button class="linkbtn" type="submit" title="End every session of this user, wherever they are signed in">Sign out everywhere</button>
 </form>

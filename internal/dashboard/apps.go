@@ -120,7 +120,7 @@ type secretReveal struct{ Kind, Label, Value string }
 func (d *Dashboard) routesApps() {
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/apps", d.authed(authz.SettingsRead, d.appsPage))
-	m.HandleFunc("POST "+prefix+"/apps", d.authed(authz.AppCreate, d.appCreate))
+	m.HandleFunc("POST "+prefix+"/apps", d.authed(authz.AppCreate, d.orgWide(d.appCreate)))
 	m.HandleFunc("GET "+prefix+"/apps/{id}", d.authed(authz.SettingsRead, d.appPage))
 	m.HandleFunc("GET "+prefix+"/apps/{id}/logo", d.authed(authz.SettingsRead, d.logoGet))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/keys", d.authed(authz.APIKeyCreate, d.recent(d.keyCreate)))
