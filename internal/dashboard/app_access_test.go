@@ -454,3 +454,67 @@ func TestScopedUserCannotReplayOtherAppDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestScopedUserMCPSeesOnlyTheirApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_a", a.ID, "live", "succeeded", "A", 100, now)
+		e.seedPayment("pay_b", b.ID, "live", "succeeded", "B", 100, now)
+		_, tok, _ := e.mcpGrant("scoped@example.com", "operator", "read") // a grant over all apps
+		var uid string
+		if err := db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, `SELECT user_id FROM oauth_grants WHERE id = ?`, "ogr_scoped").Scan(&uid)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		list := func() []string {
+			out, isErr := e.mcpTool(tok, "list_payments", "")
+			if isErr {
+				t.Fatalf("list_payments: %v", out)
+			}
+			return rowIDs(t, out, "payments")
+		}
+		if got := list(); len(got) != 2 {
+			t.Fatalf("unscoped list = %v", got)
+		}
+		if err := db.SetUserAppAccess(ctx, uid, "apps", []string{a.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(); len(got) != 1 || got[0] != "pay_a" {
+			t.Fatalf("scoped list = %v", got)
+		}
+		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_b"}`); !isErr || out["error"] != "not_found" {
+			t.Errorf("get_payment pay_b = %v", out)
+		}
+		if err := db.SetUserAppAccess(ctx, uid, "apps", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(); len(got) != 0 {
+			t.Fatalf("no-apps list = %v", got)
+		}
+		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_a"}`); !isErr || out["error"] != "not_found" {
+			t.Errorf("get_payment pay_a = %v", out)
+		}
+	})
+}
+
+func TestScopedUserConsentOffersOnlyTheirApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		c := e.scopedTo("scoped@example.com", "operator", a.ID)
+		_, page := e.consentGet(c, authorizeQuery(nil))
+		has(t, page, "Alpha")
+		if strings.Contains(page, "Beta") || strings.Contains(page, b.ID) {
+			t.Errorf("consent page offers an app the user cannot see:\n%s", page)
+		}
+		r, body := e.consentPost(c, authorizeQuery(nil), url.Values{"decision": {"allow"}, "scopes": {"read"}, "mode": {"live"}, "apps": {"some"}, "app": {b.ID}})
+		wantErrorPage(t, "other app", r, body)
+		r, _ = e.consentPost(c, authorizeQuery(nil), url.Values{"decision": {"allow"}, "scopes": {"read"}, "mode": {"live"}, "apps": {"some"}, "app": {a.ID}})
+		if r.StatusCode != 303 {
+			t.Errorf("own app = %d", r.StatusCode)
+		}
+	})
+}
