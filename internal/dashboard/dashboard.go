@@ -168,6 +168,7 @@ type Dashboard struct {
 	acctPw, acctTOTP *limiter
 	attempts         *limiter // login attempts per address and minute, counted before any hashing
 	budgets          *ticketBudgets
+	pending          pendingWrites // writes refused for a stale sign-in, applied once it is confirmed
 
 	preKey, ticketKey, modeKey, oidcKey []byte
 	secure                              bool
@@ -339,6 +340,7 @@ type view struct {
 	Next         string // where the confirmation page returns to
 	NeedCode     bool   // the confirmation page asks for an authenticator code too
 	Unsaved      bool   // the confirmation page was reached by a write that was refused, which is not replayed
+	Resume       bool   // the confirmation page was reached by a write that is kept and applied once confirmed
 	SigninEnded  bool   // the waiting page says the sign-in request is over
 	StyleNonce   string
 	// DashboardTheme names the theme the React dashboard wears; see effectiveDashboardTheme.
