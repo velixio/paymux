@@ -193,14 +193,17 @@ function Navigation({
 }) {
   return (
     <nav aria-label="Workspace navigation" className="react-navigation">
-      {sections.map((section) => (
-        <div className="navigation-group" key={section.name}>
-          <span className="navigation-caption">{section.name}</span>
-          {page.nav
-            .filter((item) =>
-              section.keys.includes(item.href.split("/").at(-1)!),
-            )
-            .map((item) => {
+      {sections.map((section) => {
+        const items = page.nav.filter((item) =>
+          section.keys.includes(item.href.split("/").at(-1)!),
+        );
+        // A group whose pages are all hidden (a user limited to some apps
+        // has no Administration pages) shows no caption either.
+        if (items.length === 0) return null;
+        return (
+          <div className="navigation-group" key={section.name}>
+            <span className="navigation-caption">{section.name}</span>
+            {items.map((item) => {
               const Icon = iconMap[item.href.split("/").at(-1)!] || Layers;
               return (
                 <WorkspaceLink
@@ -226,8 +229,9 @@ function Navigation({
                 </WorkspaceLink>
               );
             })}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </nav>
   );
 }

@@ -145,3 +145,14 @@ test("API reference lives in the account menu", async () => {
   expect(item.getAttribute("href")).toBe("/docs");
   await waitFor(() => expect(item).toBeTruthy());
 });
+
+test("a nav group with no visible pages shows no caption", async () => {
+  // A user limited to some apps gets no Administration or Billing pages.
+  handlers["/dashboard/overview"] = () =>
+    pageHtml("Overview", "<p>Overview body</p>", { nav: nav() });
+  await mount();
+  const captions = [...q("aside").querySelectorAll(".navigation-caption")].map(
+    (c) => c.textContent,
+  );
+  expect(captions).toEqual(["Workspace", "Operations"]);
+});
