@@ -162,6 +162,8 @@ test("recordSplit returns null for the timeline page", () => {
     attrs: { class: "payment-timeline" },
     children: [el("h2", "Timeline"), el("h2", "Risk")],
   };
-  expect(recordSplit([el("h1", "pay_1"), timeline, ...nodes.slice(2)])).toBeNull();
+  expect(
+    recordSplit([el("h1", "pay_1"), timeline, ...nodes.slice(2)]),
+  ).toBeNull();
   expect(recordSplit(nodes)).not.toBeNull();
 });
