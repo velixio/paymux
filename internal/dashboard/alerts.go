@@ -26,9 +26,9 @@ type alertFilter struct{ State, Kind, Severity string }
 
 func (d *Dashboard) routesAlerts() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/alerts", d.authed(authz.PaymentRead, d.alertsPage))
+	m.HandleFunc("GET "+prefix+"/alerts", d.authed(authz.PaymentRead, d.orgWide(d.alertsPage)))
 	// Acknowledging is an operator action (the same level as handling disputes).
-	m.HandleFunc("POST "+prefix+"/alerts/{id}/acknowledge", d.authed(authz.DisputeManage, d.alertAcknowledge))
+	m.HandleFunc("POST "+prefix+"/alerts/{id}/acknowledge", d.authed(authz.DisputeManage, d.orgWide(d.alertAcknowledge)))
 }
 
 // alertCounts is what the navigation badge shows; a failure to count shows nothing.

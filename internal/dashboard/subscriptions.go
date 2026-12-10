@@ -149,7 +149,8 @@ func (d *Dashboard) subscriptionsPage(w http.ResponseWriter, r *http.Request, s 
 		if apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); err != nil {
 			return err
 		}
-		if rows, err = store.SearchSubscriptions(ctx, q, store.SubFilter{AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q}, after, d.o.PageSize+1); err != nil {
+		apps = s.visibleApps(apps)
+		if rows, err = store.SearchSubscriptions(ctx, q, store.SubFilter{AppIDs: s.appIDs(), AppID: f.App, Mode: d.mode(r, s), Status: f.Status, Search: f.Q}, after, d.o.PageSize+1); err != nil {
 			return err
 		}
 		for _, sub := range rows {
@@ -264,7 +265,7 @@ func (d *Dashboard) renderSubscription(w http.ResponseWriter, r *http.Request, s
 		account, _ = store.GetProviderAccount(ctx, q, sub.ProviderAccountID)
 		return nil
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || sub.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || !s.seesApp(sub.AppID) || sub.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -332,7 +333,7 @@ func (d *Dashboard) subscriptionCancel(w http.ResponseWriter, r *http.Request, s
 	ctx := r.Context()
 	var sub store.Subscription
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { sub, err = store.GetSubscription(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || sub.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || !s.seesApp(sub.AppID) || sub.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -367,7 +368,7 @@ func (d *Dashboard) subscriptionAmount(w http.ResponseWriter, r *http.Request, s
 	ctx := r.Context()
 	var sub store.Subscription
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { sub, err = store.GetSubscription(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || sub.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || !s.seesApp(sub.AppID) || sub.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -431,7 +432,7 @@ func (d *Dashboard) subscriptionLink(w http.ResponseWriter, r *http.Request, s *
 	ctx := r.Context()
 	var sub store.Subscription
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { sub, err = store.GetSubscription(ctx, q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || sub.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || !s.seesApp(sub.AppID) || sub.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -479,7 +480,7 @@ func (d *Dashboard) simulateRenewal(w http.ResponseWriter, r *http.Request, s *s
 		account, _ = store.GetProviderAccount(ctx, q, sub.ProviderAccountID)
 		return nil
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || sub.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, sub.OrgID) || !s.seesApp(sub.AppID) || sub.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}

@@ -103,3 +103,29 @@ func TestUserOrgScoping(t *testing.T) {
 		t.Error("other org allowed")
 	}
 }
+
+func TestScopedUserSeesOnlyItsApps(t *testing.T) {
+	op := Actor{Kind: KindUser, ID: "u1", Role: RoleOperator, Scoped: true, Apps: []string{"app_a"}}
+	if !Can(op, PaymentRead, Resource{AppID: "app_a"}) {
+		t.Error("own app denied")
+	}
+	if Can(op, PaymentRead, Resource{AppID: "app_b"}) {
+		t.Error("other app allowed")
+	}
+	if !Can(op, PaymentRead, Resource{}) {
+		t.Error("no app: role should decide")
+	}
+	if Can(op, SettingsWrite, Resource{}) {
+		t.Error("role still applies")
+	}
+	none := Actor{Kind: KindUser, Role: RoleOperator, Scoped: true}
+	if Can(none, PaymentRead, Resource{AppID: "app_a"}) || none.SeesApp("app_a") {
+		t.Error("empty scope sees an app")
+	}
+	if !op.SeesApp("app_a") || op.SeesApp("app_b") {
+		t.Error("SeesApp wrong")
+	}
+	if !(Actor{Kind: KindUser, Role: RoleOperator}).SeesApp("x") {
+		t.Error("unscoped should see all")
+	}
+}

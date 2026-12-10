@@ -23,9 +23,16 @@ type UserRow struct {
 	Role                    string // a built-in (admin, operator, viewer) or custom role name
 	Disabled                bool
 	CreatedAt               time.Time
+	// AppScope is "all" (every app) or "apps" (only those of UserAppIDs; an
+	// empty list means none). Admins are always "all".
+	AppScope string
 }
 
 const userCols = `id, email, password_hash, totp_secret_enc, totp_last_step, role, disabled, created_at, signin_pin_enc`
+
+// userSelCols is userCols plus the columns that have a default and are not set
+// by InsertUser.
+const userSelCols = userCols + `, app_scope`
 
 func normEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
@@ -33,7 +40,7 @@ func scanUser(s scanner) (UserRow, error) {
 	var u UserRow
 	var disabled int
 	var created int64
-	if err := s.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecretEnc, &u.TOTPLastStep, &u.Role, &disabled, &created, &u.SigninPINEnc); err != nil {
+	if err := s.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecretEnc, &u.TOTPLastStep, &u.Role, &disabled, &created, &u.SigninPINEnc, &u.AppScope); err != nil {
 		return UserRow{}, err
 	}
 	if len(u.TOTPSecretEnc) == 0 {
@@ -83,7 +90,7 @@ func (db *DB) InsertUser(ctx context.Context, u UserRow) error {
 func (db *DB) oneUser(ctx context.Context, where string, arg any) (UserRow, error) {
 	var u UserRow
 	err := db.Read(ctx, func(q Querier) (err error) {
-		u, err = scanUser(q.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE `+where, arg))
+		u, err = scanUser(q.QueryRowContext(ctx, `SELECT `+userSelCols+` FROM users WHERE `+where, arg))
 		return
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -106,7 +113,7 @@ func (db *DB) UserByID(ctx context.Context, id string) (UserRow, error) {
 func (db *DB) ListUsers(ctx context.Context) ([]UserRow, error) {
 	var out []UserRow
 	err := db.Read(ctx, func(q Querier) error {
-		rows, err := q.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY created_at, id`)
+		rows, err := q.QueryContext(ctx, `SELECT `+userSelCols+` FROM users ORDER BY created_at, id`)
 		if err != nil {
 			return err
 		}
@@ -167,7 +174,15 @@ func (db *DB) SetUserRole(ctx context.Context, id, role string) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
-		return nil
+		if role != "admin" {
+			return nil
+		}
+		// Admins always reach every app.
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET app_scope = 'all' WHERE id = ?`, id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM user_app_access WHERE user_id = ?`, id)
+		return err
 	})
 }
 
@@ -254,10 +269,10 @@ func (db *DB) SessionByTokenHash(ctx context.Context, hash string) (SessionRow, 
 		var disabled, remember int
 		err := q.QueryRowContext(ctx, `SELECT s.id, s.user_id, s.token_hash, s.csrf_key, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent,
 			s.remember, s.authenticated_at, s.ip_hint,
-			u.id, u.email, u.password_hash, u.totp_secret_enc, u.totp_last_step, u.role, u.disabled, u.created_at, u.signin_pin_enc
+			u.id, u.email, u.password_hash, u.totp_secret_enc, u.totp_last_step, u.role, u.disabled, u.created_at, u.signin_pin_enc, u.app_scope
 			FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, hash).
 			Scan(&s.ID, &s.UserID, &s.TokenHash, &s.CSRFKey, &created, &seen, &exp, &s.IP, &s.UserAgent, &remember, &authed, &s.IPHint,
-				&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecretEnc, &u.TOTPLastStep, &u.Role, &disabled, &ucreated, &u.SigninPINEnc)
+				&u.ID, &u.Email, &u.PasswordHash, &u.TOTPSecretEnc, &u.TOTPLastStep, &u.Role, &disabled, &ucreated, &u.SigninPINEnc, &u.AppScope)
 		if err != nil {
 			return err
 		}

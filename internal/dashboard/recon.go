@@ -37,10 +37,10 @@ type reconItemRow struct {
 
 func (d *Dashboard) routesRecon() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/reconciliation", d.authed(authz.SettingsRead, d.reconPage))
+	m.HandleFunc("GET "+prefix+"/reconciliation", d.authed(authz.SettingsRead, d.orgWide(d.reconPage)))
 	// Resolving an item and running a reconciliation are operator actions.
-	m.HandleFunc("POST "+prefix+"/reconciliation/items/{id}/resolve", d.authed(authz.DisputeManage, d.reconResolve))
-	m.HandleFunc("POST "+prefix+"/reconciliation/run", d.authed(authz.DisputeManage, d.reconRun))
+	m.HandleFunc("POST "+prefix+"/reconciliation/items/{id}/resolve", d.authed(authz.DisputeManage, d.orgWide(d.reconResolve)))
+	m.HandleFunc("POST "+prefix+"/reconciliation/run", d.authed(authz.DisputeManage, d.orgWide(d.reconRun)))
 }
 
 func (d *Dashboard) reconPage(w http.ResponseWriter, r *http.Request, s *session) {

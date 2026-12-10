@@ -65,6 +65,14 @@ func GetEventByID(ctx context.Context, q Queryer, id string) (EventRow, error) {
 	return e, err
 }
 
+// eventAppFilter is the optional app predicate on events: empty for nil.
+func eventAppFilter(appIDs []string) (string, []any) {
+	if len(appIDs) == 0 {
+		return "", nil
+	}
+	return " AND app_id IN (" + placeholders(len(appIDs)) + ")", anyStrings(appIDs)
+}
+
 // EventCursor is a stable position in the dashboard event scan. CreatedAt is
 // compared first because UUIDv7 IDs created in one millisecond are randomized.
 type EventCursor struct {
@@ -73,12 +81,13 @@ type EventCursor struct {
 }
 
 // LatestDashboardEventCursor returns the newest persisted event visible to one
-// organization and mode.
-func LatestDashboardEventCursor(ctx context.Context, q Queryer, orgID, mode string) (EventCursor, error) {
+// organization and mode, limited to appIDs when given (nil = every app).
+func LatestDashboardEventCursor(ctx context.Context, q Queryer, orgID, mode string, appIDs []string) (EventCursor, error) {
 	var c EventCursor
 	var created int64
-	err := q.QueryRowContext(ctx, `SELECT id, created_at FROM events WHERE org_id = ? AND mode = ?
-		ORDER BY created_at DESC, id DESC LIMIT 1`, orgID, mode).Scan(&c.ID, &created)
+	where, args := eventAppFilter(appIDs)
+	err := q.QueryRowContext(ctx, `SELECT id, created_at FROM events WHERE org_id = ? AND mode = ?`+where+`
+		ORDER BY created_at DESC, id DESC LIMIT 1`, append([]any{orgID, mode}, args...)...).Scan(&c.ID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EventCursor{}, nil
 	}
@@ -87,12 +96,13 @@ func LatestDashboardEventCursor(ctx context.Context, q Queryer, orgID, mode stri
 }
 
 // DashboardEventCursor returns a cursor only when the event belongs to the
-// organization and mode requesting the stream.
-func DashboardEventCursor(ctx context.Context, q Queryer, id, orgID, mode string) (EventCursor, bool, error) {
+// organization, mode and (when appIDs is given) apps requesting the stream.
+func DashboardEventCursor(ctx context.Context, q Queryer, id, orgID, mode string, appIDs []string) (EventCursor, bool, error) {
 	var c EventCursor
 	var created int64
-	err := q.QueryRowContext(ctx, `SELECT id, created_at FROM events WHERE id = ? AND org_id = ? AND mode = ?`,
-		id, orgID, mode).Scan(&c.ID, &created)
+	where, args := eventAppFilter(appIDs)
+	err := q.QueryRowContext(ctx, `SELECT id, created_at FROM events WHERE id = ? AND org_id = ? AND mode = ?`+where,
+		append([]any{id, orgID, mode}, args...)...).Scan(&c.ID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EventCursor{}, false, nil
 	}
@@ -104,11 +114,14 @@ func DashboardEventCursor(ctx context.Context, q Queryer, id, orgID, mode string
 }
 
 // DashboardEventsPage returns one stable page ordered by creation time and ID.
-// The organization and mode predicates prevent cross-tenant or test/live leaks.
-func DashboardEventsPage(ctx context.Context, q Queryer, orgID, mode string, after EventCursor, limit int) ([]EventRow, error) {
+// The organization and mode predicates prevent cross-tenant or test/live leaks;
+// appIDs (nil = every app) limits it to those apps.
+func DashboardEventsPage(ctx context.Context, q Queryer, orgID, mode string, appIDs []string, after EventCursor, limit int) ([]EventRow, error) {
+	where, args := eventAppFilter(appIDs)
 	rows, err := q.QueryContext(ctx, `SELECT id, org_id, app_id, mode, type, object_type, object_id, object_version, created_at
-		FROM events WHERE org_id = ? AND mode = ? AND (created_at > ? OR (created_at = ? AND id > ?))
-		ORDER BY created_at, id LIMIT ?`, orgID, mode, ms(after.CreatedAt), ms(after.CreatedAt), after.ID, limit)
+		FROM events WHERE org_id = ? AND mode = ?`+where+` AND (created_at > ? OR (created_at = ? AND id > ?))
+		ORDER BY created_at, id LIMIT ?`, append(append([]any{orgID, mode}, args...),
+		ms(after.CreatedAt), ms(after.CreatedAt), after.ID, limit)...)
 	if err != nil {
 		return nil, err
 	}

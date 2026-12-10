@@ -195,7 +195,7 @@ type revenueView struct {
 }
 
 // revenue builds the revenue chart data of one org and mode.
-func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode string, rq revenueQuery, loc *time.Location) (revenueView, error) {
+func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode string, appIDs []string, rq revenueQuery, loc *time.Location) (revenueView, error) {
 	v := revenueView{Query: rq, Bucket: rq.Bucket}
 	if v.Bucket == "auto" {
 		v.Bucket = autoBucket(rq.Range, rq.From, rq.To)
@@ -215,7 +215,7 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		if rq.Range == "lastmonth" {
 			prevFrom = rq.From.AddDate(0, -1, 0) // the whole month before, not the same number of days
 		}
-		f := store.SeriesFilter{OrgID: org, Mode: mode, AppID: rq.App, From: rq.From, To: rq.To, Hourly: hourly, OffsetSeconds: off}
+		f := store.SeriesFilter{OrgID: org, Mode: mode, AppID: rq.App, AppIDs: appIDs, From: rq.From, To: rq.To, Hourly: hourly, OffsetSeconds: off}
 		var err error
 		if rows, err = store.LedgerSeries(ctx, q, f); err != nil {
 			return v, err
@@ -650,7 +650,7 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // revenueData parses the request query and builds the view. bad is a message
 // for a 400 response.
-func (d *Dashboard) revenueData(ctx context.Context, r *http.Request, org, mode string) (v revenueView, bad string, err error) {
+func (d *Dashboard) revenueData(ctx context.Context, r *http.Request, s *session, org, mode string) (v revenueView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
 		first, hasFirst, err := store.FirstLedgerAt(ctx, q, org, mode)
 		if err != nil {
@@ -666,6 +666,7 @@ func (d *Dashboard) revenueData(ctx context.Context, r *http.Request, org, mode 
 		if err != nil {
 			return err
 		}
+		apps = s.visibleApps(apps)
 		known := rq.App == ""
 		var opts []appOpt
 		for _, a := range apps {
@@ -676,7 +677,7 @@ func (d *Dashboard) revenueData(ctx context.Context, r *http.Request, org, mode 
 			bad = "unknown app"
 			return nil
 		}
-		if v, err = d.revenue(ctx, q, org, mode, rq, loc); err != nil {
+		if v, err = d.revenue(ctx, q, org, mode, s.appIDs(), rq, loc); err != nil {
 			return err
 		}
 		v.Apps = opts
@@ -692,7 +693,7 @@ func (d *Dashboard) revenueCSV(w http.ResponseWriter, r *http.Request, s *sessio
 		d.fail(w, err)
 		return
 	}
-	v, bad, err := d.revenueData(ctx, r, org, d.mode(r, s))
+	v, bad, err := d.revenueData(ctx, r, s, org, d.mode(r, s))
 	if err != nil {
 		d.fail(w, err)
 		return

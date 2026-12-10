@@ -80,19 +80,12 @@ func monthBounds(month string) (from, to time.Time, err error) {
 	return t.UTC(), t.AddDate(0, 1, 0).UTC(), nil
 }
 
-func (d *Dashboard) entityOpts(r *http.Request) ([]entityOpt, error) {
+func (d *Dashboard) entityOpts(r *http.Request, s *session) ([]entityOpt, error) {
+	ents, err := d.entitiesFor(r.Context(), s)
 	var out []entityOpt
-	err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
-		org, err := store.FirstOrgID(r.Context(), q)
-		if err != nil {
-			return err
-		}
-		ents, err := store.ListTaxEntities(r.Context(), q, org)
-		for _, e := range ents {
-			out = append(out, entityOpt{ID: e.ID, Name: firstNonBlank(e.TradeName, e.LegalName), GSTIN: e.GSTIN})
-		}
-		return err
-	})
+	for _, e := range ents {
+		out = append(out, entityOpt{ID: e.ID, Name: firstNonBlank(e.TradeName, e.LegalName), GSTIN: e.GSTIN})
+	}
 	return out, err
 }
 
@@ -125,7 +118,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	sf := store.DocFilter{OrgID: org, EntityID: f.Entity, AppID: f.App, Mode: d.mode(r, s), Flag: f.Flag, Q: f.Q}
+	sf := store.DocFilter{OrgID: org, EntityID: f.Entity, AppID: f.App, AppIDs: s.appIDs(), Mode: d.mode(r, s), Flag: f.Flag, Q: f.Q}
 	if f.Month != "" {
 		var err error
 		if sf.From, sf.To, err = monthBounds(f.Month); err != nil {
@@ -133,7 +126,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 			return
 		}
 	}
-	ents, err := d.entityOpts(r)
+	ents, err := d.entityOpts(r, s)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -151,6 +144,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
+	apps = s.visibleApps(apps)
 	appName := map[string]string{}
 	v := d.shell(r, s, "invoices", "Invoices")
 	for _, a := range apps {
@@ -182,7 +176,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 					if err != nil {
 						return err
 					}
-					if rf.Mode == sf.Mode {
+					if rf.Mode == sf.Mode && s.seesApp(rf.AppID) {
 						v.FlaggedRefunds = append(v.FlaggedRefunds, flaggedRefund{RefundID: rf.ID, PaymentID: rf.PaymentID, Flag: fl.Flag, At: d.fmtTime(fl.CreatedAt)})
 					}
 				}
@@ -290,7 +284,7 @@ func (d *Dashboard) renderInvoice(w http.ResponseWriter, r *http.Request, s *ses
 		app, err = store.GetApp(ctx, q, inv.AppID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, inv.OrgID) || inv.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, inv.OrgID) || !s.seesApp(inv.AppID) || inv.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -362,7 +356,7 @@ func (d *Dashboard) invoicePDF(w http.ResponseWriter, r *http.Request, s *sessio
 		inv, err = store.GetInvoice(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), inv.OrgID) || inv.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), inv.OrgID) || !s.seesApp(inv.AppID) || inv.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -400,7 +394,7 @@ func (d *Dashboard) renderCreditNote(w http.ResponseWriter, r *http.Request, s *
 		app, err = store.GetApp(ctx, q, cn.AppID)
 		return err
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, cn.OrgID) || cn.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(ctx, cn.OrgID) || !s.seesApp(cn.AppID) || cn.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -430,7 +424,7 @@ func (d *Dashboard) creditNotePDF(w http.ResponseWriter, r *http.Request, s *ses
 		cn, err = store.GetCreditNote(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), cn.OrgID) || cn.Mode != d.mode(r, s)) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), cn.OrgID) || !s.seesApp(cn.AppID) || cn.Mode != d.mode(r, s)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -447,7 +441,7 @@ func (d *Dashboard) resend(w http.ResponseWriter, r *http.Request, s *session, k
 	render := d.renderInvoice
 	exists := func(q store.Querier) error {
 		i, err := store.GetInvoice(r.Context(), q, id)
-		if err == nil && !d.inOrg(r.Context(), i.OrgID) {
+		if err == nil && (!d.inOrg(r.Context(), i.OrgID) || !s.seesApp(i.AppID)) {
 			return store.ErrNotFound
 		}
 		return err
@@ -456,7 +450,7 @@ func (d *Dashboard) resend(w http.ResponseWriter, r *http.Request, s *session, k
 		render = d.renderCreditNote
 		exists = func(q store.Querier) error {
 			c, err := store.GetCreditNote(r.Context(), q, id)
-			if err == nil && !d.inOrg(r.Context(), c.OrgID) {
+			if err == nil && (!d.inOrg(r.Context(), c.OrgID) || !s.seesApp(c.AppID)) {
 				return store.ErrNotFound
 			}
 			return err
@@ -496,7 +490,7 @@ func (d *Dashboard) invoiceReissue(w http.ResponseWriter, r *http.Request, s *se
 	id := r.PathValue("id")
 	if err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		i, err := store.GetInvoice(r.Context(), q, id)
-		if err == nil && !d.inOrg(r.Context(), i.OrgID) {
+		if err == nil && (!d.inOrg(r.Context(), i.OrgID) || !s.seesApp(i.AppID)) {
 			return store.ErrNotFound
 		}
 		return err

@@ -153,7 +153,7 @@ func (d *Dashboard) consent(w http.ResponseWriter, r *http.Request, s *session) 
 	for _, sc := range allowed {
 		cv.Scopes = append(cv.Scopes, consentScope{Name: sc, Desc: consentScopeDesc[sc], Checked: sc == "read"})
 	}
-	for _, a := range apps {
+	for _, a := range s.visibleApps(apps) {
 		cv.Apps = append(cv.Apps, consentApp{ID: a.ID, Name: a.Name, Mode: a.Mode})
 	}
 	// form-action 'self' makes browsers block the redirect that answers the
@@ -282,7 +282,7 @@ func (d *Dashboard) consentDecide(w http.ResponseWriter, r *http.Request, s *ses
 		}
 		for _, id := range r.PostForm["app"] {
 			i := slices.IndexFunc(apps, func(a store.App) bool { return a.ID == id })
-			if i < 0 || apps[i].Mode != mode {
+			if i < 0 || apps[i].Mode != mode || !s.seesApp(id) {
 				d.consentError(w, r, s, "Choose apps of the "+mode+" mode.")
 				return
 			}

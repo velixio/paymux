@@ -136,12 +136,15 @@ func (d *Dashboard) logsDisabled() bool { return d.o.LogDB == nil }
 // scopeLogs limits a log query to the dashboard's organisation. Rows with no
 // org are process-wide (startup, the job runner) and stay visible: the
 // dashboard serves the hub's one organisation.
-func (d *Dashboard) scopeLogs(ctx context.Context, sf *store.LogFilter) error {
+func (d *Dashboard) scopeLogs(ctx context.Context, s *session, sf *store.LogFilter) error {
 	org, err := d.orgID(ctx)
 	if err != nil {
 		return err
 	}
 	sf.OrgID, sf.IncludeUnscoped = org, true
+	if s.Scoped { // process-wide rows and other apps stay hidden
+		sf.AppIDs, sf.IncludeUnscoped = s.appIDs(), false
+	}
 	return nil
 }
 
@@ -153,7 +156,7 @@ func (d *Dashboard) logsPage(w http.ResponseWriter, r *http.Request, s *session)
 		badRequest(w, bad)
 		return
 	}
-	if err := d.scopeLogs(ctx, &sf); err != nil {
+	if err := d.scopeLogs(ctx, s, &sf); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -231,7 +234,7 @@ func (d *Dashboard) logPage(w http.ResponseWriter, r *http.Request, s *session) 
 			d.fail(w, oerr)
 			return
 		}
-		if row.OrgID != "" && row.OrgID != org {
+		if row.OrgID != "" && row.OrgID != org || !s.seesApp(row.AppID) {
 			err = store.ErrNotFound
 		}
 	}
@@ -342,7 +345,7 @@ func (d *Dashboard) logsExport(w http.ResponseWriter, r *http.Request, s *sessio
 		badRequest(w, bad)
 		return
 	}
-	if err := d.scopeLogs(ctx, &sf); err != nil {
+	if err := d.scopeLogs(ctx, s, &sf); err != nil {
 		d.fail(w, err)
 		return
 	}

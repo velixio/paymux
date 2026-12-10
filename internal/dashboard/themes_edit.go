@@ -142,14 +142,14 @@ func readThemeForm(r *http.Request) (version, description, scheme string, dash *
 
 func (d *Dashboard) routesThemeEditor() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/appearance/themes/new", d.authed(authz.SettingsWrite, d.themeNewPage))
-	m.HandleFunc("POST "+prefix+"/appearance/themes", d.authed(authz.SettingsWrite, d.recent(d.themeCreate)))
-	m.HandleFunc("GET "+prefix+"/appearance/themes/{name}/edit", d.authed(authz.SettingsWrite, d.themeEditPage))
-	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}", d.authed(authz.SettingsWrite, d.recent(d.themeSave)))
-	m.HandleFunc("GET "+prefix+"/appearance/themes/{name}/export.json", d.authed(authz.SettingsRead, d.themeExport))
-	m.HandleFunc("POST "+prefix+"/appearance/themes/import", d.authed(authz.SettingsWrite, d.recent(d.themeImport)))
-	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}/rename", d.authed(authz.SettingsWrite, d.recent(d.themeRename)))
-	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}/delete", d.authed(authz.SettingsWrite, d.recent(d.themeDelete)))
+	m.HandleFunc("GET "+prefix+"/appearance/themes/new", d.authed(authz.SettingsWrite, d.orgWide(d.themeNewPage)))
+	m.HandleFunc("POST "+prefix+"/appearance/themes", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeCreate))))
+	m.HandleFunc("GET "+prefix+"/appearance/themes/{name}/edit", d.authed(authz.SettingsWrite, d.orgWide(d.themeEditPage)))
+	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeSave))))
+	m.HandleFunc("GET "+prefix+"/appearance/themes/{name}/export.json", d.authed(authz.SettingsRead, d.orgWide(d.themeExport)))
+	m.HandleFunc("POST "+prefix+"/appearance/themes/import", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeImport))))
+	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}/rename", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeRename))))
+	m.HandleFunc("POST "+prefix+"/appearance/themes/{name}/delete", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeDelete))))
 }
 
 func (d *Dashboard) renderThemeForm(w http.ResponseWriter, r *http.Request, s *session, status int, f *themeFormView, msg string) {

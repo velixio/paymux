@@ -13,6 +13,7 @@ import (
 var notices = map[string]string{
 	"created":   "User created. They will set up two-factor authentication at first login.",
 	"role":      "Role updated.",
+	"apps":      "App access updated.",
 	"disabled":  "User disabled and signed out.",
 	"enabled":   "User enabled.",
 	"signedout": "Signed out everywhere.",
@@ -44,9 +45,51 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 		d.fail(w, err)
 		return
 	}
+	org, err := d.orgID(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	var all, inMode []store.App
+	if err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
+		if all, err = store.ListApps(r.Context(), q, org); err != nil {
+			return err
+		}
+		inMode, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s))
+		return err
+	}); err != nil {
+		d.fail(w, err)
+		return
+	}
+	names := map[string]string{}
+	for _, a := range all {
+		names[a.ID] = a.Name
+	}
+	for _, a := range inMode {
+		v.ModeApps = append(v.ModeApps, appChoice{ID: a.ID, Name: a.Name})
+	}
 	for _, u := range list {
-		v.Users = append(v.Users, userRow{ID: u.ID, Email: u.Email, Role: u.Role, Disabled: u.Disabled,
-			Enrolled: u.TOTPLastStep >= 0, Created: u.CreatedAt.UTC().Format("2006-01-02"), IsSelf: u.ID == s.User.ID})
+		row := userRow{ID: u.ID, Email: u.Email, Role: u.Role, Disabled: u.Disabled,
+			Enrolled: u.TOTPLastStep >= 0, Created: u.CreatedAt.UTC().Format("2006-01-02"), IsSelf: u.ID == s.User.ID,
+			AppNames: "All apps"}
+		if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
+			ids, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+			if err != nil {
+				d.fail(w, err)
+				return
+			}
+			row.Scoped, row.Checked = true, map[string]bool{}
+			var ns []string
+			for _, id := range ids {
+				row.Checked[id] = true
+				ns = append(ns, names[id])
+			}
+			row.AppNames = "No apps"
+			if len(ns) > 0 {
+				row.AppNames = strings.Join(ns, ", ")
+			}
+		}
+		v.Users = append(v.Users, row)
 	}
 	d.render(w, status, "dash_users", v)
 }
@@ -116,6 +159,84 @@ func (d *Dashboard) userRole(w http.ResponseWriter, r *http.Request, s *session)
 		return
 	}
 	http.Redirect(w, r, prefix+"/users?n=role", http.StatusSeeOther)
+}
+
+// userApps sets which apps a user sees: every app, or only the ticked ones.
+func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session) {
+	u, ok := d.target(w, r)
+	if !ok {
+		return
+	}
+	scope := r.PostForm.Get("scope")
+	if scope != "all" && scope != "apps" {
+		d.renderUsers(w, r, s, http.StatusBadRequest, "Unknown app access.")
+		return
+	}
+	if u.Role == string(authz.RoleAdmin) && scope != "all" {
+		d.renderUsers(w, r, s, http.StatusBadRequest, "Admins always see every app.")
+		return
+	}
+	org, err := d.orgID(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	var all, inMode []store.App
+	if err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
+		if all, err = store.ListApps(r.Context(), q, org); err != nil {
+			return err
+		}
+		inMode, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s))
+		return err
+	}); err != nil {
+		d.fail(w, err)
+		return
+	}
+	inOrg := map[string]bool{}
+	for _, a := range all {
+		inOrg[a.ID] = true
+	}
+	before, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	var ids []string
+	seen := map[string]bool{}
+	for _, id := range r.PostForm["app"] {
+		if !inOrg[id] {
+			d.renderUsers(w, r, s, http.StatusBadRequest, "Unknown app.")
+			return
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	// The form lists only the current mode's apps: keep access to the other mode's.
+	shown := map[string]bool{}
+	for _, a := range inMode {
+		shown[a.ID] = true
+	}
+	for _, id := range before {
+		if !shown[id] && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if scope == "all" {
+		ids = nil
+	}
+	if err := d.o.DB.SetUserAppAccess(r.Context(), u.ID, scope, ids); err != nil {
+		d.fail(w, err)
+		return
+	}
+	prev := map[string]string{"scope": u.AppScope, "apps": strings.Join(before, ",")}
+	if err := d.record(r.Context(), r, s, "user.app_access", u.ID, prev, map[string]string{"scope": scope, "apps": strings.Join(ids, ",")}); err != nil {
+		d.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, prefix+"/users?n=apps", http.StatusSeeOther)
 }
 
 // userEnrolment issues a new one-time code for a user who has not set up

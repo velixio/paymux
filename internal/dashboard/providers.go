@@ -142,17 +142,17 @@ type provForm struct {
 
 func (d *Dashboard) routesProviders() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/providers", d.authed(authz.SettingsRead, d.providersPage))
-	m.HandleFunc("GET "+prefix+"/providers/new", d.authed(authz.ProviderAccountManage, d.providerNew))
-	m.HandleFunc("POST "+prefix+"/providers", d.authed(authz.ProviderAccountManage, d.recent(d.providerCreate)))
-	m.HandleFunc("GET "+prefix+"/providers/{id}", d.authed(authz.SettingsRead, d.providerPage))
-	m.HandleFunc("POST "+prefix+"/providers/{id}", d.authed(authz.ProviderAccountManage, d.recent(d.providerUpdate)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/apps", d.authed(authz.ProviderAccountManage, d.recent(d.providerLink)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/test", d.authed(authz.ProviderAccountManage, d.providerTest))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/hold", d.authed(authz.ProviderAccountManage, d.recent(d.providerHold)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/mor", d.authed(authz.ProviderAccountManage, d.recent(d.providerMoR)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/configure", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookConfigure)))
-	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/secret", d.authed(authz.ProviderAccountManage, d.recent(d.providerWebhookSecret)))
+	m.HandleFunc("GET "+prefix+"/providers", d.authed(authz.SettingsRead, d.orgWide(d.providersPage)))
+	m.HandleFunc("GET "+prefix+"/providers/new", d.authed(authz.ProviderAccountManage, d.orgWide(d.providerNew)))
+	m.HandleFunc("POST "+prefix+"/providers", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerCreate))))
+	m.HandleFunc("GET "+prefix+"/providers/{id}", d.authed(authz.SettingsRead, d.orgWide(d.providerPage)))
+	m.HandleFunc("POST "+prefix+"/providers/{id}", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerUpdate))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/apps", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerLink))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/test", d.authed(authz.ProviderAccountManage, d.orgWide(d.providerTest)))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/hold", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerHold))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/mor", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerMoR))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/configure", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerWebhookConfigure))))
+	m.HandleFunc("POST "+prefix+"/providers/{id}/webhook/secret", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providerWebhookSecret))))
 	d.routesOAuth()
 }
 

@@ -273,24 +273,25 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/mode", d.authed(authz.PaymentRead, d.setMode))
 
 	// Users. The list is visible to everyone who can read settings.
-	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.usersPage))
-	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.recent(d.userCreate)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.recent(d.userRole)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/enrolment", d.authed(authz.UserManage, d.recent(d.userEnrolment)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/sso-link", d.authed(authz.UserManage, d.recent(d.userSSOLink)))
-	m.HandleFunc("POST "+prefix+"/users/{id}/disable", d.authed(authz.UserManage, d.recent(d.userDisable)))
+	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.orgWide(d.usersPage)))
+	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.orgWide(d.recent(d.userCreate))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/apps", d.authed(authz.UserManage, d.orgWide(d.recent(d.userApps))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.orgWide(d.recent(d.userRole))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/enrolment", d.authed(authz.UserManage, d.orgWide(d.recent(d.userEnrolment))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/sso-link", d.authed(authz.UserManage, d.orgWide(d.recent(d.userSSOLink))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/disable", d.authed(authz.UserManage, d.orgWide(d.recent(d.userDisable))))
 
 	// Roles: admin only (role.manage is never grantable to a custom role).
-	m.HandleFunc("GET "+prefix+"/roles", d.authed(authz.RoleManage, d.rolesPage))
-	m.HandleFunc("POST "+prefix+"/roles", d.authed(authz.RoleManage, d.recent(d.roleCreate)))
-	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.recent(d.roleUpdate)))
-	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.recent(d.roleDelete)))
+	m.HandleFunc("GET "+prefix+"/roles", d.authed(authz.RoleManage, d.orgWide(d.rolesPage)))
+	m.HandleFunc("POST "+prefix+"/roles", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleCreate))))
+	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleUpdate))))
+	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleDelete))))
 
 	// AI connections: everyone with agent.connect sees their own; admins see all and set the policy.
-	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.aiConnPage))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.recent(d.aiConnRevoke)))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.recent(d.aiConnIPAllow)))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.recent(d.aiConnRefundCaps)))
+	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.orgWide(d.aiConnPage)))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.orgWide(d.recent(d.aiConnRevoke))))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnIPAllow))))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnRefundCaps))))
 
 	d.routesPages()
 	d.updateRoutes()
@@ -387,6 +388,7 @@ type view struct {
 	TOTPSecret, TOTPURI string
 	// users
 	Users     []userRow
+	ModeApps  []appChoice // the apps of the current mode, for the per-user access form
 	Roles     []string
 	RoleRows  []roleRow
 	NewBoxes  []actionBox
@@ -401,6 +403,8 @@ type view struct {
 
 	// CanLogs says the user may read the logs: pages show "logs for this ..." links.
 	CanLogs bool
+	// Scoped says the session is limited to some apps: org-wide links are left out.
+	Scoped bool
 
 	// header: test/live toggle and where to come back to
 	Mode, Path string
@@ -410,12 +414,18 @@ type view struct {
 	Page // page-specific data of the part-2 pages
 }
 
+// appChoice is one app offered as a checkbox.
+type appChoice struct{ ID, Name string }
+
 type userRow struct {
 	ID, Email, Role string
 	Disabled        bool
 	Enrolled        bool
 	Created         string
 	IsSelf          bool
+	Scoped          bool            // limited to the apps below (none when empty)
+	Checked         map[string]bool // the apps a scoped user sees
+	AppNames        string          // display: "All apps" or the app names
 }
 
 // dashboardTheme is the org's theme, which the dashboard wears.
@@ -692,7 +702,49 @@ type session struct {
 	// is when the user last gave the password and the second factor.
 	Remember        bool
 	AuthenticatedAt time.Time
+	// Scoped is true for a non-admin user limited to Apps (an empty list sees no app).
+	Scoped bool
+	Apps   []string
 }
+
+// noApps is a filter value that matches no app (no app id can start with "!"), so an empty scope never means all. It must be NUL-free: Postgres rejects NUL in text.
+const noApps = "!none"
+
+// appIDs is the app filter for store queries: nil when unscoped.
+func (s *session) appIDs() []string {
+	if !s.Scoped {
+		return nil
+	}
+	if len(s.Apps) == 0 {
+		return []string{noApps}
+	}
+	return s.Apps
+}
+
+func (s *session) seesApp(id string) bool { return s.actor().SeesApp(id) }
+
+// visibleApps keeps the apps the session may see (all of them when unscoped).
+func (s *session) visibleApps(apps []store.App) []store.App {
+	if !s.Scoped {
+		return apps
+	}
+	return slices.DeleteFunc(slices.Clone(apps), func(a store.App) bool { return !s.seesApp(a.ID) })
+}
+
+// orgWide wraps h for pages that are not tied to an app: scoped sessions get 403.
+func (d *Dashboard) orgWide(h authedHandler) authedHandler {
+	return func(w http.ResponseWriter, r *http.Request, s *session) {
+		if s.Scoped {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		h(w, r, s)
+	}
+}
+
+// scopedHiddenNav are the menu entries that are org-wide, hidden from scoped sessions.
+var scopedHiddenNav = []string{"reconciliation", "reports", "alerts", "audit", "providers", "settings",
+	"tax-entities", "fx", "appearance", "users", "roles", "update"}
 
 func (s *session) csrf() string { return auth.CSRFToken(s.CSRFKey, s.ID) }
 
@@ -745,7 +797,11 @@ func sessionID() string {
 
 // currentSession resolves the cookie to a live session, deleting it when it
 // has idled out or passed its absolute limit.
-func (d *Dashboard) currentSession(r *http.Request) (*session, bool) {
+func (d *Dashboard) currentSession(r *http.Request) (*session, bool) { return d.loadSession(r, true) }
+
+// loadSession resolves the request's sign-in. A long-lived stream passes touch
+// false so that watching does not count as activity against the idle limit.
+func (d *Dashboard) loadSession(r *http.Request, touch bool) (*session, bool) {
 	c, err := r.Cookie(cookieSession)
 	if err != nil || c.Value == "" {
 		return nil, false
@@ -767,19 +823,28 @@ func (d *Dashboard) currentSession(r *http.Request) (*session, bool) {
 	if u.Disabled {
 		return nil, false
 	}
-	if now.Sub(s.LastSeenAt) > touchEvery {
+	if touch && now.Sub(s.LastSeenAt) > touchEvery {
 		if err := d.o.DB.TouchSession(r.Context(), s.ID, now); err != nil {
 			d.o.Logger.Warn("dashboard: touch session", "err", err)
 		}
 	}
-	return &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}, true
+	sess := &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}
+	if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
+		apps, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+		if err != nil {
+			d.o.Logger.Warn("dashboard: user apps", "err", err)
+			return nil, false
+		}
+		sess.Scoped, sess.Apps = true, apps
+	}
+	return sess, true
 }
 
 type authedHandler func(w http.ResponseWriter, r *http.Request, s *session)
 
 // actor is the session's user as an authz actor.
 func (s *session) actor() authz.Actor {
-	return authz.Actor{Kind: authz.KindUser, ID: s.User.ID, Role: authz.Role(s.User.Role), OrgID: s.OrgID}
+	return authz.Actor{Kind: authz.KindUser, ID: s.User.ID, Role: authz.Role(s.User.Role), OrgID: s.OrgID, Scoped: s.Scoped, Apps: s.Apps}
 }
 
 // can reports whether the session's user may perform action.
@@ -823,12 +888,14 @@ func (d *Dashboard) authed(action authz.Action, h authedHandler) http.HandlerFun
 func (d *Dashboard) shell(r *http.Request, s *session, active, title string) view {
 	u := s.User
 	v := view{Title: title, Nav: navItems, Active: active, User: &u, CSRF: s.csrf(), Self: u.ID,
-		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead)}
+		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead), Scoped: s.Scoped}
 	v.Nav = slices.DeleteFunc(slices.Clone(navItems), func(n navItem) bool {
-		return n.Key == "logs" && !v.CanLogs || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
+		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
-	v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
-	v.DisputesOpen = d.disputeCount(r)
+	if !s.Scoped {
+		v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)
+	}
+	v.DisputesOpen = d.disputeCount(r, s)
 	return v
 }
 

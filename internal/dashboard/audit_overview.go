@@ -16,7 +16,7 @@ type auditRow struct {
 }
 
 func (d *Dashboard) routesAuditOverview() {
-	d.mux.HandleFunc("GET "+prefix+"/audit", d.authed(authz.AuditRead, d.auditPage))
+	d.mux.HandleFunc("GET "+prefix+"/audit", d.authed(authz.AuditRead, d.orgWide(d.auditPage)))
 	d.mux.HandleFunc("GET "+prefix+"/overview", d.authed(authz.PaymentRead, d.overviewPage))
 	d.mux.HandleFunc("GET "+prefix+"/overview/revenue.csv", d.authed(authz.PaymentRead, d.revenueCSV))
 }
@@ -87,7 +87,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	rev, bad, err := d.revenueData(ctx, r, org, mode)
+	rev, bad, err := d.revenueData(ctx, r, s, org, mode)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -98,7 +98,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	v := d.shell(r, s, "overview", "Overview")
 	v.Revenue = rev
-	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, org, mode)
+	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, s, org, mode)
 	if analyticsErr != nil {
 		d.fail(w, analyticsErr)
 		return
@@ -109,7 +109,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 		}
 		v.Analytics = &analytics
 	}
-	if ents, err := d.listEntities(ctx); err == nil {
+	if ents, err := d.listEntities(ctx); err == nil && !s.Scoped {
 		v.Warnings = d.lutWarnings(ents)
 	}
 	d.render(w, http.StatusOK, "dash_overview", v)

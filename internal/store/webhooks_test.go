@@ -169,27 +169,27 @@ func TestDashboardEventsAreOrderedAndScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := db.Read(ctx, func(q store.Querier) error {
-			cursor, visible, err := store.DashboardEventCursor(ctx, q, "evt_01", "org_1", "live")
+			cursor, visible, err := store.DashboardEventCursor(ctx, q, "evt_01", "org_1", "live", nil)
 			if err != nil || !visible {
 				t.Fatalf("visible = %v, %v", visible, err)
 			}
-			_, visible, err = store.DashboardEventCursor(ctx, q, "evt_02", "org_1", "live")
+			_, visible, err = store.DashboardEventCursor(ctx, q, "evt_02", "org_1", "live", nil)
 			if err != nil || visible {
 				t.Fatalf("cross-mode visible = %v, %v", visible, err)
 			}
-			latest, err := store.LatestDashboardEventCursor(ctx, q, "org_1", "live")
+			latest, err := store.LatestDashboardEventCursor(ctx, q, "org_1", "live", nil)
 			if err != nil || latest.ID != "evt_00" {
 				t.Fatalf("latest = %+v, %v", latest, err)
 			}
-			got, err := store.DashboardEventsPage(ctx, q, "org_1", "live", cursor, 10)
+			got, err := store.DashboardEventsPage(ctx, q, "org_1", "live", nil, cursor, 10)
 			if err != nil || len(got) != 2 || got[0].ID != "evt_04" || got[1].ID != "evt_00" || got[0].ObjectID != "pay_1" {
 				t.Fatalf("events = %+v, %v", got, err)
 			}
-			cursor, visible, err = store.DashboardEventCursor(ctx, q, "evt_04", "org_1", "live")
+			cursor, visible, err = store.DashboardEventCursor(ctx, q, "evt_04", "org_1", "live", nil)
 			if err != nil || !visible {
 				t.Fatalf("evt_04 cursor visible = %v, %v", visible, err)
 			}
-			got, err = store.DashboardEventsPage(ctx, q, "org_1", "live", cursor, 10)
+			got, err = store.DashboardEventsPage(ctx, q, "org_1", "live", nil, cursor, 10)
 			if err != nil || len(got) != 1 || got[0].ID != "evt_00" {
 				t.Fatalf("events after evt_04 = %+v, %v", got, err)
 			}

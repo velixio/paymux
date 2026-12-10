@@ -80,13 +80,13 @@ func notificationSoundRows(nc outbound.NotificationConfig) []notificationSoundRo
 
 func (d *Dashboard) routesSettings() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/settings", d.authed(authz.SettingsRead, d.settingsPage))
-	m.HandleFunc("GET "+prefix+"/settings/routing", d.authed(authz.SettingsRead, d.settingsPage))
-	m.HandleFunc("GET "+prefix+"/settings/notifications", d.authed(authz.SettingsRead, d.settingsPage))
-	m.HandleFunc("POST "+prefix+"/settings/routing", d.authed(authz.SettingsWrite, d.recent(d.routingSave)))
-	m.HandleFunc("POST "+prefix+"/settings/notifications", d.authed(authz.SettingsWrite, d.recent(d.notificationsSave)))
-	m.HandleFunc("POST "+prefix+"/settings/notifications/test", d.authed(authz.SettingsWrite, d.notificationsTest))
-	m.HandleFunc("POST "+prefix+"/settings/{key}", d.authed(authz.SettingsWrite, d.recent(d.orgSettingSet)))
+	m.HandleFunc("GET "+prefix+"/settings", d.authed(authz.SettingsRead, d.orgWide(d.settingsPage)))
+	m.HandleFunc("GET "+prefix+"/settings/routing", d.authed(authz.SettingsRead, d.orgWide(d.settingsPage)))
+	m.HandleFunc("GET "+prefix+"/settings/notifications", d.authed(authz.SettingsRead, d.orgWide(d.settingsPage)))
+	m.HandleFunc("POST "+prefix+"/settings/routing", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.routingSave))))
+	m.HandleFunc("POST "+prefix+"/settings/notifications", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.notificationsSave))))
+	m.HandleFunc("POST "+prefix+"/settings/notifications/test", d.authed(authz.SettingsWrite, d.orgWide(d.notificationsTest)))
+	m.HandleFunc("POST "+prefix+"/settings/{key}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.orgSettingSet))))
 }
 
 var currencyRE = regexp.MustCompile(`^[A-Z]{3}$`)

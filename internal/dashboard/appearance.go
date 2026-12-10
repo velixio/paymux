@@ -36,11 +36,11 @@ type appearanceRow struct {
 
 func (d *Dashboard) routesAppearance() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/appearance", d.authed(authz.SettingsRead, d.appearancePage))
+	m.HandleFunc("GET "+prefix+"/appearance", d.authed(authz.SettingsRead, d.orgWide(d.appearancePage)))
 	d.routesThemeEditor()
-	m.HandleFunc("GET "+prefix+"/appearance/preview/{name}", d.authed(authz.SettingsRead, d.themePreview))
-	m.HandleFunc("POST "+prefix+"/appearance/theme", d.authed(authz.SettingsWrite, d.recent(d.themeSet)))
-	m.HandleFunc("POST "+prefix+"/appearance/apps/{id}", d.authed(authz.SettingsWrite, d.recent(d.appAppearanceSet)))
+	m.HandleFunc("GET "+prefix+"/appearance/preview/{name}", d.authed(authz.SettingsRead, d.orgWide(d.themePreview)))
+	m.HandleFunc("POST "+prefix+"/appearance/theme", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.themeSet))))
+	m.HandleFunc("POST "+prefix+"/appearance/apps/{id}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appAppearanceSet))))
 }
 
 // usableThemes maps the names of themes that load cleanly.

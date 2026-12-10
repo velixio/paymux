@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -155,6 +156,23 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 		}
 	}
 	actor := authz.Actor{Kind: authz.KindUser, ID: user.ID, Role: authz.Role(user.Role), OrgID: grant.OrgID}
+	appIDs := grant.AppIDs
+	if user.AppScope == "apps" && user.Role != string(authz.RoleAdmin) {
+		mine, err := d.o.DB.UserAppIDs(ctx, user.ID)
+		if err != nil {
+			return fail(err)
+		}
+		// The user's current apps bound the grant: an empty grant means all of
+		// the user's apps, and nothing left over means nothing is visible.
+		appIDs = mine
+		if len(grant.AppIDs) > 0 {
+			appIDs = slices.DeleteFunc(slices.Clone(grant.AppIDs), func(id string) bool { return !slices.Contains(mine, id) })
+		}
+		actor.Scoped, actor.Apps = true, appIDs
+		if len(appIDs) == 0 {
+			appIDs = []string{noApps}
+		}
+	}
 	var actions []authz.Action
 	for _, a := range authz.AllActions {
 		if authz.CanWith(d.roles, actor, a, authz.Resource{}) {
@@ -162,7 +180,7 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 		}
 	}
 	return mcp.Caller{UserID: user.ID, OrgID: grant.OrgID, GrantID: grant.ID, ClientID: grant.ClientID, Mode: grant.Mode, IP: ip,
-		Scopes: grant.Scopes, AppIDs: grant.AppIDs, Actions: actions}, true
+		Scopes: grant.Scopes, AppIDs: appIDs, Actions: actions}, true
 }
 
 func writeMCPError(w http.ResponseWriter, status int, code string) {

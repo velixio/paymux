@@ -47,16 +47,16 @@ func (d *Dashboard) routesEInvoice() {
 	m.HandleFunc("GET "+prefix+"/invoices/{id}/einvoice.json", d.authed(authz.PaymentRead, d.invoiceEInvoiceJSON))
 	// Recording what the portal returned is an operator action, like resending.
 	m.HandleFunc("POST "+prefix+"/invoices/{id}/einvoice", d.authed(authz.InvoiceReissue, d.invoiceEInvoiceRecord))
-	m.HandleFunc("GET "+prefix+"/reports/einvoice.json", d.authed(authz.PaymentRead, d.reportEInvoiceJSON))
+	m.HandleFunc("GET "+prefix+"/reports/einvoice.json", d.authed(authz.PaymentRead, d.orgWide(d.reportEInvoiceJSON)))
 }
 
-func (d *Dashboard) loadInvoiceInOrg(w http.ResponseWriter, r *http.Request) (store.Invoice, bool) {
+func (d *Dashboard) loadInvoiceInOrg(w http.ResponseWriter, r *http.Request, s *session) (store.Invoice, bool) {
 	var inv store.Invoice
 	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
 		inv, err = store.GetInvoice(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(r.Context(), inv.OrgID) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), inv.OrgID) || !s.seesApp(inv.AppID)) {
 		http.NotFound(w, r)
 		return inv, false
 	}
@@ -72,7 +72,7 @@ func trimInvalid(err error) string {
 }
 
 func (d *Dashboard) invoiceEInvoiceJSON(w http.ResponseWriter, r *http.Request, s *session) {
-	inv, ok := d.loadInvoiceInOrg(w, r)
+	inv, ok := d.loadInvoiceInOrg(w, r, s)
 	if !ok {
 		return
 	}
@@ -101,7 +101,7 @@ func (d *Dashboard) creditNoteEInvoiceJSON(w http.ResponseWriter, r *http.Reques
 		cn, err = store.GetCreditNote(r.Context(), q, r.PathValue("id"))
 		return
 	})
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(r.Context(), cn.OrgID) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), cn.OrgID) || !s.seesApp(cn.AppID)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -132,7 +132,7 @@ func (d *Dashboard) sendJSON(w http.ResponseWriter, filename string, body []byte
 }
 
 func (d *Dashboard) invoiceEInvoiceRecord(w http.ResponseWriter, r *http.Request, s *session) {
-	inv, ok := d.loadInvoiceInOrg(w, r)
+	inv, ok := d.loadInvoiceInOrg(w, r, s)
 	if !ok {
 		return
 	}

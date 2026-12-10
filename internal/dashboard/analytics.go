@@ -107,15 +107,15 @@ func sumAnalyticsPoints(points []store.PaymentOutcomePoint) (created, paid, fail
 }
 
 // analyticsFilter converts a validated dashboard query into a store filter.
-func analyticsFilter(org, mode string, aq analyticsQuery, bucket string, loc *time.Location) store.AnalyticsFilter {
+func analyticsFilter(org, mode string, appIDs []string, aq analyticsQuery, bucket string, loc *time.Location) store.AnalyticsFilter {
 	_, off := aq.From.In(loc).Zone()
-	return store.AnalyticsFilter{OrgID: org, Mode: mode, AppID: aq.App, Currency: aq.Currency, Country: aq.Country,
+	return store.AnalyticsFilter{OrgID: org, Mode: mode, AppID: aq.App, AppIDs: appIDs, Currency: aq.Currency, Country: aq.Country,
 		From: aq.From, To: aq.To, Hourly: bucket == "hour", OffsetSeconds: off}
 }
 
 // analyticsData validates filters and assembles all payment- and attempt-level
 // datasets used by the Analytics page and the compact Overview panels.
-func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, org, mode string) (v analyticsView, bad string, err error) {
+func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string) (v analyticsView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
 		first, hasFirst, err := store.FirstPaymentAt(ctx, q, org, mode)
 		if err != nil {
@@ -142,6 +142,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, org, mod
 		if err != nil {
 			return err
 		}
+		apps = s.visibleApps(apps)
 		knownApp := aq.App == ""
 		for _, app := range apps {
 			v.Apps = append(v.Apps, appOpt{ID: app.ID, Name: app.Name})
@@ -152,7 +153,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, org, mod
 			return nil
 		}
 
-		picker := store.AnalyticsFilter{OrgID: org, Mode: mode, AppID: aq.App, Country: aq.Country, From: aq.From, To: aq.To}
+		picker := store.AnalyticsFilter{OrgID: org, Mode: mode, AppID: aq.App, AppIDs: s.appIDs(), Country: aq.Country, From: aq.From, To: aq.To}
 		if v.Currencies, err = store.AnalyticsCurrencies(ctx, q, picker); err != nil {
 			return err
 		}
@@ -189,7 +190,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, org, mod
 			bucket = "day"
 		}
 		bucket = capBucket(aq.From, aq.To, bucket, loc)
-		filter := analyticsFilter(org, mode, aq, bucket, loc)
+		filter := analyticsFilter(org, mode, s.appIDs(), aq, bucket, loc)
 		points, err := store.PaymentOutcomeSeries(ctx, q, filter)
 		if err != nil {
 			return err
@@ -318,7 +319,7 @@ func (d *Dashboard) analyticsPage(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
-	analytics, bad, err := d.analyticsData(ctx, r, org, d.mode(r, s))
+	analytics, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -339,7 +340,7 @@ func (d *Dashboard) analyticsCountriesCSV(w http.ResponseWriter, r *http.Request
 		d.fail(w, err)
 		return
 	}
-	v, bad, err := d.analyticsData(ctx, r, org, d.mode(r, s))
+	v, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
 	if err != nil {
 		d.fail(w, err)
 		return

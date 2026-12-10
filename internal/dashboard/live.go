@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/velixio/paymux/internal/authz"
@@ -46,7 +47,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		if cursorID != "" {
 			var visible bool
-			cursor, visible, err = store.DashboardEventCursor(r.Context(), q, cursorID, org, mode)
+			cursor, visible, err = store.DashboardEventCursor(r.Context(), q, cursorID, org, mode, s.appIDs())
 			if err != nil {
 				return err
 			}
@@ -54,7 +55,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 				return nil
 			}
 		}
-		cursor, err = store.LatestDashboardEventCursor(r.Context(), q, org, mode)
+		cursor, err = store.LatestDashboardEventCursor(r.Context(), q, org, mode, s.appIDs())
 		return err
 	})
 	if err != nil {
@@ -89,6 +90,11 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 		case <-r.Context().Done():
 			return
 		case <-heartbeat.C:
+			// The stream was opened under one sign-in and scope; end it when
+			// the sign-in ends or the user's role or apps change.
+			if cur, ok := d.loadSession(r, false); !ok || !sameScope(s, cur) {
+				return
+			}
 			rescan = true
 			_, _ = fmt.Fprint(w, "data: {\"type\":\"dashboard.sync\"}\n\n")
 			if controller.Flush() != nil {
@@ -103,7 +109,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 			for {
 				var events []store.EventRow
 				err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
-					events, err = store.DashboardEventsPage(r.Context(), q, org, mode, scan, dashboardEventBatch)
+					events, err = store.DashboardEventsPage(r.Context(), q, org, mode, s.appIDs(), scan, dashboardEventBatch)
 					return err
 				})
 				if err != nil {
@@ -146,4 +152,15 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 			}
 		}
 	}
+}
+
+// sameScope reports whether two loads of one sign-in grant the same view.
+func sameScope(a, b *session) bool {
+	if a.ID != b.ID || a.User.ID != b.User.ID || a.User.Role != b.User.Role || a.Scoped != b.Scoped {
+		return false
+	}
+	x, y := slices.Clone(a.Apps), slices.Clone(b.Apps)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
 }

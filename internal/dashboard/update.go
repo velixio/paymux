@@ -33,9 +33,9 @@ type updateView struct {
 
 func (d *Dashboard) updateRoutes() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/update", d.authed(authz.SystemUpdate, d.updatePage))
-	m.HandleFunc("GET "+prefix+"/update/status", d.authed(authz.SystemUpdate, d.updateStatus))
-	m.HandleFunc("POST "+prefix+"/update", d.authed(authz.SystemUpdate, d.recent(d.updateStart)))
+	m.HandleFunc("GET "+prefix+"/update", d.authed(authz.SystemUpdate, d.orgWide(d.updatePage)))
+	m.HandleFunc("GET "+prefix+"/update/status", d.authed(authz.SystemUpdate, d.orgWide(d.updateStatus)))
+	m.HandleFunc("POST "+prefix+"/update", d.authed(authz.SystemUpdate, d.orgWide(d.recent(d.updateStart))))
 }
 
 func (d *Dashboard) updatePage(w http.ResponseWriter, r *http.Request, s *session) {

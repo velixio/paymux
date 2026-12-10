@@ -120,7 +120,7 @@ type secretReveal struct{ Kind, Label, Value string }
 func (d *Dashboard) routesApps() {
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/apps", d.authed(authz.SettingsRead, d.appsPage))
-	m.HandleFunc("POST "+prefix+"/apps", d.authed(authz.AppCreate, d.appCreate))
+	m.HandleFunc("POST "+prefix+"/apps", d.authed(authz.AppCreate, d.orgWide(d.appCreate)))
 	m.HandleFunc("GET "+prefix+"/apps/{id}", d.authed(authz.SettingsRead, d.appPage))
 	m.HandleFunc("GET "+prefix+"/apps/{id}/logo", d.authed(authz.SettingsRead, d.logoGet))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/keys", d.authed(authz.APIKeyCreate, d.recent(d.keyCreate)))
@@ -155,6 +155,7 @@ func (d *Dashboard) renderApps(w http.ResponseWriter, r *http.Request, s *sessio
 		d.fail(w, err)
 		return
 	}
+	apps = s.visibleApps(apps)
 	v := d.shell(r, s, "apps", "Apps")
 	v.Error = errMsg
 	v.CanManage = s.can(authz.AppCreate)
@@ -197,7 +198,7 @@ func (d *Dashboard) appCreate(w http.ResponseWriter, r *http.Request, s *session
 func (d *Dashboard) loadApp(w http.ResponseWriter, r *http.Request, s *session) (store.App, bool) {
 	var app store.App
 	err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) { app, err = store.GetApp(r.Context(), q, r.PathValue("id")); return })
-	if errors.Is(err, store.ErrNotFound) || err == nil && !d.inOrg(r.Context(), app.OrgID) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (!d.inOrg(r.Context(), app.OrgID) || !s.seesApp(app.ID)) {
 		http.NotFound(w, r)
 		return app, false
 	}
@@ -313,15 +314,21 @@ func (d *Dashboard) renderApp(w http.ResponseWriter, r *http.Request, s *session
 			Currencies: strings.Join(app.AcceptedCurrencies, ", "), HasLogo: b.LogoBlobID != ""}
 	case "providers":
 		var accts []store.ProviderAccountInfo
-		var allowed []string
+		var allowed, shown []string
 		err = d.o.DB.Read(ctx, func(q store.Querier) (err error) {
 			if accts, err = store.ListProviderAccounts(ctx, q, app.OrgID, d.mode(r, s)); err != nil {
 				return
 			}
-			allowed, err = store.ListAppProviderAccountIDs(ctx, q, app.ID)
+			if allowed, err = store.ListAppProviderAccountIDs(ctx, q, app.ID); err != nil {
+				return
+			}
+			shown, err = d.scopedAccountIDs(ctx, q, s)
 			return
 		})
 		for _, a := range accts {
+			if s.Scoped && !slices.Contains(shown, a.ID) {
+				continue
+			}
 			av.Accounts = append(av.Accounts, accountRow{ID: a.ID, Name: a.Name, Connector: a.Connector, Mode: a.Mode, Status: a.Status,
 				Currencies: strings.Join(a.Currencies, ", "), Allowed: slices.Contains(allowed, a.ID)})
 		}
@@ -330,7 +337,7 @@ func (d *Dashboard) renderApp(w http.ResponseWriter, r *http.Request, s *session
 		err = d.o.DB.Read(ctx, func(q store.Querier) (err error) { ds, err = store.ListDomains(ctx, q, app.ID); return })
 		av.Domains, av.Checklist = d.domainRows(ds)
 	case "tax":
-		av.Tax, err = d.taxProfileFor(ctx, app.ID)
+		av.Tax, err = d.taxProfileFor(ctx, s, app.ID)
 	case "settings":
 		var rows []settingRow
 		rows, err = d.settingRows(ctx, app.ID, app.OrgID, settings.LevelApp)
@@ -767,12 +774,15 @@ func (d *Dashboard) providersSave(w http.ResponseWriter, r *http.Request, s *ses
 	ctx := r.Context()
 	want := r.PostForm["account"]
 	var accts []store.ProviderAccountInfo
-	var before []string
+	var before, shown []string
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) {
 		if accts, err = store.ListProviderAccounts(ctx, q, app.OrgID, ""); err != nil {
 			return
 		}
-		before, err = store.ListAppProviderAccountIDs(ctx, q, app.ID)
+		if before, err = store.ListAppProviderAccountIDs(ctx, q, app.ID); err != nil {
+			return
+		}
+		shown, err = d.scopedAccountIDs(ctx, q, s)
 		return
 	})
 	if err != nil {
@@ -783,7 +793,7 @@ func (d *Dashboard) providersSave(w http.ResponseWriter, r *http.Request, s *ses
 	known, accountMode := map[string]bool{}, map[string]string{}
 	for _, a := range accts {
 		accountMode[a.ID] = a.Mode
-		if a.Mode == mode {
+		if a.Mode == mode && (!s.Scoped || slices.Contains(shown, a.ID)) {
 			known[a.ID] = true
 		}
 	}
@@ -944,4 +954,21 @@ func webhookEventChoices(selected []string) []eventChoice {
 		out = append(out, eventChoice{Name: name, Selected: slices.Contains(selected, name)})
 	}
 	return out
+}
+
+// scopedAccountIDs lists the provider accounts a limited user may see: those
+// already linked to an app they can see. Other accounts belong to other apps.
+func (d *Dashboard) scopedAccountIDs(ctx context.Context, q store.Querier, s *session) ([]string, error) {
+	var out []string
+	if !s.Scoped {
+		return out, nil
+	}
+	for _, id := range s.Apps {
+		ids, err := store.ListAppProviderAccountIDs(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ids...)
+	}
+	return out, nil
 }
