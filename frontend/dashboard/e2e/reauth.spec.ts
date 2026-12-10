@@ -40,7 +40,7 @@ function ageSessions() {
   ]);
 }
 
-test("a write that needs a recent sign-in shows the confirm form, returns to the page, and then saves", async ({
+test("a write that needs a recent sign-in shows the confirm form, then saves the change and returns to the page", async ({
   page,
 }) => {
   await login(page);
@@ -53,14 +53,14 @@ test("a write that needs a recent sign-in shows the confirm form, returns to the
   await expect(
     page.getByRole("heading", { name: "Confirm it is you" }),
   ).toBeVisible();
-  await expect(page.getByText("Your change was not saved")).toBeVisible();
+  await expect(page.getByText("Your change is waiting")).toBeVisible();
 
   // A reload of the confirmation page shows it too.
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Confirm it is you" }),
   ).toBeVisible();
-  await expect(page.getByText("Your change was not saved")).toBeVisible();
+  await expect(page.getByText("Your change is waiting")).toBeVisible();
 
   // A wrong password stays on the form with the reason.
   await page.locator('input[name="password"]').fill("not-the-password");
@@ -68,11 +68,12 @@ test("a write that needs a recent sign-in shows the confirm form, returns to the
   await expect(page.locator('p[role="alert"]')).toBeVisible();
   await expect(page.locator('input[name="password"]')).toBeVisible();
 
-  // The right one returns to the Appearance page, where the change saves.
+  // The right one applies the waiting change and returns to the Appearance page.
   await page.locator('input[name="password"]').fill(OWNER_PASSWORD);
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/\/dashboard\/appearance/);
-  const again = page.locator('[data-theme-card="paddle"]');
-  await again.getByRole("button", { name: "Set as default" }).click();
-  await expect(again).toHaveAttribute("data-default", "true");
+  await expect(page.locator('[data-theme-card="paddle"]')).toHaveAttribute(
+    "data-default",
+    "true",
+  );
 });
