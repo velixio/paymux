@@ -46,7 +46,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
 		if cursorID != "" {
 			var visible bool
-			cursor, visible, err = store.DashboardEventCursor(r.Context(), q, cursorID, org, mode)
+			cursor, visible, err = store.DashboardEventCursor(r.Context(), q, cursorID, org, mode, s.appIDs())
 			if err != nil {
 				return err
 			}
@@ -54,7 +54,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 				return nil
 			}
 		}
-		cursor, err = store.LatestDashboardEventCursor(r.Context(), q, org, mode)
+		cursor, err = store.LatestDashboardEventCursor(r.Context(), q, org, mode, s.appIDs())
 		return err
 	})
 	if err != nil {
@@ -103,7 +103,7 @@ func (d *Dashboard) dashboardEvents(w http.ResponseWriter, r *http.Request, s *s
 			for {
 				var events []store.EventRow
 				err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
-					events, err = store.DashboardEventsPage(r.Context(), q, org, mode, scan, dashboardEventBatch)
+					events, err = store.DashboardEventsPage(r.Context(), q, org, mode, s.appIDs(), scan, dashboardEventBatch)
 					return err
 				})
 				if err != nil {

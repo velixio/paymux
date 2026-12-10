@@ -65,3 +65,66 @@ func TestDashboardEventStreamResumesAndScopesMode(t *testing.T) {
 		}
 	})
 }
+
+func TestScopedLiveEventsOnlyTheirApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, func(o *Options) {
+			o.LivePollInterval = time.Millisecond
+			o.LiveHeartbeatInterval = time.Millisecond
+		})
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		c := e.scopedTo("scoped@example.com", "viewer", a.ID)
+		now := e.clk.Now()
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			for i, ev := range []struct{ id, app, obj string }{
+				{"evt_0", a.ID, "pay_old_a"}, {"evt_1", a.ID, "pay_of_a"}, {"evt_2", b.ID, "pay_of_b"},
+			} {
+				if err := db.InsertEvent(ctx, tx, store.EventRow{ID: ev.id, OrgID: store.DefaultOrgID, AppID: ev.app, Mode: "live",
+					Type: "payment.succeeded", ObjectType: "payment", ObjectID: ev.obj, ObjectVersion: 1,
+					Data: json.RawMessage(`{}`), CreatedAt: now.Add(time.Duration(i) * time.Millisecond)}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// read returns the stream until n heartbeats.
+		read := func(lastID string, n int) string {
+			t.Helper()
+			streamCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, e.srv.URL+"/dashboard/events", nil)
+			req.Header.Set("Last-Event-ID", lastID)
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			sc := bufio.NewScanner(resp.Body)
+			var lines []string
+			beats := 0
+			for sc.Scan() {
+				line := sc.Text()
+				lines = append(lines, line)
+				if strings.Contains(line, "dashboard.sync") {
+					if beats++; beats >= n {
+						break
+					}
+				}
+			}
+			return strings.Join(lines, "\n")
+		}
+		body := read("evt_0", 20)
+		if !strings.Contains(body, "pay_of_a") || strings.Contains(body, "pay_of_b") {
+			t.Fatalf("resume from visible event:\n%s", body)
+		}
+		// B's id is not visible: behaves like an unknown id, starting fresh
+		// from the newest visible event, so nothing is replayed and B never sent.
+		body = read("evt_2", 20)
+		if strings.Contains(body, "pay_of_b") || strings.Contains(body, "pay_of_a") {
+			t.Fatalf("resume from other app's event:\n%s", body)
+		}
+	})
+}
