@@ -159,6 +159,7 @@ func (d *Dashboard) renderAccount(w http.ResponseWriter, r *http.Request, s *ses
 		return
 	}
 	v := d.shell(r, s, "", "Your sessions")
+	v.ShowAIConn = s.can(authz.AgentConnect)
 	v.Error, v.Notice = errMsg, accountNotices[r.URL.Query().Get("n")]
 	for _, x := range rows {
 		ua := x.UserAgent

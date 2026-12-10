@@ -25,7 +25,10 @@
 <button class="btn" type="submit">Sign out all other sessions</button>
 </form>
 
-<h2>Theme</h2>
+{{if and .Scoped .ShowAIConn}}<h2>AI connections</h2>
+<p class="muted">AI apps connected on your behalf. <a href="/dashboard/settings/ai-connections">View and revoke your connections</a>.</p>
+
+{{end}}<h2>Theme</h2>
 <p class="muted">How the dashboard looks for you. It does not change what anyone else sees.</p>
 <form method="post" action="/dashboard/account/theme" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">

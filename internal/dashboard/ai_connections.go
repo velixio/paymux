@@ -55,7 +55,7 @@ func (d *Dashboard) renderAIConn(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	admin := s.can(authz.SettingsAdmin)
+	admin := s.can(authz.SettingsAdmin) && !s.Scoped // a scoped user never sees the org-wide view
 	v := d.shell(r, s, "settings", "AI connections")
 	v.Error, v.Notice = errMsg, aiNotices[r.URL.Query().Get("n")]
 	v.SettingsSection = "ai"
@@ -101,6 +101,17 @@ func (d *Dashboard) renderAIConn(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
+	appName := map[string]string{}
+	if s.Scoped { // a grant names only the apps this user can see
+		var apps []store.App
+		if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListApps(ctx, q, org); return }); err != nil {
+			d.fail(w, err)
+			return
+		}
+		for _, a := range s.visibleApps(apps) {
+			appName[a.ID] = a.Name
+		}
+	}
 	emails := map[string]string{s.User.ID: s.User.Email}
 	if admin {
 		users, err := d.o.DB.ListUsers(ctx)
@@ -123,8 +134,22 @@ func (d *Dashboard) renderAIConn(w http.ResponseWriter, r *http.Request, s *sess
 		if len(c.RedirectURIs) > 0 {
 			row.RedirectHost = redirectHost(c.RedirectURIs[0])
 		}
+		if s.Scoped {
+			row.Apps = "all my apps"
+		}
 		if len(g.AppIDs) > 0 {
-			row.Apps = strings.Join(g.AppIDs, ", ")
+			var shown []string
+			for _, id := range g.AppIDs {
+				if !s.Scoped {
+					shown = append(shown, id)
+				} else if n, ok := appName[id]; ok {
+					shown = append(shown, n)
+				}
+			}
+			row.Apps = "none of my apps"
+			if len(shown) > 0 {
+				row.Apps = strings.Join(shown, ", ")
+			}
 		}
 		if !g.LastUsedAt.IsZero() {
 			row.LastUsed, row.LastIP = d.fmtTimeShort(g.LastUsedAt), g.LastUsedIP
@@ -188,7 +213,7 @@ func (d *Dashboard) aiConnRevoke(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	// Missing, another org's and another user's grant all answer 404, so grant
 	// ids cannot be probed.
-	if err != nil || !d.inOrg(ctx, g.OrgID) || g.UserID != s.User.ID && !s.can(authz.SettingsAdmin) {
+	if err != nil || !d.inOrg(ctx, g.OrgID) || g.UserID != s.User.ID && !(s.can(authz.SettingsAdmin) && !s.Scoped) {
 		http.NotFound(w, r)
 		return
 	}

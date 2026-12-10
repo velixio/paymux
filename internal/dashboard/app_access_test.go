@@ -46,7 +46,7 @@ func TestScopedUserOrgPagesForbidden(t *testing.T) {
 		c := e.client()
 		e.loginAs(c, "scoped@example.com", secret, false)
 		for _, p := range []string{"reconciliation", "reports", "alerts", "audit", "providers", "settings",
-			"settings/ai-connections", "tax-entities", "fx", "appearance", "users", "roles", "update"} {
+			"tax-entities", "fx", "appearance", "users", "roles", "update"} {
 			path := "/dashboard/" + p
 			if r, body := e.get(c, path); r.StatusCode != 403 {
 				t.Errorf("scoped GET %s = %d, want 403\n%s", p, r.StatusCode, body)
