@@ -652,7 +652,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // for a 400 response.
 func (d *Dashboard) revenueData(ctx context.Context, r *http.Request, s *session, org, mode string) (v revenueView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
-		first, hasFirst, err := store.FirstLedgerAt(ctx, q, org, mode)
+		first, hasFirst, err := store.FirstLedgerAt(ctx, q, org, mode, s.appIDs())
 		if err != nil {
 			return err
 		}

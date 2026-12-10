@@ -574,7 +574,7 @@ func TestFirstLedgerAt(t *testing.T) {
 		seedBase(t, db)
 		first := func(mode string) (at time.Time, ok bool) {
 			_ = db.Read(ctx, func(q store.Querier) (err error) {
-				at, ok, err = store.FirstLedgerAt(ctx, q, store.DefaultOrgID, mode)
+				at, ok, err = store.FirstLedgerAt(ctx, q, store.DefaultOrgID, mode, nil)
 				return
 			})
 			return
@@ -593,5 +593,45 @@ func TestFirstLedgerAt(t *testing.T) {
 		if _, ok := first("sandbox"); ok {
 			t.Fatal("unknown mode reported an entry")
 		}
+	})
+}
+
+func TestFirstLedgerAndPaymentAtAreScopedToApps(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		seedBase(t, db)
+		// pay_1 is app_a, pay_2 is app_b (all test mode); B's activity is older.
+		seedSeries(t, db, []store.LedgerEntry{
+			{Kind: "charge", Amount: 1, Currency: "INR", PaymentID: "pay_1", Mode: "test", OccurredAt: t0.Add(time.Hour)},
+			{Kind: "charge", Amount: 1, Currency: "INR", PaymentID: "pay_2", Mode: "test", OccurredAt: t0.Add(-48 * time.Hour)},
+		})
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			return store.InsertPayment(ctx, tx, pay("pay_old", "app_b", "test", "succeeded", "", "", t0.Add(-72*time.Hour)))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var led, pays time.Time
+		var lok, pok bool
+		err := db.Read(ctx, func(q store.Querier) (err error) {
+			if led, lok, err = store.FirstLedgerAt(ctx, q, store.DefaultOrgID, "test", []string{"app_a"}); err != nil {
+				return err
+			}
+			pays, pok, err = store.FirstPaymentAt(ctx, q, store.DefaultOrgID, "test", []string{"app_a"})
+			return err
+		})
+		if err != nil || !lok || !led.Equal(t0.Add(time.Hour)) {
+			t.Errorf("FirstLedgerAt scoped = %v %v %v", led, lok, err)
+		}
+		if !pok || !pays.Equal(t0) {
+			t.Errorf("FirstPaymentAt scoped = %v %v", pays, pok)
+		}
+		_ = db.Read(ctx, func(q store.Querier) error {
+			if _, ok, _ := store.FirstLedgerAt(ctx, q, store.DefaultOrgID, "test", []string{"app_none"}); ok {
+				t.Error("an app with no entries reported one")
+			}
+			if at, ok, _ := store.FirstLedgerAt(ctx, q, store.DefaultOrgID, "test", nil); !ok || !at.Equal(t0.Add(-48*time.Hour)) {
+				t.Errorf("unscoped = %v %v", at, ok)
+			}
+			return nil
+		})
 	})
 }

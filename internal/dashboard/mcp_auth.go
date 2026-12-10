@@ -158,7 +158,7 @@ func (d *Dashboard) mcpAuth(w http.ResponseWriter, r *http.Request) (mcp.Caller,
 	actor := authz.Actor{Kind: authz.KindUser, ID: user.ID, Role: authz.Role(user.Role), OrgID: grant.OrgID}
 	appIDs := grant.AppIDs
 	if user.AppScope == "apps" && user.Role != string(authz.RoleAdmin) {
-		mine, err := d.o.DB.UserAppIDs(ctx, user.ID)
+		mine, err := d.o.DB.UserEffectiveAppIDs(ctx, user.ID)
 		if err != nil {
 			return fail(err)
 		}

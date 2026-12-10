@@ -248,9 +248,15 @@ func AnalyticsCountries(ctx context.Context, q Queryer, f AnalyticsFilter) ([]st
 }
 
 // FirstPaymentAt returns the oldest payment creation time for an org and mode.
-func FirstPaymentAt(ctx context.Context, q Queryer, orgID, mode string) (time.Time, bool, error) {
+// appIDs, when not empty, considers only the payments of those apps.
+func FirstPaymentAt(ctx context.Context, q Queryer, orgID, mode string, appIDs []string) (time.Time, bool, error) {
 	var value *int64
-	if err := q.QueryRowContext(ctx, `SELECT MIN(created_at) FROM payments WHERE org_id = ? AND mode = ?`, orgID, mode).Scan(&value); err != nil {
+	query, args := `SELECT MIN(created_at) FROM payments WHERE org_id = ? AND mode = ?`, []any{orgID, mode}
+	if len(appIDs) > 0 {
+		query += ` AND app_id IN (` + placeholders(len(appIDs)) + `)`
+		args = append(args, anyStrings(appIDs)...)
+	}
+	if err := q.QueryRowContext(ctx, query, args...).Scan(&value); err != nil {
 		return time.Time{}, false, err
 	}
 	if value == nil {

@@ -288,3 +288,55 @@ func TestAIConnectionsNavNeedsAgentConnect(t *testing.T) {
 		}
 	})
 }
+
+func TestScopedUserManagesOwnAIConnections(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _, admin := aiEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		c := e.scopedTo("scoped@example.com", "operator", a.ID)
+		err := db.Write(ctx, func(tx store.Tx) error {
+			for _, g := range []store.OAuthGrantRow{
+				{ID: "ogr_mine_ab", UserID: "usr_scoped", Scopes: []string{"read"}, AppIDs: []string{a.ID, b.ID}},
+				{ID: "ogr_mine_all", UserID: "usr_scoped", Scopes: []string{"read"}},
+			} {
+				g.OrgID, g.ClientID, g.Mode = "org_default", "ocl_1", "live"
+				g.CreatedAt, g.ExpiresAt = e.clk.Now(), e.clk.Now().Add(24*time.Hour)
+				if err := store.InsertOAuthGrant(ctx, tx, g); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, body := e.get(c, aiPage)
+		if r.StatusCode != 200 {
+			t.Fatalf("scoped GET = %d\n%s", r.StatusCode, body)
+		}
+		has(t, body, "ogr_mine_ab", "ogr_mine_all", "all my apps", a.Name)
+		lacks(t, body, "ogr_op", "ogr_adm", b.Name, b.ID, "all apps", "MCP IP allowlist", "MCP refund caps", "/dashboard/users", "/dashboard/roles")
+		// The account page links to it for a scoped user.
+		has(t, e.pageOK(c, "/dashboard/account"), aiPage)
+		// Org-wide policy stays closed.
+		tok := csrfOfPage(t, e, c)
+		for _, p := range []string{"/ip-allow", "/refund-caps"} {
+			if r, _ := e.post(c, aiPage+p, url.Values{"csrf": {tok}}); r.StatusCode != 403 {
+				t.Errorf("scoped POST %s = %d, want 403", p, r.StatusCode)
+			}
+		}
+		// Another user's grant answers like an unknown id; their own can be revoked.
+		for _, id := range []string{"ogr_adm", "ogr_op", "ogr_nope"} {
+			if r, _ := e.post(c, aiPage+"/"+id+"/revoke", url.Values{"csrf": {tok}}); r.StatusCode != 404 {
+				t.Errorf("revoke %s = %d, want 404", id, r.StatusCode)
+			}
+		}
+		if r, _ := e.post(c, aiPage+"/ogr_mine_all/revoke", url.Values{"csrf": {tok}}); r.StatusCode != 303 {
+			t.Errorf("own revoke = %d", r.StatusCode)
+		}
+		_, body = e.get(c, aiPage)
+		lacks(t, body, "ogr_mine_all")
+		has(t, body, "ogr_mine_ab")
+		has(t, e.pageOK(admin, aiPage), "ogr_op")
+	})
+}

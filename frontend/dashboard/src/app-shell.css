@@ -366,6 +366,15 @@
   background: transparent;
   color: var(--primary);
 }
+.app-shell .react-content .btn.secondary[data-slot="button"] {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+.app-shell .react-content .btn.danger[data-slot="button"] {
+  background: var(--destructive);
+  color: #fff;
+}
 .app-shell .react-content .policy-tabs > [data-slot="tabs-trigger"] {
   background: transparent;
   color: var(--muted-foreground);
@@ -379,6 +388,12 @@
 }
 .app-shell .react-content .btn[data-slot="button"]:hover {
   background: color-mix(in srgb, var(--foreground) 10%, var(--primary));
+}
+.app-shell .react-content .btn.secondary[data-slot="button"]:hover {
+  background: color-mix(in srgb, var(--foreground) 5%, var(--card));
+}
+.app-shell .react-content .btn.danger[data-slot="button"]:hover {
+  background: color-mix(in srgb, var(--foreground) 12%, var(--destructive));
 }
 .app-shell .react-content .linkbtn[data-slot="button"]:hover {
   background: var(--ui-accent);

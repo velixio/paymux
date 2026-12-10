@@ -274,6 +274,7 @@ func (d *Dashboard) routes() {
 
 	// Users. The list is visible to everyone who can read settings.
 	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.orgWide(d.usersPage)))
+	m.HandleFunc("GET "+prefix+"/users/{id}", d.authed(authz.UserManage, d.orgWide(d.userPage)))
 	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.orgWide(d.recent(d.userCreate))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/apps", d.authed(authz.UserManage, d.orgWide(d.recent(d.userApps))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.orgWide(d.recent(d.userRole))))
@@ -287,9 +288,9 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/roles/{name}", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleUpdate))))
 	m.HandleFunc("POST "+prefix+"/roles/{name}/delete", d.authed(authz.RoleManage, d.orgWide(d.recent(d.roleDelete))))
 
-	// AI connections: everyone with agent.connect sees their own; admins see all and set the policy.
-	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.orgWide(d.aiConnPage)))
-	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.orgWide(d.recent(d.aiConnRevoke))))
+	// AI connections: everyone with agent.connect (scoped users too) sees and revokes their own; admins see all and set the policy.
+	m.HandleFunc("GET "+prefix+"/settings/ai-connections", d.authed(authz.AgentConnect, d.aiConnPage))
+	m.HandleFunc("POST "+prefix+"/settings/ai-connections/{id}/revoke", d.authed(authz.AgentConnect, d.recent(d.aiConnRevoke)))
 	m.HandleFunc("POST "+prefix+"/settings/ai-connections/ip-allow", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnIPAllow))))
 	m.HandleFunc("POST "+prefix+"/settings/ai-connections/refund-caps", d.authed(authz.SettingsAdmin, d.orgWide(d.recent(d.aiConnRefundCaps))))
 
@@ -388,6 +389,7 @@ type view struct {
 	TOTPSecret, TOTPURI string
 	// users
 	Users     []userRow
+	Managed   userRow     // the one user the manage page is about
 	ModeApps  []appChoice // the apps of the current mode, for the per-user access form
 	Roles     []string
 	RoleRows  []roleRow
@@ -830,7 +832,7 @@ func (d *Dashboard) loadSession(r *http.Request, touch bool) (*session, bool) {
 	}
 	sess := &session{ID: s.ID, User: u, CSRFKey: s.CSRFKey, roles: d.roles, OrgID: d.sessionOrg(r.Context()), Remember: s.Remember, AuthenticatedAt: s.AuthenticatedAt}
 	if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
-		apps, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
+		apps, err := d.o.DB.UserEffectiveAppIDs(r.Context(), u.ID)
 		if err != nil {
 			d.o.Logger.Warn("dashboard: user apps", "err", err)
 			return nil, false

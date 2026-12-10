@@ -1,0 +1,78 @@
+{{define "title"}}{{.Managed.Email}} - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+{{with .Managed}}
+<p><a href="/dashboard/users">&larr; Users</a></p>
+<h1>{{.Email}}{{if .IsSelf}} <small class="muted">(you)</small>{{end}}</h1>
+<p class="muted">{{.Role}} &middot; {{.AppNames}} &middot; {{if .Disabled}}disabled{{else}}active{{end}} &middot; two-factor {{if .Enrolled}}enrolled{{else}}pending{{end}} &middot; created {{.Created}}</p>
+{{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with $.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if $.EnrolCode}}<div class="notice" role="status" data-once>
+<p>Enrolment code for {{$.EnrolFor}}. It is shown only now; give it to them with the password. They need it to set up two-factor sign-in at their first login, and it works once, for 7 days.</p>
+<p><code id="enrolment-code">{{$.EnrolCode}}</code></p>
+</div>{{end}}
+{{if .IsSelf}}
+<section class="settings-panel">
+<h2>Your account</h2>
+<p class="muted">You cannot change your own role, access or status here. Your sign-ins are on <a href="/dashboard/account">Your sessions</a>.</p>
+</section>
+{{else}}
+<section class="settings-panel" id="role">
+<h2>Role</h2>
+<p class="muted">What this user may do in the dashboard.</p>
+<form method="post" action="/dashboard/users/{{.ID}}/role">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Role<select class="field" name="role">{{$row := .}}{{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button class="btn" type="submit">Save role</button>
+</form>
+</section>
+
+<section class="settings-panel" id="apps">
+<h2>App access</h2>
+{{if eq .Role "admin"}}<p class="muted">Admins always see every app.</p>
+{{else}}<p class="muted">Which apps this user sees, in the dashboard and through their AI connections.</p>
+<form method="post" action="/dashboard/users/{{.ID}}/apps">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset><legend>Access</legend>
+<label class="option-row"><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}><span><strong>All apps</strong><small>Every app, including ones added later.</small></span></label>
+<label class="option-row"><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}><span><strong>Only these apps</strong><small>Tick the apps below. A live app and its test twin go together.</small></span></label>
+</fieldset>
+<fieldset><legend>Apps</legend>
+{{$row := .}}{{range $.ModeApps}}<label class="option-row"><input type="checkbox" name="app" value="{{.ID}}"{{if index $row.Checked .ID}} checked{{end}}><span><strong>{{.Name}}</strong><small>{{.ID}}</small></span></label>
+{{else}}<p class="muted">There are no apps yet.</p>{{end}}</fieldset>
+<button class="btn" type="submit">Save access</button>
+</form>{{end}}
+</section>
+
+<section class="settings-panel" id="security">
+<h2>Security</h2>
+<form method="post" action="/dashboard/users/{{.ID}}/sessions/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p class="muted">Ends every session of this user, wherever they are signed in.</p>
+<button class="btn secondary" type="submit">Sign out everywhere</button>
+</form>
+{{if not .Enrolled}}<form method="post" action="/dashboard/users/{{.ID}}/enrolment">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p class="muted">Makes a new one-time code for setting up two-factor sign-in. This also signs the user out.</p>
+<button class="btn secondary" type="submit">Enrolment code</button>
+</form>{{end}}
+{{if $.SSO}}<form method="post" action="/dashboard/users/{{.ID}}/sso-link">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p class="muted">Lets this account sign in through the identity provider, once.</p>
+<button class="btn secondary" type="submit">Allow SSO</button>
+</form>{{end}}
+</section>
+
+<section class="settings-panel" id="danger">
+<h2>Danger zone</h2>
+<form method="post" action="/dashboard/users/{{.ID}}/disable">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="action" value="{{if .Disabled}}enable{{else}}disable{{end}}">
+<p class="muted">{{if .Disabled}}This user cannot sign in. Enabling lets them sign in again.{{else}}Disabling signs this user out and stops them signing in.{{end}}</p>
+<button class="btn{{if not .Disabled}} danger{{end}}" type="submit">{{if .Disabled}}Enable user{{else}}Disable user{{end}}</button>
+</form>
+</section>
+{{end}}
+{{end}}
+{{template "dash_close" .}}{{end}}

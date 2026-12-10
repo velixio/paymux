@@ -46,7 +46,7 @@ func TestScopedUserOrgPagesForbidden(t *testing.T) {
 		c := e.client()
 		e.loginAs(c, "scoped@example.com", secret, false)
 		for _, p := range []string{"reconciliation", "reports", "alerts", "audit", "providers", "settings",
-			"settings/ai-connections", "tax-entities", "fx", "appearance", "users", "roles", "update"} {
+			"tax-entities", "fx", "appearance", "users", "roles", "update"} {
 			path := "/dashboard/" + p
 			if r, body := e.get(c, path); r.StatusCode != 403 {
 				t.Errorf("scoped GET %s = %d, want 403\n%s", p, r.StatusCode, body)
@@ -93,13 +93,14 @@ func TestAdminSetsUserApps(t *testing.T) {
 		ops, _ := e.seedUser("ops@example.com", "operator", true)
 		adminID := "usr_admin"
 		tok := csrfOfPage(t, e, admin)
-		page := e.pageOK(admin, "/dashboard/users")
-		has(t, page, "/dashboard/users/"+ops+"/apps", `name="scope"`, `name="app"`)
-		lacks(t, page, "/dashboard/users/"+adminID+"/apps")
+		page := e.pageOK(admin, "/dashboard/users/"+ops)
+		has(t, page, "/dashboard/users/"+ops+"/apps", `name="scope"`, `name="app"`, "Save access")
+		lacks(t, e.pageOK(admin, "/dashboard/users"), "/dashboard/users/"+ops+"/apps")              // the list only links to Manage
+		lacks(t, e.pageOK(admin, "/dashboard/users/"+adminID), "/dashboard/users/"+adminID+"/apps") // admins always see every app
 
 		r, body := e.post(admin, "/dashboard/users/"+ops+"/apps", url.Values{"csrf": {tok}, "scope": {"apps"}, "app": {app.ID}})
-		if r.StatusCode != 303 {
-			t.Fatalf("set = %d\n%s", r.StatusCode, body)
+		if r.StatusCode != 303 || r.Header.Get("Location") != "/dashboard/users/"+ops+"?n=apps" {
+			t.Fatalf("set = %d %q\n%s", r.StatusCode, r.Header.Get("Location"), body)
 		}
 		u, err := db.UserByID(ctx, ops)
 		if err != nil || u.AppScope != "apps" {
@@ -724,6 +725,155 @@ func TestMCPGrantIsBoundByUsersCurrentApps(t *testing.T) {
 		}
 		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_a"}`); !isErr || out["error"] != "not_found" {
 			t.Errorf("get_payment pay_a = %v", out)
+		}
+	})
+}
+
+func TestScopedUserAllTimeStartsAtTheirFirstActivity(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		pa, _ := e.disputeAccount(a, true)
+		pb, _ := e.disputeAccount(b, true)
+		// B's first activity is about a year older than A's.
+		e.payVia(b, 99900, "INR", intraB2C, pb.ID)
+		e.clk.Add(400 * 24 * time.Hour)
+		e.payVia(a, 12345, "INR", intraB2C, pa.ID)
+		admin := e.roleClient("admin")
+		c := e.scopedTo("scoped@example.com", "operator", a.ID)
+		ist := time.FixedZone("IST", 19800)
+		wantFrom := e.clk.Now().In(ist).Format("2006-01-02")
+		orgFrom := e.clk.Now().AddDate(0, 0, -400).In(ist).Format("2006-01-02")
+		for _, path := range []string{"/dashboard/analytics?range=all", "/dashboard/overview?range=all"} {
+			has(t, e.pageOK(admin, path), orgFrom)
+			body := e.pageOK(c, path)
+			has(t, body, wantFrom)
+			lacks(t, body, orgFrom)
+		}
+		// The revenue series starts at A's first month, not B's.
+		_, mine := e.get(c, "/dashboard/overview/revenue.csv?range=all")
+		_, all := e.get(admin, "/dashboard/overview/revenue.csv?range=all")
+		start := func(csv string) string { return strings.SplitN(strings.SplitN(csv, "\n", 3)[1], ",", 2)[0] }
+		if start(mine) == start(all) {
+			t.Errorf("scoped all-time revenue starts at the org's first activity %s", start(all))
+		}
+	})
+}
+
+// Access to an app covers its test/live twin; another app's twin stays hidden.
+func TestScopedUserSeesTheTwinOfTheirApp(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		var twinA, twinB store.App
+		if err := db.Read(ctx, func(q store.Querier) (err error) {
+			if twinA, err = store.GetApp(ctx, q, a.TwinID); err != nil {
+				return err
+			}
+			twinB, err = store.GetApp(ctx, q, b.TwinID)
+			return
+		}); err != nil {
+			t.Fatal(err)
+		}
+		now := e.clk.Now()
+		e.seedPayment("pay_ta", twinA.ID, "test", "succeeded", "TA", 100, now)
+		e.seedPayment("pay_tb", twinB.ID, "test", "succeeded", "TB", 100, now)
+		e.seedPayment("pay_la", a.ID, "live", "succeeded", "LA", 100, now)
+		c := e.scopedTo("scoped@example.com", "operator", a.ID) // the live app only
+		e.setMode(c, "test")
+		body := e.pageOK(c, "/dashboard/payments")
+		has(t, body, "/dashboard/payments/pay_ta")
+		lacks(t, body, "/dashboard/payments/pay_tb")
+		e.pageOK(c, "/dashboard/payments/pay_ta")
+		if r, _ := e.get(c, "/dashboard/payments/pay_tb"); r.StatusCode != 404 {
+			t.Errorf("twin of another app's payment = %d, want 404", r.StatusCode)
+		}
+		has(t, e.pageOK(c, "/dashboard/apps"), twinA.Name)
+		e.setMode(c, "live")
+		has(t, e.pageOK(c, "/dashboard/payments"), "/dashboard/payments/pay_la")
+	})
+}
+
+func TestScopedUserMCPCoversTheTwinOfTheirApp(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e, _ := consentEnv(t, db)
+		a, b := e.seedApp("alpha"), e.seedApp("beta")
+		now := e.clk.Now()
+		e.seedPayment("pay_ta", a.TwinID, "test", "succeeded", "TA", 100, now)
+		e.seedPayment("pay_tb", b.TwinID, "test", "succeeded", "TB", 100, now)
+		tok := e.mcpGrantIn("scoped@example.com", "test")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE users SET role = 'operator' WHERE id = 'usr_scoped'`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SetUserAppAccess(ctx, "usr_scoped", "apps", []string{a.ID}); err != nil {
+			t.Fatal(err)
+		}
+		out, isErr := e.mcpTool(tok, "list_payments", "")
+		if isErr {
+			t.Fatalf("list_payments: %v", out)
+		}
+		if got := rowIDs(t, out, "payments"); len(got) != 1 || got[0] != "pay_ta" {
+			t.Fatalf("test-mode list for a user granted live A = %v, want [pay_ta]", got)
+		}
+		if out, isErr := e.mcpTool(tok, "get_payment", `{"id":"pay_tb"}`); !isErr || out["error"] != "not_found" {
+			t.Errorf("get_payment pay_tb = %v", out)
+		}
+	})
+}
+
+func TestUsersPageNamesALiveTestPairOnce(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a := e.seedApp("alpha")
+		e.scopedTo("scoped@example.com", "operator", a.ID, a.TwinID)
+		body := e.pageOK(e.roleClient("admin"), "/dashboard/users")
+		if n := strings.Count(body, "Alpha, Alpha"); n != 0 {
+			t.Errorf("pair listed twice in:\n%s", body)
+		}
+		has(t, body, "Alpha")
+	})
+}
+
+func TestUserManagePage(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.seedApp("shop")
+		admin := e.roleClient("admin")
+		ops, _ := e.seedUser("ops@example.com", "operator", true)
+		body := e.pageOK(admin, "/dashboard/users/"+ops)
+		has(t, body, "ops@example.com", "Save role", "Save access", "Sign out everywhere", "Danger zone", "Disable user", "Shop")
+		if r, _ := e.get(admin, "/dashboard/users/usr_nope"); r.StatusCode != 404 {
+			t.Errorf("unknown user = %d", r.StatusCode)
+		}
+		tok := csrfOfPage(t, e, admin)
+		for path, form := range map[string]url.Values{
+			"role":            {"role": {"viewer"}},
+			"disable":         {"action": {"disable"}},
+			"sessions/revoke": {},
+		} {
+			form.Set("csrf", tok)
+			r, _ := e.post(admin, "/dashboard/users/"+ops+"/"+path, form)
+			if loc := r.Header.Get("Location"); r.StatusCode != 303 || !strings.HasPrefix(loc, "/dashboard/users/"+ops+"?n=") {
+				t.Errorf("%s: %d -> %q", path, r.StatusCode, loc)
+			}
+		}
+		// A failed post shows the error on the user's page.
+		r, body := e.post(admin, "/dashboard/users/"+ops+"/role", url.Values{"csrf": {tok}, "role": {"nonesuch"}})
+		if r.StatusCode != 400 {
+			t.Fatalf("bad role = %d", r.StatusCode)
+		}
+		has(t, body, "Unknown role.", "Save role")
+		// Your own page is read-only.
+		lacks(t, e.pageOK(admin, "/dashboard/users/usr_admin"), "Save role", "Disable user")
+		// A scoped user cannot open it.
+		a := e.seedApp("scoped")
+		sc := e.scopedTo("sc@example.com", "operator", a.ID, a.TwinID)
+		if r, _ := e.get(sc, "/dashboard/users/"+ops); r.StatusCode != 403 {
+			t.Errorf("scoped = %d", r.StatusCode)
 		}
 	})
 }

@@ -376,9 +376,13 @@ export function RenderNode({ node: n }: { node: ViewNode }): ReactNode {
         variant={
           cls.includes("linkbtn")
             ? "ghost"
-            : cls.includes("btn")
-              ? "default"
-              : "outline"
+            : /\bbtn\b/.test(cls) && /\bdanger\b/.test(cls)
+              ? "destructive"
+              : /\bbtn\b/.test(cls) && /\bsecondary\b/.test(cls)
+                ? "outline"
+                : cls.includes("btn")
+                  ? "default"
+                  : "outline"
         }
         onClick={
           n.attrs["data-copy"]

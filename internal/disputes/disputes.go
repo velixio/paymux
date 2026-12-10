@@ -592,12 +592,18 @@ func (s *Service) Get(ctx context.Context, sc core.OrgScope, id string) (store.D
 
 // List returns the org's disputes, soonest deadline first.
 func (s *Service) List(ctx context.Context, sc core.OrgScope, openOnly bool) ([]store.Dispute, error) {
+	return s.ListForApps(ctx, sc, openOnly, nil)
+}
+
+// ListForApps is List limited to the disputes of appIDs (all when empty). The
+// app filter runs in the query, before the 500-row cap.
+func (s *Service) ListForApps(ctx context.Context, sc core.OrgScope, openOnly bool, appIDs []string) ([]store.Dispute, error) {
 	if sc.OrgID == "" {
 		return nil, invalid("an org scope is required")
 	}
 	var l []store.Dispute
 	err := s.o.DB.Read(ctx, func(q store.Querier) (err error) {
-		l, err = store.ListDisputes(ctx, q, sc.OrgID, openOnly, 500)
+		l, err = store.ListDisputes(ctx, q, sc.OrgID, openOnly, appIDs, 500)
 		return
 	})
 	return l, err

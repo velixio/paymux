@@ -438,10 +438,17 @@ func LedgerSeries(ctx context.Context, q Queryer, f SeriesFilter) ([]SeriesRow, 
 }
 
 // FirstLedgerAt is the time of the earliest ledger entry of an org and mode;
-// ok is false when there is none.
-func FirstLedgerAt(ctx context.Context, q Queryer, orgID, mode string) (time.Time, bool, error) {
+// ok is false when there is none. appIDs, when not empty, considers only the
+// entries of payments of those apps.
+func FirstLedgerAt(ctx context.Context, q Queryer, orgID, mode string, appIDs []string) (time.Time, bool, error) {
 	var v sql.NullInt64
-	if err := q.QueryRowContext(ctx, `SELECT MIN(occurred_at) FROM ledger_entries WHERE org_id = ? AND mode = ?`, orgID, mode).Scan(&v); err != nil {
+	query, args := `SELECT MIN(occurred_at) FROM ledger_entries WHERE org_id = ? AND mode = ?`, []any{orgID, mode}
+	if len(appIDs) > 0 {
+		query += ` AND payment_id IN (SELECT id FROM payments WHERE org_id = ? AND app_id IN (` + placeholders(len(appIDs)) + `))`
+		args = append(args, orgID)
+		args = append(args, anyStrings(appIDs)...)
+	}
+	if err := q.QueryRowContext(ctx, query, args...).Scan(&v); err != nil {
 		return time.Time{}, false, err
 	}
 	if !v.Valid {
