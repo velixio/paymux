@@ -727,3 +727,35 @@ func TestMCPGrantIsBoundByUsersCurrentApps(t *testing.T) {
 		}
 	})
 }
+
+func TestScopedUserAllTimeStartsAtTheirFirstActivity(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a, _ := e.taxApp("alpha", supplierGSTIN)
+		b, _ := e.taxApp("beta", supplierGSTIN)
+		pa, _ := e.disputeAccount(a, true)
+		pb, _ := e.disputeAccount(b, true)
+		// B's first activity is about a year older than A's.
+		e.payVia(b, 99900, "INR", intraB2C, pb.ID)
+		e.clk.Add(400 * 24 * time.Hour)
+		e.payVia(a, 12345, "INR", intraB2C, pa.ID)
+		admin := e.roleClient("admin")
+		c := e.scopedTo("scoped@example.com", "operator", a.ID)
+		ist := time.FixedZone("IST", 19800)
+		wantFrom := e.clk.Now().In(ist).Format("2006-01-02")
+		orgFrom := e.clk.Now().AddDate(0, 0, -400).In(ist).Format("2006-01-02")
+		for _, path := range []string{"/dashboard/analytics?range=all", "/dashboard/overview?range=all"} {
+			has(t, e.pageOK(admin, path), orgFrom)
+			body := e.pageOK(c, path)
+			has(t, body, wantFrom)
+			lacks(t, body, orgFrom)
+		}
+		// The revenue series starts at A's first month, not B's.
+		_, mine := e.get(c, "/dashboard/overview/revenue.csv?range=all")
+		_, all := e.get(admin, "/dashboard/overview/revenue.csv?range=all")
+		start := func(csv string) string { return strings.SplitN(strings.SplitN(csv, "\n", 3)[1], ",", 2)[0] }
+		if start(mine) == start(all) {
+			t.Errorf("scoped all-time revenue starts at the org's first activity %s", start(all))
+		}
+	})
+}

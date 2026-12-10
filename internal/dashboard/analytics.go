@@ -117,7 +117,7 @@ func analyticsFilter(org, mode string, appIDs []string, aq analyticsQuery, bucke
 // datasets used by the Analytics page and the compact Overview panels.
 func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string) (v analyticsView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
-		first, hasFirst, err := store.FirstPaymentAt(ctx, q, org, mode)
+		first, hasFirst, err := store.FirstPaymentAt(ctx, q, org, mode, s.appIDs())
 		if err != nil {
 			return err
 		}
