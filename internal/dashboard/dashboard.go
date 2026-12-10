@@ -274,6 +274,7 @@ func (d *Dashboard) routes() {
 
 	// Users. The list is visible to everyone who can read settings.
 	m.HandleFunc("GET "+prefix+"/users", d.authed(authz.SettingsRead, d.orgWide(d.usersPage)))
+	m.HandleFunc("GET "+prefix+"/users/{id}", d.authed(authz.UserManage, d.orgWide(d.userPage)))
 	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.orgWide(d.recent(d.userCreate))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/apps", d.authed(authz.UserManage, d.orgWide(d.recent(d.userApps))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.orgWide(d.recent(d.userRole))))
@@ -388,6 +389,7 @@ type view struct {
 	TOTPSecret, TOTPURI string
 	// users
 	Users     []userRow
+	Managed   userRow     // the one user the manage page is about
 	ModeApps  []appChoice // the apps of the current mode, for the per-user access form
 	Roles     []string
 	RoleRows  []roleRow

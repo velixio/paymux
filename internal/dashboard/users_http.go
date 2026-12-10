@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -50,6 +51,29 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 		d.fail(w, err)
 		return
 	}
+	maps, ok := d.userAppMaps(w, r, s, org)
+	if !ok {
+		return
+	}
+	v.ModeApps = maps.mode
+	for _, u := range list {
+		row, err := d.userRowFor(r.Context(), s, u, maps)
+		if err != nil {
+			d.fail(w, err)
+			return
+		}
+		v.Users = append(v.Users, row)
+	}
+	d.render(w, status, "dash_users", v)
+}
+
+// appMaps is what the users pages need to name and offer apps.
+type appMaps struct {
+	mode           []appChoice // the current mode's apps, one per live/test pair
+	names, twinOfM map[string]string
+}
+
+func (d *Dashboard) userAppMaps(w http.ResponseWriter, r *http.Request, s *session, org string) (appMaps, bool) {
 	var all, inMode []store.App
 	if err := d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
 		if all, err = store.ListApps(r.Context(), q, org); err != nil {
@@ -59,46 +83,87 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 		return err
 	}); err != nil {
 		d.fail(w, err)
-		return
+		return appMaps{}, false
 	}
-	names, twinOf := map[string]string{}, map[string]string{}
+	m := appMaps{names: map[string]string{}, twinOfM: map[string]string{}}
 	for _, a := range all {
-		names[a.ID], twinOf[a.ID] = a.Name, a.TwinID
+		m.names[a.ID], m.twinOfM[a.ID] = a.Name, a.TwinID
 	}
 	for _, a := range inMode {
-		v.ModeApps = append(v.ModeApps, appChoice{ID: a.ID, Name: a.Name})
+		m.mode = append(m.mode, appChoice{ID: a.ID, Name: a.Name})
 	}
-	for _, u := range list {
-		row := userRow{ID: u.ID, Email: u.Email, Role: u.Role, Disabled: u.Disabled,
-			Enrolled: u.TOTPLastStep >= 0, Created: u.CreatedAt.UTC().Format("2006-01-02"), IsSelf: u.ID == s.User.ID,
-			AppNames: "All apps"}
-		if u.AppScope == "apps" && u.Role != string(authz.RoleAdmin) {
-			ids, err := d.o.DB.UserAppIDs(r.Context(), u.ID)
-			if err != nil {
-				d.fail(w, err)
-				return
-			}
-			row.Scoped, row.Checked = true, map[string]bool{}
-			var ns []string
-			listed := map[string]bool{}
-			for _, id := range ids {
-				row.Checked[id] = true
-				if t := twinOf[id]; t != "" {
-					row.Checked[t] = true // access to an app covers its twin
-				}
-				if !listed[twinOf[id]] { // a live/test pair is named once
-					ns = append(ns, names[id])
-				}
-				listed[id] = true
-			}
-			row.AppNames = "No apps"
-			if len(ns) > 0 {
-				row.AppNames = strings.Join(ns, ", ")
-			}
+	return m, true
+}
+
+// userRowFor is one user as the pages show them, with the apps they may see.
+func (d *Dashboard) userRowFor(ctx context.Context, s *session, u store.UserRow, m appMaps) (userRow, error) {
+	row := userRow{ID: u.ID, Email: u.Email, Role: u.Role, Disabled: u.Disabled,
+		Enrolled: u.TOTPLastStep >= 0, Created: u.CreatedAt.UTC().Format("2006-01-02"), IsSelf: u.ID == s.User.ID,
+		AppNames: "All apps"}
+	if u.AppScope != "apps" || u.Role == string(authz.RoleAdmin) {
+		return row, nil
+	}
+	ids, err := d.o.DB.UserAppIDs(ctx, u.ID)
+	if err != nil {
+		return row, err
+	}
+	row.Scoped, row.Checked = true, map[string]bool{}
+	var ns []string
+	listed := map[string]bool{}
+	for _, id := range ids {
+		row.Checked[id] = true
+		if t := m.twinOfM[id]; t != "" {
+			row.Checked[t] = true // access to an app covers its twin
 		}
-		v.Users = append(v.Users, row)
+		if !listed[m.twinOfM[id]] { // a live/test pair is named once
+			ns = append(ns, m.names[id])
+		}
+		listed[id] = true
 	}
-	d.render(w, status, "dash_users", v)
+	row.AppNames = "No apps"
+	if len(ns) > 0 {
+		row.AppNames = strings.Join(ns, ", ")
+	}
+	return row, nil
+}
+
+// userPage is the page for managing one user.
+func (d *Dashboard) userPage(w http.ResponseWriter, r *http.Request, s *session) {
+	u, ok := d.target(w, r)
+	if !ok {
+		return
+	}
+	d.renderUser(w, r, s, u, http.StatusOK, "", "")
+}
+
+// renderUser is one user's page, with an enrolment code shown once when one was
+// just issued.
+func (d *Dashboard) renderUser(w http.ResponseWriter, r *http.Request, s *session, u store.UserRow, status int, errMsg, code string) {
+	v := d.shell(r, s, "users", u.Email)
+	v.Error, v.Notice = errMsg, notices[r.URL.Query().Get("n")]
+	v.EnrolCode, v.EnrolFor = code, u.Email
+	v.CanManage = s.can(authz.UserManage)
+	v.SSO = d.ssoEnabled()
+	var err error
+	if v.Roles, err = d.roleNames(r.Context()); err != nil {
+		d.fail(w, err)
+		return
+	}
+	org, err := d.orgID(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	maps, ok := d.userAppMaps(w, r, s, org)
+	if !ok {
+		return
+	}
+	v.ModeApps = maps.mode
+	if v.Managed, err = d.userRowFor(r.Context(), s, u, maps); err != nil {
+		d.fail(w, err)
+		return
+	}
+	d.render(w, status, "dash_user", v)
 }
 
 func (d *Dashboard) userCreate(w http.ResponseWriter, r *http.Request, s *session) {
@@ -151,10 +216,10 @@ func (d *Dashboard) userRole(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	switch {
 	case !known:
-		d.renderUsers(w, r, s, http.StatusBadRequest, "Unknown role.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown role.", "")
 		return
 	case u.ID == s.User.ID:
-		d.renderUsers(w, r, s, http.StatusBadRequest, "You cannot change your own role.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot change your own role.", "")
 		return
 	}
 	if err := d.o.DB.SetUserRole(r.Context(), u.ID, role); err != nil {
@@ -165,7 +230,7 @@ func (d *Dashboard) userRole(w http.ResponseWriter, r *http.Request, s *session)
 		d.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users?n=role", http.StatusSeeOther)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=role", http.StatusSeeOther)
 }
 
 // userApps sets which apps a user sees: every app, or only the ticked ones.
@@ -176,11 +241,11 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	scope := r.PostForm.Get("scope")
 	if scope != "all" && scope != "apps" {
-		d.renderUsers(w, r, s, http.StatusBadRequest, "Unknown app access.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app access.", "")
 		return
 	}
 	if u.Role == string(authz.RoleAdmin) && scope != "all" {
-		d.renderUsers(w, r, s, http.StatusBadRequest, "Admins always see every app.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Admins always see every app.", "")
 		return
 	}
 	org, err := d.orgID(r.Context())
@@ -212,7 +277,7 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 	seen := map[string]bool{}
 	for _, id := range r.PostForm["app"] {
 		if !inOrg[id] {
-			d.renderUsers(w, r, s, http.StatusBadRequest, "Unknown app.")
+			d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app.", "")
 			return
 		}
 		if !seen[id] {
@@ -243,7 +308,7 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 		d.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users?n=apps", http.StatusSeeOther)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=apps", http.StatusSeeOther)
 }
 
 // userEnrolment issues a new one-time code for a user who has not set up
@@ -254,7 +319,7 @@ func (d *Dashboard) userEnrolment(w http.ResponseWriter, r *http.Request, s *ses
 		return
 	}
 	if u.TOTPLastStep >= 0 {
-		d.renderUsers(w, r, s, http.StatusBadRequest, "This user already has two-factor sign-in. Reset it first (paymux user reset-2fa) if they lost their device.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "This user already has two-factor sign-in. Reset it first (paymux user reset-2fa) if they lost their device.", "")
 		return
 	}
 	code, err := d.users.IssueEnrolmentToken(r.Context(), u.ID)
@@ -271,7 +336,7 @@ func (d *Dashboard) userEnrolment(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
-	d.renderUsersCode(w, r, s, http.StatusOK, "", code, u.Email)
+	d.renderUser(w, r, s, u, http.StatusOK, "", code)
 }
 
 // userSSOLink lets an account that has a password be reached by single sign-on:
@@ -282,7 +347,7 @@ func (d *Dashboard) userSSOLink(w http.ResponseWriter, r *http.Request, s *sessi
 		return
 	}
 	if !d.ssoEnabled() {
-		d.renderUsers(w, r, s, http.StatusBadRequest, "Single sign-on is not set up.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Single sign-on is not set up.", "")
 		return
 	}
 	if err := d.o.DB.AllowSSOLink(r.Context(), u.ID, s.User.ID, d.o.Now()); err != nil {
@@ -293,7 +358,7 @@ func (d *Dashboard) userSSOLink(w http.ResponseWriter, r *http.Request, s *sessi
 		d.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users?n=sso", http.StatusSeeOther)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=sso", http.StatusSeeOther)
 }
 
 func (d *Dashboard) userDisable(w http.ResponseWriter, r *http.Request, s *session) {
@@ -303,7 +368,7 @@ func (d *Dashboard) userDisable(w http.ResponseWriter, r *http.Request, s *sessi
 	}
 	disable := r.PostForm.Get("action") != "enable"
 	if disable && u.ID == s.User.ID {
-		d.renderUsers(w, r, s, http.StatusBadRequest, "You cannot disable your own account.")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot disable your own account.", "")
 		return
 	}
 	if err := d.o.DB.SetUserDisabled(r.Context(), u.ID, disable); err != nil {
@@ -326,5 +391,5 @@ func (d *Dashboard) userDisable(w http.ResponseWriter, r *http.Request, s *sessi
 		d.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users?n="+n, http.StatusSeeOther)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n="+n, http.StatusSeeOther)
 }

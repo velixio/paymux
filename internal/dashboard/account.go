@@ -330,7 +330,7 @@ func (d *Dashboard) userSessionsRevoke(w http.ResponseWriter, r *http.Request, s
 		http.Redirect(w, r, prefix+"/login", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users?n=signedout", http.StatusSeeOther)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=signedout", http.StatusSeeOther)
 }
 
 func (d *Dashboard) accountRoutes() {

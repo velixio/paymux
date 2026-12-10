@@ -93,13 +93,14 @@ func TestAdminSetsUserApps(t *testing.T) {
 		ops, _ := e.seedUser("ops@example.com", "operator", true)
 		adminID := "usr_admin"
 		tok := csrfOfPage(t, e, admin)
-		page := e.pageOK(admin, "/dashboard/users")
-		has(t, page, "/dashboard/users/"+ops+"/apps", `name="scope"`, `name="app"`)
-		lacks(t, page, "/dashboard/users/"+adminID+"/apps")
+		page := e.pageOK(admin, "/dashboard/users/"+ops)
+		has(t, page, "/dashboard/users/"+ops+"/apps", `name="scope"`, `name="app"`, "Save access")
+		lacks(t, e.pageOK(admin, "/dashboard/users"), "/dashboard/users/"+ops+"/apps")              // the list only links to Manage
+		lacks(t, e.pageOK(admin, "/dashboard/users/"+adminID), "/dashboard/users/"+adminID+"/apps") // admins always see every app
 
 		r, body := e.post(admin, "/dashboard/users/"+ops+"/apps", url.Values{"csrf": {tok}, "scope": {"apps"}, "app": {app.ID}})
-		if r.StatusCode != 303 {
-			t.Fatalf("set = %d\n%s", r.StatusCode, body)
+		if r.StatusCode != 303 || r.Header.Get("Location") != "/dashboard/users/"+ops+"?n=apps" {
+			t.Fatalf("set = %d %q\n%s", r.StatusCode, r.Header.Get("Location"), body)
 		}
 		u, err := db.UserByID(ctx, ops)
 		if err != nil || u.AppScope != "apps" {
@@ -834,5 +835,45 @@ func TestUsersPageNamesALiveTestPairOnce(t *testing.T) {
 			t.Errorf("pair listed twice in:\n%s", body)
 		}
 		has(t, body, "Alpha")
+	})
+}
+
+func TestUserManagePage(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		e.seedApp("shop")
+		admin := e.roleClient("admin")
+		ops, _ := e.seedUser("ops@example.com", "operator", true)
+		body := e.pageOK(admin, "/dashboard/users/"+ops)
+		has(t, body, "ops@example.com", "Save role", "Save access", "Sign out everywhere", "Danger zone", "Disable user", "Shop")
+		if r, _ := e.get(admin, "/dashboard/users/usr_nope"); r.StatusCode != 404 {
+			t.Errorf("unknown user = %d", r.StatusCode)
+		}
+		tok := csrfOfPage(t, e, admin)
+		for path, form := range map[string]url.Values{
+			"role":            {"role": {"viewer"}},
+			"disable":         {"action": {"disable"}},
+			"sessions/revoke": {},
+		} {
+			form.Set("csrf", tok)
+			r, _ := e.post(admin, "/dashboard/users/"+ops+"/"+path, form)
+			if loc := r.Header.Get("Location"); r.StatusCode != 303 || !strings.HasPrefix(loc, "/dashboard/users/"+ops+"?n=") {
+				t.Errorf("%s: %d -> %q", path, r.StatusCode, loc)
+			}
+		}
+		// A failed post shows the error on the user's page.
+		r, body := e.post(admin, "/dashboard/users/"+ops+"/role", url.Values{"csrf": {tok}, "role": {"nonesuch"}})
+		if r.StatusCode != 400 {
+			t.Fatalf("bad role = %d", r.StatusCode)
+		}
+		has(t, body, "Unknown role.", "Save role")
+		// Your own page is read-only.
+		lacks(t, e.pageOK(admin, "/dashboard/users/usr_admin"), "Save role", "Disable user")
+		// A scoped user cannot open it.
+		a := e.seedApp("scoped")
+		sc := e.scopedTo("sc@example.com", "operator", a.ID, a.TwinID)
+		if r, _ := e.get(sc, "/dashboard/users/"+ops); r.StatusCode != 403 {
+			t.Errorf("scoped = %d", r.StatusCode)
+		}
 	})
 }
