@@ -1438,7 +1438,7 @@ func addressLines(b store.Billing) []string {
 	if street := join(", ", b.Line1, b.Line2); street != "" {
 		out = append(out, street)
 	}
-	if place := join(", ", b.City, join(" ", b.StateCode, b.PostalCode), b.Country); place != "" {
+	if place := join(", ", b.City, join(" ", b.StateCode, b.PostalCode), countryName(strings.TrimSpace(b.Country))); place != "" {
 		out = append(out, place)
 	}
 	return out

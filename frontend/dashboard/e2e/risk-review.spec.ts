@@ -26,7 +26,7 @@ test("the payments list badge opens the risk modal", async ({ page }) => {
       await pill.evaluate(read, property),
     );
   }
-  await expect(dialog).toContainText("Testville, Sample State, US");
+  await expect(dialog).toContainText("Testville, Sample State, United States");
   await expect(dialog).toContainText("203.0.113.24");
   await expect(dialog).toContainText("Reported by Whop");
   // Readable in the app's theme: the same green as the Succeeded status pill.
@@ -54,7 +54,7 @@ test("the payment page shows the risk review in its panel, the score in its head
 
   await expect(page.locator(".pt-hchip").filter({ hasText: "Risk" })).toContainText("19 Low");
   const panel = page.locator(".pt-risk");
-  await expect(panel).toContainText("Testville, Sample State, US");
+  await expect(panel).toContainText("Testville, Sample State, United States");
   await expect(panel).toContainText("203.0.113.24");
   await expect(panel).toContainText("No match");
   await expect(panel).toContainText("Not verified");
