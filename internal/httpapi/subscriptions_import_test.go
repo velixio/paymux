@@ -133,3 +133,31 @@ func TestImportEndpoint(t *testing.T) {
 		}
 	})
 }
+
+// The import is gated exactly like creating a subscription: the route's scope
+// (subscriptions:write) and then the permission it implies (payment.create).
+func TestImportIsGatedLikeCreateSubscription(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		f := newSubFixtureWith(t, db, func(context.Context, string) (connector.Connector, error) { return storeFake{}, nil })
+		keys := map[string]struct {
+			key     string
+			allowed bool
+		}{
+			"unrestricted":        {f.liveKey, true},
+			"subscriptions:write": {f.scopedKey("live", authz.ScopeSubscriptionsWrite), true},
+			"payments:write":      {f.scopedKey("live", authz.ScopePaymentsWrite), false},
+			"subscriptions:read":  {f.scopedKey("live", authz.ScopeSubscriptionsRead), false},
+			"refunds:write":       {f.scopedKey("live", authz.ScopeRefundsWrite), false},
+		}
+		for name, k := range keys {
+			create := f.do("POST", "/v1/subscriptions", k.key, map[string]any{})
+			imp := f.do("POST", "/v1/subscriptions/import", k.key, map[string]any{})
+			if create.status != imp.status || create.errType(t) != imp.errType(t) {
+				t.Errorf("%s: create answers %d %s, import %d %s", name, create.status, create.errType(t), imp.status, imp.errType(t))
+			}
+			if denied := imp.status == 403; denied == k.allowed {
+				t.Errorf("%s: import answered %d, allowed=%v", name, imp.status, k.allowed)
+			}
+		}
+	})
+}

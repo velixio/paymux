@@ -360,6 +360,11 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/RefundConflict"
+        "422":
+          description: "`refund_made_by_store`: the payment was taken by an app store (the App Store), which makes its refunds; Paymux books them from the store's notifications."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/refunds/{id}:
     get:
       operationId: getRefund
@@ -728,6 +733,11 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
           $ref: "#/components/responses/SubscriptionUnprocessable"
+        "502":
+          description: "`provider_unavailable`: the store could not confirm the purchase. Retry with the same `Idempotency-Key`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/subscriptions/{id}:
     get:
       operationId: getSubscription
@@ -1155,7 +1165,13 @@ components:
                 - amount_exceeds_mandate_limit
                 - unsupported
                 - provider_rejected
-                - provider_rejected
+                - account_mismatch
+                - already_attached
+                - environment_mismatch
+                - invalid_transaction
+                - refund_made_by_store
+                - not_crypto
+                - coin_refused
                 - internal
             message: { type: string }
             request_id:
