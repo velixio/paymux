@@ -382,6 +382,7 @@ type Info struct {
 	DisplayName              string           `json:"display_name"`
 	Capabilities             []Capability     `json:"capabilities"`
 	ReportsPaymentRisk       bool             `json:"reports_payment_risk,omitempty"`
+	StoreBilled              bool             `json:"store_billed,omitempty"`
 	WebhookEvents            []string         `json:"webhook_events,omitempty"`
 	ConfigSchema             json.RawMessage  `json:"config_schema"`
 	Currencies               []string         `json:"currencies"`
@@ -472,6 +473,8 @@ func (m *MemKV) Delete(_ context.Context, key string) error
 func (m *MemKV) Get(_ context.Context, key string) ([]byte, bool, error)
 
 func (m *MemKV) Set(_ context.Context, key string, val []byte, ttl time.Duration) error
+
+type ModeChecker interface{ CheckMode(mode string) error }
 
 type NextAction struct {
 	Kind      NextActionKind    `json:"kind"`
@@ -788,14 +791,16 @@ type SubscriptionRequest struct {
 }
 
 type SubscriptionSnapshot struct {
-	ProviderSubscriptionID string `json:"provider_subscription_id"`
-	ProviderRef            string `json:"provider_ref,omitempty"`
-	Status                 string `json:"status"`
-	RawStatus              string `json:"raw_status"`
-	Amount                 int64  `json:"amount"`
-	Currency               string `json:"currency"`
-	CurrentPeriodStart     int64  `json:"current_period_start,omitempty"`
-	CurrentPeriodEnd       int64  `json:"current_period_end,omitempty"`
+	ProviderSubscriptionID string            `json:"provider_subscription_id"`
+	ProviderRef            string            `json:"provider_ref,omitempty"`
+	Status                 string            `json:"status"`
+	RawStatus              string            `json:"raw_status"`
+	Amount                 int64             `json:"amount"`
+	Currency               string            `json:"currency"`
+	CurrentPeriodStart     int64             `json:"current_period_start,omitempty"`
+	CurrentPeriodEnd       int64             `json:"current_period_end,omitempty"`
+	CancelAtPeriodEnd      *bool             `json:"cancel_at_period_end,omitempty"`
+	Details                map[string]string `json:"details,omitempty"`
 }
 
 type TimeRange struct {

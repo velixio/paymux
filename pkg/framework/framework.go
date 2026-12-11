@@ -27,6 +27,7 @@ import (
 
 	// The built-in connectors, the same set as the paymux binary
 	// (cmd/paymux/connectors.go; TestFrameworkHasEveryBuiltInConnector).
+	_ "github.com/velixio/paymux/connectors/appstore"
 	_ "github.com/velixio/paymux/connectors/cashfree"
 	_ "github.com/velixio/paymux/connectors/paddle"
 	_ "github.com/velixio/paymux/connectors/payu"

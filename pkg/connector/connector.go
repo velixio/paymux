@@ -123,6 +123,15 @@ type ConnectionTester interface {
 	TestConnection(ctx context.Context) error
 }
 
+// ModeChecker is optional. A connector whose account config says which system
+// it talks to (the App Store's Production or Sandbox) implements it so Paymux
+// can refuse an account whose mode ("test" or "live") does not match. It is
+// asked when an account is created or its config changes; the error text is
+// shown to the operator.
+type ModeChecker interface {
+	CheckMode(mode string) error
+}
+
 // ProviderWebhookConfig describes the inbound endpoint Paymux wants a
 // provider to call. Event selection and provider API details belong to the
 // connector.
