@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/checkout"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/core/state"
@@ -543,6 +544,36 @@ func (s *Service) onSubscription(ctx context.Context, accountID string, snap con
 // cancel-at-period-end flag and its details. A status change saves them with
 // its own event; when only they changed, subscription.updated is emitted.
 func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
+	from := sub.Status
+	if err := s.mirrorProviderStatus(ctx, tx, sub, snap); err != nil || sub.Status == from {
+		return err
+	}
+	return s.auditProviderUpdate(ctx, tx, *sub, from)
+}
+
+// auditProviderUpdate records subscription.provider_update for a status change
+// the store made (spec section 11), in the transaction that applies it. The
+// provider is the actor and the subscription the target; neither the account
+// token nor anything the store signed is in the entry. Only store-billed
+// connectors are audited so.
+func (s *Service) auditProviderUpdate(ctx context.Context, tx store.Tx, sub store.Subscription, from string) error {
+	pa, err := store.GetProviderAccount(ctx, tx, sub.ProviderAccountID)
+	if err != nil {
+		return mapNotFound(err, "provider account")
+	}
+	if _, info, ok := connector.Lookup(pa.Connector); !ok || !info.StoreBilled {
+		return nil
+	}
+	after := map[string]any{"status": sub.Status, "connector": pa.Connector, "provider_account_id": pa.ID,
+		"original_transaction_id": sub.ProviderSubscriptionID, "cancel_at_period_end": sub.CancelAtPeriodEnd}
+	if reason := sub.ProviderInfo["end_reason"]; reason != "" && sub.Status == string(state.SubEnded) {
+		after["end_reason"] = reason
+	}
+	return audit.Record(ctx, tx, audit.Entry{OrgID: sub.OrgID, Actor: audit.Actor{Type: audit.ActorSystem, ID: "provider:" + pa.ID},
+		Action: "subscription.provider_update", Target: sub.ID, Before: map[string]any{"status": from}, After: after})
+}
+
+func (s *Service) mirrorProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
 	if terminal(sub.Status) {
 		ok, err := s.reactivates(ctx, tx, sub, snap)
 		if err != nil || !ok {
