@@ -84,12 +84,7 @@ func runUser(ctx context.Context, args []string, env func(string) (string, bool)
 		if err != nil {
 			return fail(err)
 		}
-		token, err := users.IssueEnrolmentToken(ctx, u.ID)
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Fprintf(stdout, "created %s %s (%s)\nEnrolment code (shown once; give it to them with the password): %s\n"+
-			"At first login they enter it to set up two-factor authentication. It works once, for 7 days.\n", u.Role, u.Email, u.ID, token)
+		fmt.Fprintf(stdout, "created %s %s (%s)\nAt first sign-in they scan a QR code with an authenticator app to set up two-factor authentication.\n", u.Role, u.Email, u.ID)
 		return 0
 	}
 	if cmd == "remove-pin" {
@@ -107,16 +102,7 @@ func runUser(ctx context.Context, args []string, env func(string) (string, bool)
 	} else if err != nil {
 		return fail(err)
 	}
-	row, err := db.UserByEmail(ctx, *email)
-	if err != nil {
-		return fail(err)
-	}
-	token, err := users.IssueEnrolmentToken(ctx, row.ID)
-	if err != nil {
-		return fail(err)
-	}
-	fmt.Fprintf(stdout, "two-factor authentication reset for %s; they were signed out and will enrol again at next login.\n"+
-		"Enrolment code (shown once; it works once, for 7 days): %s\n", strings.ToLower(strings.TrimSpace(*email)), token)
+	fmt.Fprintf(stdout, "two-factor authentication reset for %s; they were signed out and set up a new authenticator at their next sign-in.\n", strings.ToLower(strings.TrimSpace(*email)))
 	return 0
 }
 

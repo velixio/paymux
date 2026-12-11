@@ -217,6 +217,8 @@ func (e *env) seedUser(email, role string, enrolled bool) (id, secret string) {
 		if _, err := e.db.AdvanceTOTPStep(ctx, id, 0); err != nil { // confirmed long ago
 			e.t.Fatal(err)
 		}
+	} else if err := e.users().OpenTOTPSetup(ctx, id); err != nil { // as creating the user does
+		e.t.Fatal(err)
 	}
 	return id, secret
 }
@@ -575,7 +577,7 @@ func TestAdminManagesUsers(t *testing.T) {
 		tok := e.authedCSRF(e.c)
 
 		r, body := e.post(e.c, "/dashboard/users", url.Values{"email": {"New.Person@Example.com"}, "role": {"operator"}, "password": {goodPW}, "csrf": {tok}})
-		if r.StatusCode != 200 || !enrolCodeRE.MatchString(body) { // the page shows the enrolment code once
+		if r.StatusCode != 303 {
 			t.Fatalf("create: %d\n%s", r.StatusCode, body)
 		}
 		u, err := db.UserByEmail(ctx, "new.person@example.com")
@@ -644,7 +646,6 @@ func TestFirstLoginEnrolsTOTP(t *testing.T) {
 		if resp.StatusCode != 303 {
 			t.Fatalf("password step %d", resp.StatusCode)
 		}
-		e.enterEnrolmentCode(e.c, id)
 		_, page := e.get(e.c, "/dashboard/login/totp")
 		uriRE := regexp.MustCompile(`otpauth://totp/[^<"\s]+`)
 		secRE := regexp.MustCompile(`<code id="totp-secret">([A-Z2-7]+)</code>`)
@@ -826,17 +827,3 @@ func (m *recMailer) Send(_ context.Context, msg notify.Message) error {
 }
 
 func (m *recMailer) count() int { m.mu.Lock(); defer m.mu.Unlock(); return len(m.sent) }
-
-// enterEnrolmentCode issues the user an enrolment code and enters it on the
-// pending sign-in of c, which opens the enrolment.
-func (e *env) enterEnrolmentCode(c *http.Client, userID string) {
-	e.t.Helper()
-	code, err := e.users().IssueEnrolmentToken(ctx, userID)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	_, page := e.get(c, "/dashboard/login/totp")
-	if r, body := e.post(c, "/dashboard/login/totp", url.Values{"enrol_code": {code}, "csrf": {csrfOf(e.t, page)}}); r.StatusCode != 200 || !strings.Contains(body, "totp-secret") {
-		e.t.Fatalf("enrolment code: %d\n%s", r.StatusCode, body)
-	}
-}

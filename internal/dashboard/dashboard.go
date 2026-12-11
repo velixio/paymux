@@ -176,6 +176,7 @@ type Dashboard struct {
 	attempts         *limiter // login attempts per address and minute, counted before any hashing
 	budgets          *ticketBudgets
 	pending          pendingWrites // writes refused for a stale sign-in, applied once it is confirmed
+	newTOTP          newTOTPs      // new authenticator secrets waiting for their first code
 
 	preKey, ticketKey, modeKey, oidcKey []byte
 	secure                              bool
@@ -286,7 +287,7 @@ func (d *Dashboard) routes() {
 	m.HandleFunc("POST "+prefix+"/users", d.authed(authz.UserManage, d.orgWide(d.recent(d.userCreate))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/apps", d.authed(authz.UserManage, d.orgWide(d.recent(d.userApps))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/role", d.authed(authz.UserManage, d.orgWide(d.recent(d.userRole))))
-	m.HandleFunc("POST "+prefix+"/users/{id}/enrolment", d.authed(authz.UserManage, d.orgWide(d.recent(d.userEnrolment))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/reset-2fa", d.authed(authz.UserManage, d.orgWide(d.recent(d.userReset2FA))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/sso-link", d.authed(authz.UserManage, d.orgWide(d.recent(d.userSSOLink))))
 	m.HandleFunc("POST "+prefix+"/users/{id}/disable", d.authed(authz.UserManage, d.orgWide(d.recent(d.userDisable))))
 
@@ -366,6 +367,14 @@ type view struct {
 	UserHasTheme bool // the user's own choice is set and still usable
 	// HasSigninPIN: the account page offers to remove the sign-in PIN.
 	HasSigninPIN bool
+	// TOTPOn: the signed-in user has two-factor sign-in set up (account pages).
+	TOTPOn bool
+	// SetupClosed: the user has no second factor and the window to set one up
+	// has passed; an admin has to reset it.
+	SetupClosed bool
+	// TOTPInfo and TOTPAction: a user's second factor on their page, and the
+	// admin's button for it ("" when only the CLI may reset it).
+	TOTPInfo, TOTPAction string
 
 	AppName, LogoURL, Accent string
 
@@ -391,9 +400,6 @@ type view struct {
 	SetupSignedIn                 bool
 	// totp
 	Enrol               bool
-	NeedEnrolCode       bool   // the enrolment page asks for the admin-issued code first
-	EnrolCode           string // a code just issued, shown once
-	EnrolFor            string
 	TOTPSecret, TOTPURI string
 	// TOTPQRPath and TOTPQRBox draw the setup link as a QR code (empty when
 	// it could not be encoded: the key and link are still shown).

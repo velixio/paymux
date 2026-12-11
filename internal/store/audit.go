@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"strings"
 	"time"
 )
 
@@ -48,6 +51,31 @@ func ListAudit(ctx context.Context, q Queryer, orgID, action string, limit int) 
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// LatestAuditFor is the newest audit row of an org about target with one of
+// the actions; ok is false when there is none.
+func LatestAuditFor(ctx context.Context, q Queryer, orgID, target string, actions ...string) (r AuditRow, ok bool, err error) {
+	if len(actions) == 0 {
+		return r, false, nil
+	}
+	query := `SELECT id, org_id, actor_type, COALESCE(actor_id,''), action, COALESCE(target,''),
+		COALESCE(before,''), COALESCE(after,''), COALESCE(ip,''), at FROM audit_log WHERE org_id = ? AND target = ? AND action IN (?` +
+		strings.Repeat(", ?", len(actions)-1) + `) ORDER BY at DESC, id DESC LIMIT 1`
+	args := []any{orgID, target}
+	for _, a := range actions {
+		args = append(args, a)
+	}
+	var at int64
+	err = q.QueryRowContext(ctx, query, args...).Scan(&r.ID, &r.OrgID, &r.ActorType, &r.ActorID, &r.Action, &r.Target, &r.Before, &r.After, &r.IP, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AuditRow{}, false, nil
+	}
+	if err != nil {
+		return AuditRow{}, false, err
+	}
+	r.At = fromMS(at)
+	return r, true, nil
 }
 
 // PurgeAudit deletes up to limit audit rows of an org older than before and

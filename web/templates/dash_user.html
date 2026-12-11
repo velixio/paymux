@@ -19,10 +19,6 @@
 </div>
 {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
 {{with $.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-{{if $.EnrolCode}}<div class="notice" role="status" data-once>
-<p>Enrolment code for {{$.EnrolFor}}. It is shown only now; give it to them with the password. At their first sign-in they enter it, then scan a QR code with an authenticator app. It works once, for 7 days.</p>
-<p><code id="enrolment-code">{{$.EnrolCode}}</code></p>
-</div>{{end}}
 {{if .IsSelf}}
 <section class="settings-panel">
 <h2>Your account</h2>
@@ -95,10 +91,10 @@
 
 <section class="settings-panel" id="account">
 <h2>Account</h2>
-{{if not .Enrolled}}<div class="action-row">
-<div><strong>Two-factor setup</strong><small>A new one-time code for setting up two-factor sign-in. Signs the user out.</small></div>
-<form method="post" action="/dashboard/users/{{.ID}}/enrolment"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Enrolment code</button></form>
-</div>{{end}}
+<div class="action-row">
+<div><strong>Two-factor sign-in</strong><small>{{$.TOTPInfo}} {{if eq .Role "admin"}}An admin's two-factor sign-in can only be reset from the command line: <code>paymux user reset-2fa</code>.{{else if .Enrolled}}Reset it for a lost or replaced phone: signs the user out; they scan a new QR code at their next sign-in.{{end}}</small></div>
+{{with $.TOTPAction}}<form method="post" action="/dashboard/users/{{$.Managed.ID}}/reset-2fa"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">{{.}}</button></form>{{end}}
+</div>
 {{if $.SSO}}<div class="action-row">
 <div><strong>Single sign-on</strong><small>Lets this account sign in through the identity provider, once.</small></div>
 <form method="post" action="/dashboard/users/{{.ID}}/sso-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Allow SSO</button></form>

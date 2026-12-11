@@ -2,8 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -38,7 +36,18 @@ type Users struct {
 	Now func() time.Time
 }
 
-// Create adds a user with a password. The user enrols TOTP at first login.
+// TOTPSetupWindow is how long after an admin creates or resets a user that
+// user may set up two-factor sign-in. A password found later, on an account
+// nobody finished setting up, is not enough to attach an authenticator.
+const TOTPSetupWindow = 72 * time.Hour
+
+// OpenTOTPSetup starts the user's setup window now.
+func (u Users) OpenTOTPSetup(ctx context.Context, userID string) error {
+	return u.DB.OpenTOTPSetup(ctx, userID, u.now().Add(TOTPSetupWindow))
+}
+
+// Create adds a user with a password. The user sets up two-factor sign-in at
+// first login, within TOTPSetupWindow.
 func (u Users) Create(ctx context.Context, email, role, password string) (store.UserRow, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
@@ -66,13 +75,11 @@ func (u Users) Create(ctx context.Context, email, role, password string) (store.
 	} else if err != nil {
 		return store.UserRow{}, err
 	}
+	if err := u.OpenTOTPSetup(ctx, row.ID); err != nil {
+		return store.UserRow{}, err
+	}
 	return row, nil
 }
-
-const (
-	enrolmentTTL    = 7 * 24 * time.Hour // how long an issued enrolment code can be used
-	enrolmentWindow = 30 * time.Minute   // how long the secret stays visible after the code was entered
-)
 
 func (u Users) now() time.Time {
 	if u.Now != nil {
@@ -81,43 +88,17 @@ func (u Users) now() time.Time {
 	return time.Now()
 }
 
-// hashEnrolmentCode is how a code is stored and compared: case and spacing do
-// not matter to the person typing it.
-func hashEnrolmentCode(code string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.Join(strings.Fields(code), ""))))
-	return hex.EncodeToString(sum[:])
-}
-
-// IssueEnrolmentToken makes a one-time code that lets the user set up
-// two-factor sign-in, replacing any earlier one. The code is returned once;
-// only its hash is kept.
-func (u Users) IssueEnrolmentToken(ctx context.Context, userID string) (string, error) {
-	code := newSetupToken() // 24 random letters in groups, about 112 bits
-	if err := u.DB.SetEnrolmentToken(ctx, userID, hashEnrolmentCode(code), u.now().Add(enrolmentTTL)); err != nil {
-		return "", err
-	}
-	return code, nil
-}
-
-// AuthoriseEnrolment issues a code and uses it at once, for a person who has
-// just proved themselves some other way (first-run setup).
-func (u Users) AuthoriseEnrolment(ctx context.Context, userID string) error {
-	code, err := u.IssueEnrolmentToken(ctx, userID)
-	if err != nil {
-		return err
-	}
-	_, err = u.DB.UnlockEnrolment(ctx, userID, hashEnrolmentCode(code), u.now(), enrolmentWindow)
-	return err
-}
-
-// ResetTOTP clears a user's second factor and signs them out everywhere, so
-// they enrol a new authenticator at next login.
+// ResetTOTP clears a user's second factor, signs them out everywhere and opens
+// a new setup window, so they enrol a new authenticator at next login.
 func (u Users) ResetTOTP(ctx context.Context, email string) error {
 	row, err := u.DB.UserByEmail(ctx, email)
 	if err != nil {
 		return err
 	}
 	if err := u.DB.ResetUserTOTP(ctx, row.ID); err != nil {
+		return err
+	}
+	if err := u.OpenTOTPSetup(ctx, row.ID); err != nil {
 		return err
 	}
 	return u.DB.DeleteUserSessions(ctx, row.ID)

@@ -39,7 +39,9 @@ test("a user limited to an app manages its webhooks on the Webhooks page", async
   await page.locator('select[name="role"]').selectOption("hooks");
   await page.locator('input[name="password"]').fill("a-long-enough-password");
   await page.getByRole("button", { name: "Create user" }).click();
-  await expect(page.locator("#enrolment-code")).toBeVisible();
+  await expect(
+    page.getByText("They will set up two-factor authentication"),
+  ).toBeVisible();
   await page.goto("/dashboard/users");
   const href = await page
     .getByRole("row", { name: /hooks@example.com/ })

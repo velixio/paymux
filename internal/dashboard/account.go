@@ -32,7 +32,8 @@ type sessionRow struct {
 // confirm with the password and the authenticator code and comes back; a
 // refused form post is kept and applied once that is done. The
 // closed list of such actions: creating and rotating API keys; creating users,
-// changing roles, issuing enrolment codes and allowing single sign-on for an
+// changing roles, resetting another user's two-factor sign-in, changing
+// your own authenticator and allowing single sign-on for an
 // account; creating, changing and connecting provider accounts; adding webhook
 // endpoints and domains; changing org, app, appearance, branding, tax and
 // exchange-rate settings.
@@ -172,6 +173,7 @@ func (d *Dashboard) renderAccount(w http.ResponseWriter, r *http.Request, s *ses
 			Location: d.o.Geo.Locate(x.IP), LastAgo: ago(d.o.Now(), x.LastSeenAt)})
 	}
 	v.HasSigninPIN = s.User.SigninPINEnc != nil
+	v.TOTPOn = s.User.TOTPLastStep >= 0
 	v.OrgThemeName = d.orgDashboardTheme(r.Context())
 	own := d.userTheme(r.Context(), s.User.ID)
 	for _, ti := range d.installedThemes() {
@@ -216,6 +218,7 @@ var accountNotices = map[string]string{
 	"theme":       "Your theme was saved.",
 	"pin":         "Your sign-in PIN was saved.",
 	"pin_removed": "Your sign-in PIN was removed.",
+	"totp":        "Your new authenticator is set up. The old one no longer works, and your other sessions were signed out.",
 }
 
 func (d *Dashboard) sessionRevoke(w http.ResponseWriter, r *http.Request, s *session) {
@@ -339,6 +342,8 @@ func (d *Dashboard) accountRoutes() {
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/account", d.authed(selfOnly, d.accountPage))
 	m.HandleFunc("POST "+prefix+"/account/theme", d.authed(selfOnly, d.accountThemeSet))
+	m.HandleFunc("GET "+prefix+"/account/2fa", d.authed(selfOnly, d.recent(d.accountTOTPPage)))
+	m.HandleFunc("POST "+prefix+"/account/2fa", d.authed(selfOnly, d.recent(d.accountTOTPSubmit)))
 	m.HandleFunc("POST "+prefix+"/account/password", d.authed(selfOnly, d.passwordChange))
 	m.HandleFunc("POST "+prefix+"/account/signin-pin", d.authed(selfOnly, d.recent(d.signinPINSet)))
 	m.HandleFunc("POST "+prefix+"/account/signin-pin/remove", d.authed(selfOnly, d.recent(d.signinPINRemove)))

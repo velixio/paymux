@@ -1,0 +1,24 @@
+{{define "title"}}Two-factor authentication - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>{{if .TOTPOn}}Change your authenticator{{else}}Set up two-factor sign-in{{end}}</h1>
+<p class="muted">{{if .TOTPOn}}Your current authenticator keeps working until you confirm a code from the new one. Then the old one stops working and your other sessions are signed out.{{else}}Every sign-in will ask for a code from your authenticator app as well as your password.{{end}}</p>
+<ol class="totp-steps" data-once>
+<li><strong>Open an authenticator app</strong><span class="muted">Google Authenticator, Microsoft Authenticator, Authy, 1Password or similar.</span></li>
+<li><strong>Scan this QR code</strong>
+{{if .TOTPQRPath}}<div class="totp-qr"><svg viewBox="0 0 {{.TOTPQRBox}} {{.TOTPQRBox}}" width="200" height="200" role="img" aria-label="QR code for your authenticator app"><rect width="{{.TOTPQRBox}}" height="{{.TOTPQRBox}}" fill="#fff"/><path d="{{.TOTPQRPath}}" fill="#000"/></svg></div>{{end}}
+<details class="totp-manual"><summary>Can't scan it? Enter the key by hand</summary>
+<p>Secret key<br><code id="totp-secret">{{.TOTPSecret}}</code></p>
+<p>Setup link (opens the app on this device)<br><a href="{{.TOTPURI}}"><code class="wrap" id="totp-uri">{{.TOTPURI}}</code></a></p>
+</details></li>
+<li><strong>Enter the 6-digit code the new app shows</strong>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/dashboard/account/2fa" class="totp-confirm">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input class="field totp-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" placeholder="123456" required autofocus aria-label="6-digit code">
+<button class="btn" type="submit">Confirm</button>
+</form></li>
+</ol>
+<p><a href="/dashboard/account">Cancel</a></p>
+{{template "dash_close" .}}{{end}}

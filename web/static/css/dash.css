@@ -3544,6 +3544,13 @@ button.risk-close {
 .totp-manual code {
   overflow-wrap: anywhere;
 }
+.totp-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+}
 .totp-code {
   max-width: 220px;
   font-size: 1.25rem;

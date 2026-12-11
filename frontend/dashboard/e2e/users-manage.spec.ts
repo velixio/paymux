@@ -35,7 +35,9 @@ test("an admin manages a user from their own page: role, app access, disable", a
   await page.locator('select[name="role"]').selectOption("operator");
   await page.locator('input[name="password"]').fill("a-long-enough-password");
   await page.getByRole("button", { name: "Create user" }).click();
-  await expect(page.locator("#enrolment-code")).toBeVisible();
+  await expect(
+    page.getByText("They will set up two-factor authentication"),
+  ).toBeVisible();
   await page.goto("/dashboard/users");
   await shoot(page, "users-list");
 
@@ -97,7 +99,9 @@ test("an admin sees where a user is signed in and ends one session", async ({
   await page.locator('select[name="role"]').selectOption("viewer");
   await page.locator('input[name="password"]').fill("a-long-enough-password");
   await page.getByRole("button", { name: "Create user" }).click();
-  await expect(page.locator("#enrolment-code")).toBeVisible();
+  await expect(
+    page.getByText("They will set up two-factor authentication"),
+  ).toBeVisible();
 
   // The user signs in from another network.
   const ctx = await browser.newContext({
@@ -139,4 +143,24 @@ test("an admin sees where a user is signed in and ends one session", async ({
   await user.goto("/dashboard/overview");
   await expect(user).toHaveURL(/\/dashboard\/login/);
   await ctx.close();
+});
+
+test("you set up or change your own authenticator from the account page", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto("/dashboard/account");
+  await page.getByRole("link", { name: /Set up|Change authenticator/ }).click();
+  await page.waitForURL(/\/dashboard\/account\/2fa$/);
+  await expect(
+    page.getByRole("img", { name: "QR code for your authenticator app" }),
+  ).toBeVisible();
+  await page.getByText("Can't scan it?").click();
+  await expect(page.locator("#totp-secret")).toHaveText(/^[A-Z2-7]{16,}$/);
+  await shoot(page, "account-2fa");
+
+  // A wrong code keeps the old authenticator and says so.
+  await page.getByLabel("6-digit code").fill("000000");
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText(/Invalid code/)).toBeVisible();
 });

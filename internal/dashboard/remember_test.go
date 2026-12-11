@@ -175,13 +175,11 @@ func TestTheRememberChoiceCannotBeChangedAfterThePasswordStep(t *testing.T) {
 func TestRememberMeSurvivesFirstTimeTwoFactorEnrolment(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		id, _ := e.seedUser("newbie@example.com", "viewer", false)
+		e.seedUser("newbie@example.com", "viewer", false)
 		c := e.client()
 		_, page := e.get(c, "/dashboard/login")
 		e.post(c, "/dashboard/login", url.Values{"email": {"newbie@example.com"}, "password": {goodPW}, "csrf": {csrfOf(t, page)}, "remember": {"1"}})
-		code, _ := e.users().IssueEnrolmentToken(ctx, id)
-		_, page = e.get(c, "/dashboard/login/totp")
-		_, body := e.post(c, "/dashboard/login/totp", url.Values{"enrol_code": {code}, "csrf": {csrfOf(t, page)}})
+		_, body := e.get(c, "/dashboard/login/totp")
 		m := regexp.MustCompile(`<code id="totp-secret">([A-Z2-7]+)</code>`).FindStringSubmatch(body)
 		if m == nil {
 			t.Fatalf("no secret:\n%s", body)
