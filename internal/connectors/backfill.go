@@ -26,7 +26,8 @@ const (
 
 	backfillFirstWindow = 7 * 24 * time.Hour // the first run looks this far back
 	backfillOverlap     = time.Hour          // each run re-reads this much of the last one
-	backfillTimeout     = 4 * time.Minute    // for one account: under the job lease (5 minutes by default)
+	backfillTimeout     = 2 * time.Minute    // for one account
+	backfillJobTimeout  = 4 * time.Minute    // for the whole job: under the job lease (jobs.DefaultLease); the cursor resumes the rest next hour
 	backfillSkipAfter   = 24                 // an item failing this many runs in a row is given up
 	backfillSkippedKeep = 48 * time.Hour     // how long a given-up item is remembered (the overlap is an hour)
 	backfillAlertAfter  = 3                  // consecutive failed runs
@@ -59,6 +60,9 @@ func (s *Service) RegisterBackfill(q *jobs.Queue, ing Ingester) error {
 // never stops the others: it is counted, and the third in a row raises
 // provider.backfill_failed once.
 func (s *Service) BackfillEvents(ctx context.Context, ing Ingester) error {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, backfillJobTimeout)
+	defer cancel()
 	var accounts []store.ProviderAccount
 	if err := s.o.DB.Read(ctx, func(q store.Querier) (err error) {
 		accounts, err = store.ListActiveProviderAccounts(ctx, q)
@@ -82,8 +86,12 @@ func (s *Service) BackfillEvents(ctx context.Context, ing Ingester) error {
 		actx, cancel := context.WithTimeout(ctx, backfillTimeout)
 		bad, err := s.backfillSafely(actx, pa, bf, ing)
 		cancel()
+		if parent.Err() != nil {
+			return parent.Err()
+		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			s.o.Logger.Warn("connectors: backfill ran out of time; the rest resumes at the next run", "provider_account", pa.ID)
+			return nil // the cursor kept what went through
 		}
 		s.noteBackfill(ctx, pa, err, bad)
 	}

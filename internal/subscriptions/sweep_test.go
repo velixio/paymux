@@ -33,9 +33,16 @@ func TestAppStoreStatusSweepAppliesTheStoresAnswer(t *testing.T) {
 		expired := map[string]any{"autoRenewStatus": 0, "expirationIntent": 1, "expiresDate": asNow.Add(-2 * time.Hour).UnixMilli()}
 		w.truth(2, map[string]any{"expiresDate": asNow.Add(-2 * time.Hour).UnixMilli()}, expired)
 
+		if err := w.subs.RegisterStatusSweep(w.q); err != nil {
+			t.Fatal(err)
+		}
 		if err := w.subs.StatusSweep(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if got := w.sub(sub.ID); got.Status != "active" {
+			t.Fatalf("the sweep asked the store itself instead of queueing: %s", got.Status)
+		}
+		w.runJobs()
 		got := w.sub(sub.ID)
 		if got.Status != "ended" || w.eventCount("subscription.ended") != 1 {
 			t.Fatalf("after the sweep: %s, events %v", got.Status, w.events)
@@ -44,8 +51,12 @@ func TestAppStoreStatusSweepAppliesTheStoresAnswer(t *testing.T) {
 			t.Errorf("%d provider_update audit rows", n)
 		}
 		// Nothing left to sweep.
-		if err := w.subs.StatusSweep(ctx); err != nil || w.eventCount("subscription.ended") != 1 {
-			t.Errorf("second sweep: %v, events %v", err, w.events)
+		if err := w.subs.StatusSweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		w.runJobs()
+		if w.eventCount("subscription.ended") != 1 {
+			t.Errorf("second sweep: events %v", w.events)
 		}
 	})
 }
@@ -138,8 +149,21 @@ func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
 		canceled := add("pa_sw2", "ps_canceled", "canceled", overdue)
 		other := add("pa_managed", "ps_other", "active", overdue) // razorpay: not store-billed
 
+		if err := subs.RegisterStatusSweep(e.q); err != nil {
+			t.Fatal(err)
+		}
 		if err := subs.StatusSweep(ctx); err != nil {
-			t.Fatalf("a panic in one account ended the sweep: %v", err)
+			t.Fatal(err)
+		}
+		if len(asked) != 0 {
+			t.Fatalf("the sweep asked the store itself: %v", asked)
+		}
+		for i := 0; i < 20; i++ { // a panicking job fails alone; the others complete
+			if n, err := e.q.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			} else if n == 0 {
+				break
+			}
 		}
 		status := func(id string) string { return e.sub(id).Status }
 		if status(good) != "ended" || status(pastDue) != "ended" {
@@ -161,6 +185,13 @@ func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
 			t.Errorf("a connector that is not store-billed was touched: %v", built)
 		}
 	})
+}
+
+// The sweep must not outlive the job lease, or a second worker takes it.
+func TestStatusSweepTimeoutIsUnderTheJobLease(t *testing.T) {
+	if subscriptions.StatusSweepTimeout >= jobs.DefaultLease {
+		t.Fatalf("sweep timeout %v is not under the job lease %v", subscriptions.StatusSweepTimeout, jobs.DefaultLease)
+	}
 }
 
 func TestStatusSweepIsScheduledDaily(t *testing.T) {

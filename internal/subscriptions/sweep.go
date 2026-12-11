@@ -3,6 +3,7 @@ package subscriptions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -12,11 +13,18 @@ import (
 )
 
 const (
-	// JobStatusSweep is the daily job that asks a store about the
-	// subscriptions whose period has ended (spec section 8).
+	// JobStatusSweep is the daily job that finds the subscriptions whose period
+	// has ended (spec section 8) and queues one JobStatusSweepOne for each.
 	JobStatusSweep = "subscriptions.status_sweep"
-	// StatusSweepEvery is how often it runs.
+	// JobStatusSweepOne asks the store about one subscription.
+	JobStatusSweepOne = "subscriptions.status_sweep_one"
+	// StatusSweepEvery is how often the sweep runs.
 	StatusSweepEvery = 24 * time.Hour
+	// StatusSweepTimeout bounds each sweep job (the listing, or one store call
+	// and its apply). It is well under the job lease (jobs.DefaultLease), and
+	// because the store is asked one subscription per job, the queue serves
+	// other connectors' jobs in between.
+	StatusSweepTimeout = time.Minute
 	// statusSweepGrace is how long after its period a subscription is left to
 	// the store's own notifications before the sweep asks.
 	statusSweepGrace = time.Hour
@@ -27,16 +35,19 @@ const (
 // and the sweep catches what history missed.
 func (s *Service) RegisterStatusSweep(q *jobs.Queue) error {
 	q.Register(JobStatusSweep, func(ctx context.Context, _ json.RawMessage) error { return s.StatusSweep(ctx) })
+	q.Register(JobStatusSweepOne, s.handleStatusSweepOne)
 	return q.AddSchedule(jobs.Schedule{Name: JobStatusSweep, Kind: JobStatusSweep, Every: StatusSweepEvery})
 }
 
-// StatusSweep asks the store about every subscription of a store-billed
-// connector that is not final and whose period ended more than an hour ago, and
-// applies the answer through the path a notification takes (subscriptionTruth,
-// then the same status mirror). Connectors that are not store-billed are never
-// touched. One account's failure, even a panic, never stops the others; it is
-// logged and the next sweep tries again.
+// StatusSweep queues a check for every subscription of a store-billed
+// connector that is not final and whose period ended more than an hour ago. The
+// store is not asked here: each check is a job of its own (deduplicated per
+// subscription and day), so a long list never holds the queue, a rate-limited
+// store backs the jobs off, and a failure of one never stops the others.
+// Connectors that are not store-billed are never touched.
 func (s *Service) StatusSweep(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, StatusSweepTimeout)
+	defer cancel()
 	var accounts []store.ProviderAccount
 	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
 		accounts, err = store.ListActiveProviderAccounts(ctx, q)
@@ -44,11 +55,12 @@ func (s *Service) StatusSweep(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	day := s.nowUTC().Format("2006-01-02")
 	for _, pa := range accounts {
 		if _, info, ok := connector.Lookup(pa.Connector); !ok || !info.StoreBilled {
 			continue
 		}
-		if err := s.sweepAccount(ctx, pa); err != nil {
+		if err := s.queueSweep(ctx, pa, day); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -58,12 +70,7 @@ func (s *Service) StatusSweep(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) sweepAccount(ctx context.Context, pa store.ProviderAccount) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v", r)
-		}
-	}()
+func (s *Service) queueSweep(ctx context.Context, pa store.ProviderAccount, day string) error {
 	var lapsed []store.Subscription
 	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
 		lapsed, err = store.ListLapsedProviderSubscriptions(ctx, q, pa.ID, s.nowUTC().Add(-statusSweepGrace))
@@ -71,29 +78,58 @@ func (s *Service) sweepAccount(ctx context.Context, pa store.ProviderAccount) (e
 	}); err != nil {
 		return err
 	}
-	var first error
-	for _, sub := range lapsed {
-		if err := s.sweepOne(ctx, pa, sub); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			s.log.Warn("subscriptions: status sweep of a subscription failed", "provider_account", pa.ID, "subscription", sub.ID, "err", err)
-			if first == nil {
-				first = err
+	if len(lapsed) == 0 {
+		return nil
+	}
+	return s.db.Write(ctx, func(tx store.Tx) error {
+		for _, sub := range lapsed {
+			if err := s.jobs.Enqueue(ctx, tx, jobs.Job{Kind: JobStatusSweepOne, Payload: map[string]string{"subscription_id": sub.ID},
+				DedupeKey: "sweep:" + sub.ID + ":" + day}); err != nil {
+				return err
 			}
 		}
-	}
-	return first
+		return nil
+	})
 }
 
-// sweepOne applies the store's answer for one subscription. A panic in the
-// connector for this subscription does not stop the account's others.
-func (s *Service) sweepOne(ctx context.Context, pa store.ProviderAccount, sub store.Subscription) (err error) {
+// handleStatusSweepOne asks the store about one subscription and applies its
+// answer through the path a notification takes (subscriptionTruth, then the
+// same status mirror). A panic is its failure. A rate-limited or unavailable
+// store is an error, so the queue retries the job later with backoff.
+func (s *Service) handleStatusSweepOne(ctx context.Context, raw json.RawMessage) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()
+	var p struct {
+		SubscriptionID string `json:"subscription_id"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, StatusSweepTimeout)
+	defer cancel()
+	var sub store.Subscription
+	if err := s.db.Read(ctx, func(q store.Querier) (err error) { sub, err = store.GetSubscription(ctx, q, p.SubscriptionID); return }); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	var pa store.ProviderAccount
+	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
+		pa, err = store.GetProviderAccount(ctx, q, sub.ProviderAccountID)
+		return
+	}); err != nil {
+		return err
+	}
+	if _, info, ok := connector.Lookup(pa.Connector); !ok || !info.StoreBilled || pa.Status != "active" {
+		return nil // never touch another connector
+	}
+	if terminal(sub.Status) || sub.ProviderSubscriptionID == "" || sub.CurrentPeriodEnd.After(s.nowUTC().Add(-statusSweepGrace)) {
+		return nil // settled since it was queued
+	}
 	return s.HandleNotification(ctx, pa.ID, connector.Notification{Kind: connector.NotifySubscription,
 		Subscription: &connector.SubscriptionSnapshot{ProviderSubscriptionID: sub.ProviderSubscriptionID, ProviderRef: sub.ProviderRef}})
 }
