@@ -3167,7 +3167,107 @@ button.risk-close {
 .event-scope .event-option:hover {
   background: var(--muted, var(--color-nav));
 }
+.event-scope .event-option span {
+  overflow-wrap: anywhere;
+}
 .event-scope .event-option input {
   margin: 0;
   flex: none;
+}
+
+/* Edit webhook: a header with the URL and its state, then section cards. */
+.webhook-edit .webhook-back {
+  margin: 0 0 12px;
+}
+.webhook-edit .webhook-edit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.webhook-edit .webhook-edit-head h3,
+.webhook-edit .webhook-edit-head > div > p {
+  margin-top: 0;
+}
+.webhook-edit .webhook-edit-head h3 {
+  margin-bottom: 0;
+}
+.webhook-edit .webhook-edit-url {
+  margin: 4px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground, inherit);
+}
+.webhook-edit .webhook-edit-tags {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.webhook-edit .settings-panel h4,
+.settings-panel#deliveries > h4 {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.webhook-edit .settings-panel {
+  margin: 16px 0;
+}
+.webhook-edit .webhook-enabled span,
+.webhook-edit .danger-panel .option-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.webhook-edit .webhook-enabled small {
+  color: var(--muted-foreground, inherit);
+}
+.webhook-edit .webhook-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.webhook-edit .webhook-form > label .field {
+  width: 100%;
+  margin-top: 6px;
+}
+.webhook-edit .panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.webhook-edit .secret-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.webhook-edit .secret-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+}
+.webhook-edit .secret-option p {
+  margin: 0;
+}
+.webhook-edit .secret-option .field {
+  width: 100%;
+}
+.webhook-edit .secret-option button {
+  margin-top: auto;
+}
+.webhook-edit .danger-panel {
+  border-color: color-mix(in srgb, var(--color-bad) 45%, var(--border, var(--color-line)));
+}
+.webhook-edit .danger-panel h4 {
+  color: var(--color-bad);
+}
+#deliveries .attempts-title {
+  margin: 20px 0 4px;
 }

@@ -57,4 +57,42 @@ test("the event list opens only for Selected events", async ({ page }) => {
   await expect(edit.locator(".event-picker")).toBeVisible();
   await expect(edit.locator('input[value="payment.succeeded"]')).toBeChecked();
   await expect(edit.locator('input[value="payment.failed"]')).not.toBeChecked();
+
+  // The edit view: a header, then Endpoint, Signing secret, Delete and
+  // Recent deliveries cards, without the endpoint list.
+  await expect(
+    page.getByRole("heading", { name: "Edit webhook" }),
+  ).toBeVisible();
+  for (const h of [
+    "Endpoint",
+    "Signing secret",
+    "Delete webhook",
+    "Recent deliveries",
+  ])
+    await expect(
+      page.getByRole("heading", { name: h, exact: true }),
+    ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add endpoint" })).toHaveCount(
+    0,
+  );
+  if (shots) {
+    await page.setViewportSize({ width: 1280, height: 2400 });
+    await page.evaluate(() =>
+      document.querySelectorAll("*").forEach((el) => (el.scrollTop = 0)),
+    );
+    await page.screenshot({ path: `${shots}/edit-webhook.png` });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+
+  await edit.getByText("All events", { exact: true }).click();
+  await expect(edit.locator(".event-picker")).toBeHidden();
+  await edit.getByRole("button", { name: "Save endpoint" }).click();
+  await page.waitForLoadState("networkidle");
+  const saved = page.locator("form", {
+    has: page.getByRole("button", { name: "Save endpoint" }),
+  });
+  await expect(
+    saved.locator('input[name="event_scope"][value="all"]'),
+  ).toBeChecked();
+  await expect(saved.locator(".event-picker")).toBeHidden();
 });

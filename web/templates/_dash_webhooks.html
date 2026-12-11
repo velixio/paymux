@@ -1,11 +1,11 @@
 {{define "webhooks_panel"}}
-<div class="table-scroll"><table class="grid">
+{{if not .EndpointID}}<div class="table-scroll"><table class="grid">
 <thead><tr><th>Endpoint</th><th>Mode</th><th>Events</th><th>Status</th><th></th></tr></thead>
 <tbody>{{range .Endpoints}}<tr><td>{{.URL}}</td><td><span class="mode mode-{{.Mode}}">{{.Mode}}</span></td><td>{{if .Events}}{{.Events}}{{else}}all{{end}}</td><td>{{if .Enabled}}enabled{{else}}disabled{{end}}</td>
 <td><a href="{{$.EditBase}}{{.ID}}">{{if $.CanEndpoints}}Edit webhook{{else}}Deliveries{{end}}</a>
 {{if and .Enabled $.CanEndpoints}}<form class="inline" method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/disable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="linkbtn danger" type="submit">Disable</button></form>{{end}}</td></tr>
 {{else}}<tr><td colspan="5" class="muted">No webhook endpoints.</td></tr>{{end}}</tbody>
-</table></div>
+</table></div>{{end}}
 {{if and .CanEndpoints (not .EndpointID)}}<form method="post" action="/dashboard/apps/{{.AppID}}/endpoints" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input class="field" name="url" type="url" autocomplete="off" placeholder="https://example.com/webhooks" required aria-label="https://example.com/webhooks">
@@ -17,45 +17,70 @@
 <input class="field" name="signing_secret" type="password" autocomplete="new-password" placeholder="Signing secret, whsec_... (blank = generate one)" aria-label="Signing secret (blank = generate one)">
 <button class="btn" type="submit">Add endpoint</button>
 </form>{{end}}
-{{if .EndpointID}}{{if .CanEndpoints}}{{with .EndpointEdit}}<h3>Edit webhook</h3>
-<p><a href="{{$.BackURL}}">Back to webhooks</a></p>
-<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}" class="stack">
+{{if .EndpointID}}{{with .EndpointEdit}}<div class="webhook-edit">
+<p class="webhook-back"><a href="{{$.BackURL}}">&larr; Back to webhooks</a></p>
+<div class="webhook-edit-head">
+<div><h3>{{if $.CanEndpoints}}Edit webhook{{else}}Webhook{{end}}</h3><p class="webhook-edit-url">{{.URL}}</p></div>
+<div class="webhook-edit-tags"><span class="mode mode-{{.Mode}}">{{.Mode}}</span><span class="pill {{if .Enabled}}pill-ok{{else}}pill-neutral{{end}}">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span></div>
+</div>
+{{if $.CanEndpoints}}
+<section class="settings-panel" id="endpoint">
+<h4>Endpoint</h4>
+<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}" class="webhook-form">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>Endpoint URL<input class="field" name="url" type="url" autocomplete="off" value="{{.URL}}" required></label>
 <fieldset class="event-scope"><legend>Events to send</legend>
 {{template "webhook_event_scope" .AllEvents}}
 {{template "webhook_event_choices" .EventChoices}}
 </fieldset>
-<label><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}> Enabled</label>
-<button class="btn" type="submit">Save endpoint</button>
+<label class="option-row webhook-enabled"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Enabled</strong><small>Turn this off to pause deliveries without deleting the endpoint.</small></span></label>
+<div class="panel-actions"><button class="btn" type="submit">Save endpoint</button></div>
 </form>
-<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/secret" class="stack">
+</section>
+
+<section class="settings-panel" id="secret">
+<h4>Signing secret</h4>
+<p class="muted">Every delivery is signed with this secret. A new secret takes effect at once, and retries are signed with it too, so update your receiver at the same time.</p>
+<div class="secret-options">
+<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/secret" class="secret-option">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label>Signing secret<input class="field" name="signing_secret" type="password" autocomplete="new-password" placeholder="whsec_..." required><small class="muted">Replaces the current secret right away. Update your receiver at the same time, because retries are signed with the new secret.</small></label>
+<p><strong>Generate a new secret</strong></p>
+<p class="muted">Paymux makes one and shows it to you once.</p>
+<button class="btn secondary" type="submit">Generate new signing secret</button>
+</form>
+<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/secret" class="secret-option">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<p><strong>Use your own</strong></p>
+<input class="field" name="signing_secret" type="password" autocomplete="new-password" placeholder="whsec_..." required aria-label="Your signing secret">
 <button class="btn secondary" type="submit">Save signing secret</button>
 </form>
-<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/secret" class="inline">
-<input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Generate new signing secret</button>
-</form>
-<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/delete" class="stack">
+</div>
+</section>
+
+<section class="settings-panel danger-panel" id="delete">
+<h4>Delete webhook</h4>
+<p class="muted">Stops all future deliveries and removes this endpoint. Its delivery history is kept.</p>
+<form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}/delete">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<p>Deleting this webhook stops future deliveries and removes it from your endpoints. Delivery history is retained.</p>
-<label><input type="checkbox" name="confirm" value="delete" required> Confirm deletion of this webhook</label>
-<button class="btn danger" type="submit">Delete webhook</button>
-</form>{{end}}{{end}}{{end}}
-{{if or .EndpointID .ShowDeliveries}}<h3>Deliveries</h3>
+<label class="option-row"><input type="checkbox" name="confirm" value="delete" required><span>Confirm deletion of this webhook</span></label>
+<div class="panel-actions"><button class="btn danger" type="submit">Delete webhook</button></div>
+</form>
+</section>
+{{end}}
+</div>{{end}}{{end}}
+{{if or .EndpointID .ShowDeliveries}}<section class="settings-panel" id="deliveries"><h4>{{if .EndpointID}}Recent deliveries{{else}}Deliveries{{end}}</h4>
 <div class="table-scroll"><table class="grid">
 <thead><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Last result</th><th>Updated</th>{{if .CanReplay}}<th></th>{{end}}</tr></thead>
 <tbody>{{range .Deliveries}}<tr><td>{{.EventType}}</td><td>{{.Status}}</td><td>{{.Attempts}}</td><td>{{if .LastStatus}}HTTP {{.LastStatus}}{{end}} {{.LastError}}</td><td>{{.At}}</td>
 {{if $.CanReplay}}<td><form class="inline" method="post" action="/dashboard/deliveries/{{.ID}}/replay"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$.Path}}"><button class="linkbtn" type="submit">Replay</button></form></td>{{end}}</tr>
 {{else}}<tr><td colspan="6" class="muted">No deliveries yet.</td></tr>{{end}}</tbody>
 </table></div>
-{{if .Attempts}}<h3>Delivery attempt history</h3>
-<p class="muted">Exact JSON sent and the bounded response returned for each attempt. Signing headers and secrets are never stored here.</p>
+{{if .Attempts}}<h4 class="attempts-title">Delivery attempt history</h4>
+<p class="muted">The exact JSON sent and the response returned for each attempt. Signing headers and secrets are never stored here.</p>
 {{range .Attempts}}<details class="delivery-attempt"><summary>{{.Created}} · delivery {{.DeliveryID}} · attempt {{.Attempt}} · {{if .Status}}HTTP {{.Status}}{{else}}no response{{end}}</summary>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}<h4>Request payload</h4><pre class="payload"><code>{{.Request}}</code></pre><h4>Response</h4><pre class="payload"><code>{{if .Response}}{{.Response}}{{else}}(empty){{end}}</code></pre>
 </details>{{end}}{{end}}
-{{end}}
+</section>{{end}}
 {{end}}
 
 {{define "webhook_event_scope"}}<div class="event-scope-options">
