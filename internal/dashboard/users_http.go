@@ -12,13 +12,15 @@ import (
 )
 
 var notices = map[string]string{
-	"created":   "User created. They will set up two-factor authentication at first login.",
-	"role":      "Role updated.",
-	"apps":      "App access updated.",
-	"disabled":  "User disabled and signed out.",
-	"enabled":   "User enabled.",
-	"signedout": "Signed out everywhere.",
-	"sso":       "Single sign-on allowed. Their next sign-in through the identity provider with this e-mail is linked to the account.",
+	"created":      "User created. They will set up two-factor authentication at first login.",
+	"role":         "Role updated.",
+	"apps":         "App access updated.",
+	"disabled":     "User disabled and signed out.",
+	"enabled":      "User enabled.",
+	"signedout":    "Signed out everywhere.",
+	"sessionended": "Session signed out.",
+	"sessiongone":  "That session had already ended.",
+	"sso":          "Single sign-on allowed. Their next sign-in through the identity provider with this e-mail is linked to the account.",
 }
 
 func (d *Dashboard) usersPage(w http.ResponseWriter, r *http.Request, s *session) {
@@ -61,6 +63,14 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 		if err != nil {
 			d.fail(w, err)
 			return
+		}
+		if v.CanManage {
+			live, err := d.liveSessions(r.Context(), u.ID)
+			if err != nil {
+				d.fail(w, err)
+				return
+			}
+			row.Sessions = len(live)
 		}
 		v.Users = append(v.Users, row)
 	}
@@ -162,6 +172,13 @@ func (d *Dashboard) renderUser(w http.ResponseWriter, r *http.Request, s *sessio
 	if v.Managed, err = d.userRowFor(r.Context(), s, u, maps); err != nil {
 		d.fail(w, err)
 		return
+	}
+	if v.CanManage {
+		if v.UserSessions, err = d.userSessionViews(r.Context(), s, u.ID); err != nil {
+			d.fail(w, err)
+			return
+		}
+		v.GeoCredit, v.GeoLink = d.o.Geo.Attribution()
 	}
 	d.render(w, status, "dash_user", v)
 }

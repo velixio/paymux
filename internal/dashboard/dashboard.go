@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/velixio/paymux/internal/apidocs"
+	"github.com/velixio/paymux/internal/geoip"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -79,6 +80,8 @@ const (
 
 // Options configures a Dashboard.
 type Options struct {
+	// Geo names where a session signs in from (nil: locations are blank).
+	Geo      *geoip.DB
 	DB       *store.DB
 	Box      *secrets.Box // encrypts TOTP secrets
 	Renderer *web.Renderer
@@ -393,14 +396,18 @@ type view struct {
 	EnrolFor            string
 	TOTPSecret, TOTPURI string
 	// users
-	Users     []userRow
-	Managed   userRow     // the one user the manage page is about
-	ModeApps  []appChoice // the apps of the current mode, for the per-user access form
-	Roles     []string
-	RoleRows  []roleRow
-	NewBoxes  []actionBox
-	CanManage bool
-	Self      string
+	Users    []userRow
+	Managed  userRow     // the one user the manage page is about
+	ModeApps []appChoice // the apps of the current mode, for the per-user access form
+	// UserSessions are the managed user's live sessions (their page).
+	UserSessions []userSession
+	// GeoCredit and GeoLink credit the location database where it is shown.
+	GeoCredit, GeoLink string
+	Roles              []string
+	RoleRows           []roleRow
+	NewBoxes           []actionBox
+	CanManage          bool
+	Self               string
 	// section placeholder
 	Section string
 
@@ -425,6 +432,14 @@ type view struct {
 // appChoice is one app offered as a checkbox.
 type appChoice struct{ ID, Name string }
 
+// Initial is the app's first letter, for its badge.
+func (a appChoice) Initial() string {
+	for _, r := range a.Name {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
+}
+
 type userRow struct {
 	ID, Email, Role string
 	Disabled        bool
@@ -432,6 +447,7 @@ type userRow struct {
 	Created         string
 	IsSelf          bool
 	Scoped          bool            // limited to the apps below (none when empty)
+	Sessions        int             // live sessions, for admins
 	Checked         map[string]bool // the apps a scoped user sees
 	AppNames        string          // display: "All apps" or the app names
 }
@@ -819,12 +835,7 @@ func (d *Dashboard) loadSession(r *http.Request, touch bool) (*session, bool) {
 		return nil, false
 	}
 	now := d.o.Now()
-	lim := d.sessionLimits(r.Context())
-	idle := lim.idle
-	if s.Remember && lim.remember > 0 {
-		idle = lim.remember
-	}
-	if !now.Before(s.ExpiresAt) || now.Sub(s.LastSeenAt) > idle {
+	if !d.sessionLimits(r.Context()).live(s, now) {
 		_ = d.o.DB.DeleteSession(r.Context(), s.ID)
 		return nil, false
 	}

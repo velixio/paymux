@@ -3271,3 +3271,212 @@ button.risk-close {
 #deliveries .attempts-title {
   margin: 20px 0 4px;
 }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Option cards (radio): App access on the user page. */
+.choice-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.choice-cards .choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+  cursor: pointer;
+}
+.choice-cards .choice-card:has(input:checked) {
+  border-color: var(--primary, var(--color-accent, currentColor));
+  box-shadow: 0 0 0 1px var(--primary, var(--color-accent, currentColor));
+}
+.choice-cards .choice-card input {
+  margin-top: 3px;
+  flex: none;
+}
+.choice-cards .choice-card span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.choice-cards .choice-card small {
+  color: var(--muted-foreground, inherit);
+}
+
+/* App access: the apps open only for "Only these apps". */
+.settings-panel .access-form fieldset.access-scope {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.access-scope:not(:has(input[name="scope"][value="apps"]:checked)) .app-picker {
+  display: none;
+}
+.access-scope .app-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.access-scope .app-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+.access-scope .app-option:hover {
+  background: var(--muted, var(--color-nav));
+}
+.access-scope .app-option:has(input:checked) {
+  border-color: var(--primary, var(--color-accent, currentColor));
+  background: color-mix(in srgb, var(--primary, var(--color-accent, #4f46e5)) 6%, transparent);
+}
+.access-scope .app-option input {
+  margin: 0;
+  flex: none;
+}
+.access-scope .app-initial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  font-weight: 650;
+  font-size: 0.875rem;
+  background: var(--muted, var(--color-nav));
+  color: var(--foreground, inherit);
+}
+.access-scope .app-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.access-scope .app-option-text small {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.6875rem;
+  color: var(--muted-foreground, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.access-form .panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+/* User page: live sessions, each opening to its details. */
+.sessions-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sessions-head h2 {
+  margin: 0;
+}
+.session-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.session-item {
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+  overflow: hidden;
+}
+.session-item[open] {
+  border-color: var(--primary, var(--color-accent, currentColor));
+}
+.session-item > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.session-item > summary::-webkit-details-marker {
+  display: none;
+}
+.session-item > summary:hover {
+  background: var(--muted, var(--color-nav));
+}
+.session-item .session-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.session-item .session-main small {
+  color: var(--muted-foreground, inherit);
+  overflow-wrap: anywhere;
+}
+.session-item .session-last {
+  flex: none;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground, inherit);
+}
+.session-item .session-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 4px 14px 12px;
+}
+.session-item .session-facts dt {
+  color: var(--muted-foreground, inherit);
+}
+.session-item .session-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.session-item .session-ua {
+  font-size: 0.75rem;
+}
+.session-item > form {
+  padding: 0 14px 14px;
+}
+.sessions-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .session-item .session-facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .session-item .session-facts dd {
+    margin-bottom: 8px;
+  }
+}
+.geo-credit {
+  margin: -4px 0 12px;
+  font-size: 0.75rem;
+}
+.geo-credit a {
+  color: var(--muted-foreground, inherit);
+}

@@ -32,26 +32,55 @@
 <h2>App access</h2>
 {{if eq .Role "admin"}}<p class="muted">Admins always see every app.</p>
 {{else}}<p class="muted">Which apps this user sees, in the dashboard and through their AI connections.</p>
-<form method="post" action="/dashboard/users/{{.ID}}/apps">
+<form method="post" action="/dashboard/users/{{.ID}}/apps" class="access-form">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<fieldset><legend>Access</legend>
-<label class="option-row"><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}><span><strong>All apps</strong><small>Every app, including ones added later.</small></span></label>
-<label class="option-row"><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}><span><strong>Only these apps</strong><small>Tick the apps below. A live app and its test twin go together.</small></span></label>
+<fieldset class="access-scope"><legend class="sr-only">Access</legend>
+<div class="choice-cards">
+<label class="choice-card"><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}><span><strong>All apps</strong><small>Every app, including ones added later.</small></span></label>
+<label class="choice-card"><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}><span><strong>Only these apps</strong><small>Only the apps you tick. A live app and its test twin go together.</small></span></label>
+</div>
+<div class="app-picker">
+{{$row := .}}{{range $.ModeApps}}<label class="app-option"><input type="checkbox" name="app" value="{{.ID}}"{{if index $row.Checked .ID}} checked{{end}}><span class="app-initial" aria-hidden="true">{{.Initial}}</span><span class="app-option-text"><strong>{{.Name}}</strong><small>{{.ID}}</small></span></label>
+{{else}}<p class="muted">There are no apps yet.</p>{{end}}
+</div>
 </fieldset>
-<fieldset><legend>Apps</legend>
-{{$row := .}}{{range $.ModeApps}}<label class="option-row"><input type="checkbox" name="app" value="{{.ID}}"{{if index $row.Checked .ID}} checked{{end}}><span><strong>{{.Name}}</strong><small>{{.ID}}</small></span></label>
-{{else}}<p class="muted">There are no apps yet.</p>{{end}}</fieldset>
-<button class="btn" type="submit">Save access</button>
+<div class="panel-actions"><button class="btn" type="submit">Save access</button></div>
 </form>{{end}}
 </section>
 
-<section class="settings-panel" id="security">
-<h2>Security</h2>
-<form method="post" action="/dashboard/users/{{.ID}}/sessions/revoke">
+<section class="settings-panel" id="sessions">
+<div class="sessions-head"><h2>Sessions</h2><span class="pill {{if $.UserSessions}}pill-ok{{else}}pill-neutral{{end}}">{{len $.UserSessions}} active</span></div>
+<p class="muted">Where this user is signed in. Open one to see its address, location and activity.</p>
+{{if $.UserSessions}}<div class="session-list">
+{{range $.UserSessions}}<details class="session-item">
+<summary><span class="session-main"><strong>{{.Device}}</strong><small>{{.Location}} &middot; {{.IP}}</small></span><span class="session-last">Active {{.LastAgo}}</span></summary>
+<dl class="session-facts">
+<dt>IP address</dt><dd><code>{{.IP}}</code></dd>
+<dt>Location</dt><dd>{{.Location}}</dd>
+<dt>Network</dt><dd>{{if .Network}}{{.Network}}{{else}}&ndash;{{end}}</dd>
+<dt>First activity</dt><dd>{{.First}} <span class="muted">({{.FirstAgo}})</span></dd>
+<dt>Last activity</dt><dd>{{.Last}} <span class="muted">({{.LastAgo}})</span></dd>
+<dt>Password confirmed</dt><dd>{{.Confirmed}}</dd>
+<dt>Ends</dt><dd>{{.Expires}}{{if .Remembered}} <span class="muted">(remembered sign-in)</span>{{end}}</dd>
+<dt>Browser</dt><dd class="session-ua">{{if .UserAgent}}{{.UserAgent}}{{else}}&ndash;{{end}}</dd>
+</dl>
+<form method="post" action="/dashboard/users/{{$.Managed.ID}}/sessions/{{.ID}}/revoke">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<p class="muted">Ends every session of this user, wherever they are signed in.</p>
-<button class="btn secondary" type="submit">Sign out everywhere</button>
+<button class="btn secondary" type="submit">Sign out this session</button>
 </form>
+</details>
+{{end}}</div>
+{{with $.GeoCredit}}<p class="geo-credit"><a href="{{$.GeoLink}}" rel="noopener noreferrer" target="_blank">{{.}}</a></p>{{end}}
+{{else}}<p class="muted">Not signed in anywhere.</p>{{end}}
+<form method="post" action="/dashboard/users/{{.ID}}/sessions/revoke" class="sessions-all">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button class="btn secondary" type="submit">Sign out everywhere</button>
+<small class="muted">Ends every session and AI connection of this user.</small>
+</form>
+</section>
+
+{{if or (not .Enrolled) $.SSO}}<section class="settings-panel" id="security">
+<h2>Security</h2>
 {{if not .Enrolled}}<form method="post" action="/dashboard/users/{{.ID}}/enrolment">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <p class="muted">Makes a new one-time code for setting up two-factor sign-in. This also signs the user out.</p>
@@ -62,7 +91,7 @@
 <p class="muted">Lets this account sign in through the identity provider, once.</p>
 <button class="btn secondary" type="submit">Allow SSO</button>
 </form>{{end}}
-</section>
+</section>{{end}}
 
 <section class="settings-panel" id="danger">
 <h2>Danger zone</h2>
