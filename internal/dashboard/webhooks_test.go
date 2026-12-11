@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/velixio/paymux/internal/events"
 	"github.com/velixio/paymux/internal/outbound"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -21,6 +22,13 @@ func TestScopedUserHasWebhooksPageNotApps(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := e.out.CreateEndpoint(ctx, outbound.CreateEndpointInput{AppID: b.ID, URL: "https://b.example.com/hook", Mode: "live"}); err != nil {
+			t.Fatal(err)
+		}
+		// A delivery for A's endpoint, so the page has a Replay form.
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			return e.out.Emit(ctx, tx, events.Event{OrgID: store.DefaultOrgID, AppID: a.ID, Mode: "live", Type: "payment.succeeded",
+				ObjectType: "payment", ObjectID: "pay_x", ObjectVersion: 1, Data: map[string]any{"id": "pay_x"}})
+		}); err != nil {
 			t.Fatal(err)
 		}
 		c := e.scopedTo("scoped@example.com", "ops", a.ID)
@@ -51,7 +59,8 @@ func TestScopedUserHasWebhooksPageNotApps(t *testing.T) {
 		if r.StatusCode != 200 {
 			t.Fatalf("create = %d\n%s", r.StatusCode, body)
 		}
-		has(t, body, "Signing secret for https://a.example.com/new", "revealed-secret", `data-once`, "Webhooks")
+		has(t, body, "Signing secret for https://a.example.com/new", "revealed-secret", `data-once`, "Webhooks", `name="next" value="/dashboard/webhooks"`)
+		lacks(t, body, `name="next" value="/dashboard/apps/`)
 		lacks(t, body, "Beta")
 		if got := countOf(t, db, "SELECT COUNT(*) FROM webhook_endpoints WHERE app_id = ? AND url = ?", a.ID, "https://a.example.com/new"); got != 1 {
 			t.Errorf("created endpoints = %d, want 1", got)

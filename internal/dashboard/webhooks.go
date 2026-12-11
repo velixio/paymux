@@ -41,7 +41,7 @@ func (d *Dashboard) webhookPanel(r *http.Request, s *session, app store.App, lis
 	if strings.Contains(listURL, "?") {
 		sep = "&"
 	}
-	p := &webhookPanel{AppID: app.ID, Name: app.Name, CSRF: s.csrf(), Mode: mode, Path: r.URL.RequestURI(),
+	p := &webhookPanel{AppID: app.ID, Name: app.Name, CSRF: s.csrf(), Mode: mode, Path: listURL,
 		EditBase: listURL + sep + "endpoint=", BackURL: listURL, ShowDeliveries: appWide,
 		CanEndpoints: s.can(authz.SettingsWrite), CanReplay: s.can(authz.WebhookReplay), EventChoices: webhookEventChoices(nil)}
 	eps, err := d.o.Outbound.ListEndpoints(ctx, app.ID)
@@ -131,6 +131,7 @@ func (d *Dashboard) renderWebhooks(w http.ResponseWriter, r *http.Request, s *se
 	}
 	v := d.shell(r, s, "webhooks", "Webhooks")
 	v.Error, v.Reveal = errMsg, reveal
+	v.Path = webhooksPath // a GET page, also after a POST re-render (mode switch, Replay)
 	editID := r.URL.Query().Get("endpoint")
 	for _, app := range s.visibleApps(apps) {
 		p, err := d.webhookPanel(r, s, app, webhooksPath+"?app="+app.ID, editID, true)
@@ -138,6 +139,7 @@ func (d *Dashboard) renderWebhooks(w http.ResponseWriter, r *http.Request, s *se
 			d.fail(w, err)
 			return
 		}
+		p.Path = webhooksPath
 		v.Webhooks = append(v.Webhooks, p)
 	}
 	d.render(w, status, "dash_webhooks", v)

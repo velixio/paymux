@@ -245,6 +245,9 @@ func (d *Dashboard) renderApp(w http.ResponseWriter, r *http.Request, s *session
 	v := d.shell(r, s, "apps", app.Name)
 	v.Error = errMsg
 	v.Reveal = reveal
+	if r.Method != http.MethodGet {
+		v.Path = prefix + "/apps/" + app.ID + "?tab=" + tab // a POST re-render links back to a GET page
+	}
 	av := &appView{ID: app.ID, Name: app.Name, Slug: app.Slug, ReturnURL: app.DefaultReturnURL, Tab: tab, Tabs: appTabs,
 		CanKeys: s.can(authz.APIKeyCreate), CanBrand: s.can(authz.SettingsWrite),
 		CanProviders: s.can(authz.ProviderAccountManage), CanSettings: s.can(authz.SettingsWrite)}
