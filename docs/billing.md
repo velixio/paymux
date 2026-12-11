@@ -32,6 +32,25 @@ Send this to the hub from your backend using a subscriptions write key, JSON con
 
 Track `incomplete`, `incomplete_expired`, `trialing`, `active`, `past_due`, `canceled`, and `ended` as separate outcomes. Do not grant indefinite access merely because authorization began. Tie entitlements to your own verified billing policy and event processing.
 
+## Attach a store purchase
+
+A purchase made in an app store (the App Store) starts on the buyer's device, so Paymux learns of it from your backend. After the purchase, send `POST /v1/subscriptions/import` with a subscriptions write key and a stable `Idempotency-Key` per transaction:
+
+```json
+{
+  "connector": "appstore",
+  "signed_transaction": "<Transaction.jwsRepresentation from StoreKit 2>",
+  "store_account_token": "6f1c2d3e-0000-4000-8000-000000000001",
+  "customer": {"external_ref":"customer-1048","email":"buyer@example.com"}
+}
+```
+
+Paymux verifies the signed transaction, reads the subscription's state from the store and creates a provider-managed subscription (201). The key's mode picks the account: a test key uses the Sandbox account, a live key the Production one. `store_account_token` must equal the `appAccountToken` the purchase carries (case ignored); the subscription keeps it in `provider_info.app_account_token`. The purchase charge is booked as a payment, once per store transaction; later renewals arrive from the store's notifications.
+
+Sending the same purchase again for the same customer returns the subscription refreshed from the store (200). Refusals: 409 `already_attached` (the purchase belongs to another customer), 422 `account_mismatch` (the token is not the purchase's), 422 `invalid_transaction` (not genuine, another app, not a subscription, or a product missing from the account's `products`), 422 `environment_mismatch` (a Sandbox transaction with a live key, or the reverse) and 422 `no_route` (no active account of the connector is linked to the app in this mode).
+
+Store payments are never invoiced by Paymux and no tax is added: the store is the merchant of record.
+
 ## Billing details of the subscriber
 
 The hosted checkout (`/s/{id}`) asks the buyer for the billing details the pay page asks for (State for India, the country for everyone paying in a currency other than rupees, an address from Rs 50,000, and an optional GSTIN with its checksum checked), following the org or app setting `billing_details`, and only when the customer does not already have them. Send `customer.billing` (`state_code`, `country`, and `gstin` and `legal_name` for a business) with the subscription to skip the page. The details are kept on the customer: the first invoice, every renewal invoice and every prorated charge are taxed from them (a State in India: CGST and SGST in the supplier's State, IGST elsewhere; a GSTIN: a B2B invoice; a country outside India: an export, zero-rated under a valid LUT when paid in a foreign currency, with IGST otherwise). Without them the invoice defaults to a sale in the supplier's State and is flagged `pos_defaulted`.

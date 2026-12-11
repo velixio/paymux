@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,6 +57,7 @@ type asWorld struct {
 	q     *jobs.Queue
 	h     http.Handler
 	api   *httptest.Server
+	subs  *subscriptions.Service
 	pa    string // test account (Sandbox)
 
 	mu     sync.Mutex
@@ -141,6 +143,7 @@ func newASWorld(t *testing.T, db *store.DB) *asWorld {
 			live, err := w.conns.Get(ctx, id)
 			return live.Connector, err
 		})})
+	w.subs = subs
 	subs.RegisterJobs(w.q)
 	flow := checkout.New(checkout.Options{DB: db, Core: svc, Conns: w.conns, Subs: subs, Now: clock, Logger: slog.New(slog.DiscardHandler)})
 	if err := flow.Register(w.q); err != nil {
@@ -188,9 +191,12 @@ func (w *asWorld) serveAPI(rw http.ResponseWriter, r *http.Request) {
 			"data": []any{map[string]any{"subscriptionGroupIdentifier": "g1", "lastTransactions": []any{map[string]any{
 				"status": status, "originalTransactionId": asOrig,
 				"signedTransactionInfo": w.chain.Sign(w.t, asTx(txo)), "signedRenewalInfo": w.chain.Sign(w.t, asRen(reno))}}}}})
-	case "/inApps/v1/transactions/" + asTxn:
-		_ = json.NewEncoder(rw).Encode(map[string]string{"signedTransactionInfo": w.chain.Sign(w.t, asTx(txo))})
 	default:
+		// Any transaction id is answered with the current truth under that id.
+		if id, ok := strings.CutPrefix(r.URL.Path, "/inApps/v1/transactions/"); ok && id != "" {
+			_ = json.NewEncoder(rw).Encode(map[string]string{"signedTransactionInfo": w.chain.Sign(w.t, asTx(asPayload(txo, map[string]any{"transactionId": id})))})
+			return
+		}
 		http.NotFound(rw, r)
 	}
 }

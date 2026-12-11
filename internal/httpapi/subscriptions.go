@@ -41,6 +41,14 @@ func (a *API) failSub(w http.ResponseWriter, r *http.Request, err error) {
 		status, typ = http.StatusUnprocessableEntity, "no_route"
 	case errors.Is(err, subscriptions.ErrUnsupported):
 		status, typ = http.StatusUnprocessableEntity, "unsupported"
+	case errors.Is(err, subscriptions.ErrAccountMismatch):
+		status, typ = http.StatusUnprocessableEntity, "account_mismatch"
+	case errors.Is(err, subscriptions.ErrInvalidTransaction):
+		status, typ = http.StatusUnprocessableEntity, "invalid_transaction"
+	case errors.Is(err, subscriptions.ErrEnvironmentMismatch):
+		status, typ = http.StatusUnprocessableEntity, "environment_mismatch"
+	case errors.Is(err, subscriptions.ErrAlreadyAttached):
+		status, typ = http.StatusConflict, "already_attached"
 	}
 	a.fail(w, r, status, typ, se.Message)
 }
@@ -103,6 +111,44 @@ func (a *API) createSubscription(w http.ResponseWriter, r *http.Request, pr core
 		return
 	}
 	writeJSON(w, http.StatusCreated, subscriptionResp{subscriptions.ViewSubscription(res.Subscription), res.CheckoutURL, nil})
+}
+
+type importSubscriptionReq struct {
+	Connector         string       `json:"connector"`
+	SignedTransaction string       `json:"signed_transaction"`
+	StoreAccountToken string       `json:"store_account_token"`
+	Customer          *customerReq `json:"customer"`
+}
+
+// importSubscription attaches a store purchase (App Store) to a customer:
+// 201 with the new subscription, 200 when it was attached to this customer
+// already. The signed transaction and the account token are never logged.
+func (a *API) importSubscription(w http.ResponseWriter, r *http.Request, pr core.Principal, body []byte) {
+	if !a.subsEnabled(w, r) || !a.allow(w, r, pr, authz.PaymentCreate) {
+		return
+	}
+	var req importSubscriptionReq
+	if !a.decodeBody(w, r, body, &req, false) {
+		return
+	}
+	in := subscriptions.ImportInput{Scope: scope(pr), Connector: req.Connector, Signed: req.SignedTransaction, AccountToken: req.StoreAccountToken}
+	if c := req.Customer; c != nil {
+		in.Customer = &core.CustomerInput{ExternalRef: c.ExternalRef, Name: c.Name, Email: c.Email, Phone: c.Phone}
+		if b := c.Billing; b != nil {
+			in.Customer.Billing = store.Billing{LegalName: b.LegalName, GSTIN: b.GSTIN, Line1: b.Line1, Line2: b.Line2,
+				City: b.City, StateCode: b.StateCode, PostalCode: b.PostalCode, Country: b.Country}
+		}
+	}
+	sub, created, err := a.subs.Import(r.Context(), in)
+	if err != nil {
+		a.failSub(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, subscriptionResp{subscriptions.ViewSubscription(sub), "", nil})
 }
 
 func (a *API) getSubscription(w http.ResponseWriter, r *http.Request, pr core.Principal, _ []byte) {

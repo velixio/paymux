@@ -33,6 +33,10 @@ var (
 	// ErrInvalidReturn is returned by HandleReturn when the return signature fails.
 	ErrInvalidReturn = errors.New("connector: return signature invalid")
 	ErrMandateLimit  = errors.New("connector: amount exceeds mandate limit")
+	// ErrEnvironmentMismatch is returned by TransactionImporter when the
+	// transaction belongs to another environment than the account (a Sandbox
+	// purchase on a Production account, or the reverse).
+	ErrEnvironmentMismatch = errors.New("connector: transaction is for another environment")
 )
 
 // ErrNotRefundable says the provider refuses the refund.

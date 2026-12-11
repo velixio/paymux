@@ -132,6 +132,30 @@ type ModeChecker interface {
 	CheckMode(mode string) error
 }
 
+// TransactionImporter is optional. A store connector (the App Store) whose
+// purchases start on the buyer's device implements it so the app's backend can
+// hand Paymux a signed transaction to attach. ImportTransaction verifies the
+// signed transaction, reads the provider's current state of its subscription
+// and returns both. A transaction that is not genuine, or is for another app,
+// wraps ErrInvalidSignature or ErrRejected; one for another environment (a
+// Sandbox purchase on a Production account) wraps ErrEnvironmentMismatch.
+// The signed transaction must never appear in an error.
+type TransactionImporter interface {
+	ImportTransaction(ctx context.Context, signed string) (ImportedTransaction, error)
+}
+
+// ImportedTransaction is what ImportTransaction learned. Payment is the
+// purchase charge (zero value when nothing was charged, a free trial).
+type ImportedTransaction struct {
+	Subscription SubscriptionSnapshot
+	Payment      PaymentSnapshot
+	// AccountToken is the buyer's account token the app put on the purchase.
+	AccountToken  string
+	Interval      string // day | week | month | year
+	IntervalCount int
+	ProductID     string
+}
+
 // ProviderWebhookConfig describes the inbound endpoint Paymux wants a
 // provider to call. Event selection and provider API details belong to the
 // connector.

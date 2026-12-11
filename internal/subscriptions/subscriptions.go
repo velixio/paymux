@@ -41,6 +41,11 @@ var (
 	ErrAmountExceedsMandateLimit = errors.New("amount exceeds mandate limit")
 	ErrNoRoute                   = errors.New("no route")
 	ErrUnsupported               = errors.New("unsupported")
+	// Import errors (Service.Import).
+	ErrAccountMismatch     = errors.New("account mismatch")
+	ErrAlreadyAttached     = errors.New("already attached")
+	ErrInvalidTransaction  = errors.New("invalid transaction")
+	ErrEnvironmentMismatch = errors.New("environment mismatch")
 )
 
 // Error is a typed domain error: Kind for errors.Is, Message for humans and the API.

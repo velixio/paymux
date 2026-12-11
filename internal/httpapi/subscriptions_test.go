@@ -57,6 +57,12 @@ func (mandateFake) RevokeMandate(context.Context, connector.MandateRef) error { 
 
 func newSubFixture(t *testing.T, db *store.DB) *fixture {
 	t.Helper()
+	return newSubFixtureWith(t, db, func(context.Context, string) (connector.Connector, error) { return mandateFake{}, nil })
+}
+
+// newSubFixtureWith is newSubFixture with its own connectors.
+func newSubFixtureWith(t *testing.T, db *store.DB, conns subscriptions.ConnectorsFunc) *fixture {
+	t.Helper()
 	set := settings.New(db)
 	if _, err := core.Bootstrap(ctx, db, set); err != nil {
 		t.Fatal(err)
@@ -64,7 +70,7 @@ func newSubFixture(t *testing.T, db *store.DB) *fixture {
 	q := jobs.New(db, jobs.Options{})
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q})
 	subs := subscriptions.New(subscriptions.Options{DB: db, Core: svc, Settings: set, Jobs: q, BaseURL: "https://pay.example.com",
-		Connectors: subscriptions.ConnectorsFunc(func(context.Context, string) (connector.Connector, error) { return mandateFake{}, nil })})
+		Connectors: conns})
 	f := &fixture{t: t, db: db, svc: svc}
 	var err error
 	if f.app, err = svc.CreateApp(ctx, audit.System, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "One", Slug: "one"}); err != nil {

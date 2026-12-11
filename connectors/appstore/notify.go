@@ -59,6 +59,7 @@ type txInfo struct {
 	OfferType             int    `json:"offerType"`
 	OfferDiscountType     string `json:"offerDiscountType"`
 	Environment           string `json:"environment"`
+	AppAccountToken       string `json:"appAccountToken"`
 }
 
 // renewalInfo is a decoded signedRenewalInfo.
@@ -351,6 +352,9 @@ func snapshot(tx *txInfo, ren *renewalInfo, env, status, raw, endReason string) 
 	}
 	if status == "ended" && endReason != "" {
 		d["end_reason"] = endReason
+	}
+	if tx.AppAccountToken != "" {
+		d["app_account_token"] = tx.AppAccountToken
 	}
 	if tx.OfferType == 1 && tx.OfferDiscountType == "FREE_TRIAL" {
 		d["offer"] = "free_trial"
