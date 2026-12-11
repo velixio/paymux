@@ -160,7 +160,7 @@ func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
 			t.Fatalf("the sweep asked the store itself: %v", asked)
 		}
 		e.setNow(t0.Add(time.Minute)) // the checks are spread over time; let them all fall due
-		for i := 0; i < 20; i++ { // a panicking job fails alone; the others complete
+		for i := 0; i < 20; i++ {     // a panicking job fails alone; the others complete
 			if n, err := e.q.RunOnce(ctx); err != nil {
 				t.Fatal(err)
 			} else if n == 0 {
