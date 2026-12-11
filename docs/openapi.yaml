@@ -687,13 +687,13 @@ paths:
         live key the Production one.
 
         `store_account_token` must be the account token the purchase carries (the App Store's `appAccountToken`,
-        compared without regard to case), so one account cannot claim another's purchase. Importing a purchase that is
+        compared without regard to case), so one account cannot claim another's purchase. Send the token your backend holds for its own logged-in user, never one from the client or from the transaction (it is readable in the JWS). Importing a purchase that is
         already attached to the same customer returns it again (200); one attached to another customer is 409
         `already_attached`. Use a stable `Idempotency-Key` per transaction.
 
         422 errors: `account_mismatch`, `invalid_transaction` (not genuine, for another app, not a subscription, or a
         product missing from the account's products), `environment_mismatch` (a Sandbox transaction with a live key, or
-        the reverse), `no_route` (no active account of the connector is linked to the app in this mode).
+        the reverse), `no_route` (no active account of the connector is linked to the app in this mode). A store that cannot confirm the purchase answers 502 `provider_unavailable`; retry.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -1463,7 +1463,7 @@ components:
       properties:
         connector: { type: string, enum: [appstore], description: The store connector. }
         signed_transaction: { type: string, maxLength: 65536, description: "The store's signed transaction (StoreKit 2 `Transaction.jwsRepresentation`). Never logged." }
-        store_account_token: { type: string, maxLength: 128, description: "The account token the purchase carries (the App Store's `appAccountToken`)." }
+        store_account_token: { type: string, maxLength: 128, description: "The account token your backend holds for its own authenticated user: the UUID it set as the App Store `appAccountToken` for that user. It must equal the one the purchase carries. Never take it from the client request or read it out of the signed transaction: `appAccountToken` is readable in plain text in the JWS, so a token copied from it would make the check pass for a stolen transaction." }
         customer:
           allOf:
             - $ref: "#/components/schemas/Customer"

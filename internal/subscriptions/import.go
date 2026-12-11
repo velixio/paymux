@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/store"
@@ -26,6 +27,8 @@ type ImportInput struct {
 	// account cannot claim another's purchase.
 	AccountToken string
 	Customer     *core.CustomerInput
+	// Actor is who imports (the API key); the import is audited under it.
+	Actor audit.Actor
 }
 
 const (
@@ -92,6 +95,13 @@ func (s *Service) Import(ctx context.Context, in ImportInput) (sub store.Subscri
 			if err := s.recordImportedPayment(ctx, sub.ID, imp); err != nil {
 				return store.Subscription{}, false, err
 			}
+			// Only now does a store that says past_due or ended move the
+			// subscription on, so the purchase charge is booked first.
+			if snap.Status != "active" {
+				if err := s.HandleNotification(ctx, acct.ID, connector.Notification{Kind: connector.NotifySubscription, Subscription: &imp.Subscription}); err != nil {
+					return store.Subscription{}, false, err
+				}
+			}
 			sub, err = s.reload(ctx, sub.ID)
 			return sub, true, err
 		}
@@ -129,6 +139,8 @@ func (s *Service) importTransaction(ctx context.Context, accounts []store.Provid
 			kind = newErr(ErrInvalidTransaction, "the signed transaction is not genuine")
 		case errors.Is(err, connector.ErrRejected), errors.Is(err, connector.ErrNotFound):
 			kind = newErr(ErrInvalidTransaction, "%s", importMessage(err))
+		case errors.Is(err, connector.ErrTemporary), errors.Is(err, connector.ErrInvalidCredentials), errors.As(err, new(connector.ErrRateLimited)):
+			return store.ProviderAccount{}, connector.ImportedTransaction{}, newErr(ErrProviderUnavailable, "the store could not confirm the purchase; try again shortly")
 		default:
 			return store.ProviderAccount{}, connector.ImportedTransaction{}, err
 		}
@@ -211,11 +223,11 @@ func (s *Service) insertImported(ctx context.Context, acct store.ProviderAccount
 			return err
 		}
 		// Active from the start; a store that says otherwise (grace period,
-		// already ended) moves it on from there, with its own event.
+		// already ended) moves it on after the purchase payment is booked.
 		if err := s.activateManaged(ctx, tx, &sub, snap); err != nil {
 			return err
 		}
-		return s.applyProviderTransition(ctx, tx, &sub, snap)
+		return s.auditImport(ctx, tx, in, acct, imp, sub, true)
 	})
 	if err != nil && store.IsUniqueViolation(err) {
 		// Attached by a concurrent import between the check and the insert.
@@ -240,6 +252,9 @@ func (s *Service) reattach(ctx context.Context, acct store.ProviderAccount, in I
 	if owner.ExternalRef == "" || owner.ExternalRef != in.Customer.ExternalRef {
 		return store.Subscription{}, newErr(ErrAlreadyAttached, "this purchase is already attached to another customer")
 	}
+	if err := s.db.Write(ctx, func(tx store.Tx) error { return s.auditImport(ctx, tx, in, acct, imp, found, false) }); err != nil {
+		return store.Subscription{}, err
+	}
 	n := connector.Notification{Kind: connector.NotifySubscription, Subscription: &imp.Subscription}
 	if imp.Payment.ProviderPaymentID != "" {
 		n.Payment = &imp.Payment
@@ -262,4 +277,12 @@ func (s *Service) recordImportedPayment(ctx context.Context, subID string, imp c
 		return nil
 	}
 	return s.recordProviderRenewal(ctx, subID, imp.Payment)
+}
+
+// auditImport records subscription.import: who attached which purchase. Neither
+// the signed transaction nor the account token is in it.
+func (s *Service) auditImport(ctx context.Context, tx store.Tx, in ImportInput, acct store.ProviderAccount, imp connector.ImportedTransaction, sub store.Subscription, created bool) error {
+	return audit.Record(ctx, tx, audit.Entry{OrgID: sub.OrgID, Actor: in.Actor, Action: "subscription.import", Target: sub.ID,
+		After: map[string]any{"connector": acct.Connector, "provider_account_id": acct.ID, "original_transaction_id": imp.Subscription.ProviderSubscriptionID,
+			"product_id": imp.ProductID, "customer_id": sub.CustomerID, "status": sub.Status, "created": created}})
 }

@@ -25,6 +25,8 @@ func (storeFake) ImportTransaction(_ context.Context, signed string) (connector.
 	switch signed {
 	case "tx-bad":
 		return connector.ImportedTransaction{}, connector.ErrInvalidSignature
+	case "tx-down":
+		return connector.ImportedTransaction{}, connector.ErrTemporary
 	case "tx-env":
 		return connector.ImportedTransaction{}, connector.ErrEnvironmentMismatch
 	}
@@ -102,6 +104,7 @@ func TestImportEndpoint(t *testing.T) {
 			{"another account's token", body("tx-ok", "token-2", "u1"), 422, "account_mismatch"},
 			{"not genuine", body("tx-bad", "token-1", "u1"), 422, "invalid_transaction"},
 			{"another environment", body("tx-env", "token-1", "u1"), 422, "environment_mismatch"},
+			{"the store is down", body("tx-down", "token-1", "u1"), 502, "provider_unavailable"},
 			{"no token", body("tx-ok", "", "u1"), 400, "invalid_request"},
 			{"no customer reference", body("tx-ok", "token-1", ""), 400, "invalid_request"},
 			{"no account for the mode", body("tx-ok", "token-1", "u1"), 422, "no_route"},
@@ -114,6 +117,10 @@ func TestImportEndpoint(t *testing.T) {
 			if r := f.do("POST", "/v1/subscriptions/import", key, c.body); r.status != c.status || r.errType(t) != c.typ {
 				t.Errorf("%s: %d %s", c.name, r.status, r.raw)
 			}
+		}
+
+		if n := f.count("SELECT COUNT(*) FROM audit_log WHERE action = 'subscription.import' AND actor_type = 'api_key' AND target = ?", id); n != 2 {
+			t.Errorf("%d import audit entries for the subscription, want 2 (the import and its refresh)", n)
 		}
 
 		// The scope: payments:write is not enough.

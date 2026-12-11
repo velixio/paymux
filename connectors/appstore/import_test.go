@@ -72,6 +72,15 @@ func TestImportTransactionRefusals(t *testing.T) {
 			t.Errorf("%s: %v, want %v mentioning %q", tc.name, err, tc.want, tc.text)
 		}
 	}
+	// Apple's own failures are not refusals of the transaction.
+	for _, code := range []int{400, 403, 500} {
+		f.handler = func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"errorCode":4000000,"errorMessage":"x"}`, code)
+		}
+		if _, err := f.conn.ImportTransaction(context.Background(), signed(nil)); !errors.Is(err, connector.ErrTemporary) || errors.Is(err, connector.ErrRejected) {
+			t.Errorf("Apple %d: %v, want a temporary failure", code, err)
+		}
+	}
 	// Apple does not know the subscription.
 	f.handler = func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
 	if _, err := f.conn.ImportTransaction(context.Background(), signed(nil)); !errors.Is(err, connector.ErrNotFound) {

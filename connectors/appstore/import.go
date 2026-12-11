@@ -3,6 +3,7 @@ package appstore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/velixio/paymux/pkg/connector"
@@ -49,8 +50,17 @@ func (c *Connector) ImportTransaction(ctx context.Context, signed string) (conne
 		return connector.ImportedTransaction{}, fmt.Errorf("%w: %v", connector.ErrRejected, err)
 	}
 	snap, err := c.FetchSubscription(ctx, connector.SubscriptionRef{ProviderSubscriptionID: tx.OriginalTransactionID})
-	if err != nil {
-		return connector.ImportedTransaction{}, err
+	switch {
+	case errors.Is(err, connector.ErrNotFound):
+		return connector.ImportedTransaction{}, err // Apple has no such subscription: the transaction is no good
+	case err != nil:
+		// Apple's answer is not the buyer's fault, whatever it was (a 4xx, a
+		// response that does not verify): the import can be retried, so it must
+		// not look like a refused transaction.
+		if errors.Is(err, connector.ErrTemporary) || errors.Is(err, connector.ErrInvalidCredentials) || errors.As(err, new(connector.ErrRateLimited)) {
+			return connector.ImportedTransaction{}, err
+		}
+		return connector.ImportedTransaction{}, fmt.Errorf("%w: Apple's subscription status could not be used: %v", connector.ErrTemporary, err)
 	}
 	out := connector.ImportedTransaction{Subscription: snap, AccountToken: tx.AppAccountToken,
 		Interval: p.Interval, IntervalCount: p.IntervalCount, ProductID: tx.ProductID}

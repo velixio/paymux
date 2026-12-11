@@ -17,7 +17,7 @@ const asToken = "6F1C2D3E-0000-4000-8000-000000000001"
 
 func (w *asWorld) importIn(tx map[string]any, token, ref string) subscriptions.ImportInput {
 	return subscriptions.ImportInput{Scope: core.Scope{AppID: asApp, Mode: "test"}, Connector: "appstore",
-		Signed: w.chain.Sign(w.t, asTx(tx)), AccountToken: token,
+		Signed: w.chain.Sign(w.t, asTx(tx)), AccountToken: token, Actor: audit.Actor{Type: audit.ActorAPIKey, ID: "key_1"},
 		Customer: &core.CustomerInput{ExternalRef: ref, Email: ref + "@example.com", Name: "Asha"}}
 }
 
@@ -206,6 +206,128 @@ func TestImportThenRenewalBooksOnePaymentPerTransaction(t *testing.T) {
 		}
 		if n := w.count("SELECT COUNT(*) FROM jobs WHERE state = 'dead'"); n != 0 {
 			t.Errorf("%d dead jobs", n)
+		}
+	})
+}
+
+func TestImportIsAudited(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		w.truth(1, purchase(nil), nil)
+		in := w.importIn(purchase(nil), asToken, "u1")
+		sub, _, err := w.subs.Import(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := func() (n int, actor, target, after string) {
+			err := db.Read(ctx, func(q store.Querier) error {
+				if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_log WHERE action = 'subscription.import'").Scan(&n); err != nil {
+					return err
+				}
+				return q.QueryRowContext(ctx, "SELECT actor_type || ':' || actor_id, target, after FROM audit_log WHERE action = 'subscription.import' ORDER BY at DESC, id LIMIT 1").Scan(&actor, &target, &after)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		n, actor, target, after := rows()
+		if n != 1 || actor != "api_key:key_1" || target != sub.ID || !strings.Contains(after, asOrig) {
+			t.Fatalf("audit: %d rows, actor %s, target %s, after %s", n, actor, target, after)
+		}
+		for _, secret := range []string{asToken, strings.ToLower(asToken), in.Signed} {
+			if strings.Contains(after, secret) {
+				t.Fatalf("audit entry holds a secret: %s", after)
+			}
+		}
+		// The refresh of an attached purchase is audited too.
+		if _, _, err := w.subs.Import(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		if n, _, _, _ := rows(); n != 2 {
+			t.Fatalf("%d audit rows after the second import", n)
+		}
+		// A refusal creates no entry.
+		bad := w.importIn(purchase(nil), "other-token", "u1")
+		if _, _, err := w.subs.Import(ctx, bad); err == nil {
+			t.Fatal("refusal expected")
+		}
+		if n, _, _, _ := rows(); n != 2 {
+			t.Fatalf("%d audit rows after a refusal", n)
+		}
+	})
+}
+
+func TestImportRefusesAnotherAppSharingTheAccount(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		w.truth(1, purchase(nil), nil)
+		sub, _, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = db.Write(ctx, func(tx store.Tx) error {
+			if err := store.InsertApp(ctx, tx, store.App{ID: "app_b", OrgID: store.DefaultOrgID, Name: "B test", Slug: "b-test", Mode: "test", CreatedAt: asNow}); err != nil {
+				return err
+			}
+			return store.LinkAppProviderAccount(ctx, tx, "app_b", w.pa)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := w.importIn(purchase(nil), asToken, "u1") // the same customer reference, in app B
+		in.Scope = core.Scope{AppID: "app_b", Mode: "test"}
+		if got, _, err := w.subs.Import(ctx, in); !errors.Is(err, subscriptions.ErrAlreadyAttached) || got.ID != "" {
+			t.Fatalf("app B: sub %q err %v, want ErrAlreadyAttached", got.ID, err)
+		}
+		if got := w.sub(sub.ID); got.AppID != asApp {
+			t.Errorf("subscription moved to %s", got.AppID)
+		}
+	})
+}
+
+func TestImportEndedPurchaseStillBooksItsPayment(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		expired := map[string]any{"autoRenewStatus": 0, "expirationIntent": 1}
+		w.truth(2, purchase(nil), expired)
+		sub, created, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1"))
+		if err != nil || !created {
+			t.Fatalf("created=%v err=%v", created, err)
+		}
+		if sub.Status != "ended" {
+			t.Fatalf("status %s", sub.Status)
+		}
+		if pays := w.payments(sub.ID); len(pays) != 1 || pays[0].Status != "succeeded" || pays[0].Amount != 999 {
+			t.Fatalf("payments %+v", pays)
+		}
+		if w.eventCount("subscription.created") != 1 || w.eventCount("subscription.ended") != 1 {
+			t.Fatalf("events %v", w.events)
+		}
+	})
+}
+
+func TestImportAppleFailureIsNotAnInvalidTransaction(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		w.truth(1, purchase(nil), nil)
+		for _, code := range []int{500, 403, 400} {
+			w.mu.Lock()
+			w.fail = code
+			w.mu.Unlock()
+			_, _, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1"))
+			if !errors.Is(err, subscriptions.ErrProviderUnavailable) || errors.Is(err, subscriptions.ErrInvalidTransaction) {
+				t.Fatalf("Apple %d: err %v, want ErrProviderUnavailable", code, err)
+			}
+		}
+		w.mu.Lock()
+		w.fail = 404 // Apple does not know the subscription: the transaction is no good
+		w.mu.Unlock()
+		if _, _, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1")); !errors.Is(err, subscriptions.ErrInvalidTransaction) {
+			t.Fatalf("Apple 404: err %v, want ErrInvalidTransaction", err)
+		}
+		if n := w.count("SELECT COUNT(*) FROM subscriptions"); n != 0 {
+			t.Errorf("%d subscriptions", n)
 		}
 	})
 }

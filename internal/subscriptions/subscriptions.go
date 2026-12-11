@@ -46,6 +46,8 @@ var (
 	ErrAlreadyAttached     = errors.New("already attached")
 	ErrInvalidTransaction  = errors.New("invalid transaction")
 	ErrEnvironmentMismatch = errors.New("environment mismatch")
+	// ErrProviderUnavailable is a store that could not answer; retry later.
+	ErrProviderUnavailable = errors.New("provider unavailable")
 )
 
 // Error is a typed domain error: Kind for errors.Is, Message for humans and the API.

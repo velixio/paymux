@@ -41,12 +41,17 @@ func (a *API) failSub(w http.ResponseWriter, r *http.Request, err error) {
 		status, typ = http.StatusUnprocessableEntity, "no_route"
 	case errors.Is(err, subscriptions.ErrUnsupported):
 		status, typ = http.StatusUnprocessableEntity, "unsupported"
+	case errors.Is(err, subscriptions.ErrProviderUnavailable):
+		a.fail(w, r, http.StatusBadGateway, "provider_unavailable", se.Message)
+		return
 	case errors.Is(err, subscriptions.ErrAccountMismatch):
 		status, typ = http.StatusUnprocessableEntity, "account_mismatch"
 	case errors.Is(err, subscriptions.ErrInvalidTransaction):
-		status, typ = http.StatusUnprocessableEntity, "invalid_transaction"
+		a.fail(w, r, http.StatusUnprocessableEntity, "invalid_transaction", a.providerMessage(se)) // may carry the store's own text
+		return
 	case errors.Is(err, subscriptions.ErrEnvironmentMismatch):
-		status, typ = http.StatusUnprocessableEntity, "environment_mismatch"
+		a.fail(w, r, http.StatusUnprocessableEntity, "environment_mismatch", a.providerMessage(se))
+		return
 	case errors.Is(err, subscriptions.ErrAlreadyAttached):
 		status, typ = http.StatusConflict, "already_attached"
 	}
@@ -131,7 +136,7 @@ func (a *API) importSubscription(w http.ResponseWriter, r *http.Request, pr core
 	if !a.decodeBody(w, r, body, &req, false) {
 		return
 	}
-	in := subscriptions.ImportInput{Scope: scope(pr), Connector: req.Connector, Signed: req.SignedTransaction, AccountToken: req.StoreAccountToken}
+	in := subscriptions.ImportInput{Scope: scope(pr), Connector: req.Connector, Signed: req.SignedTransaction, AccountToken: req.StoreAccountToken, Actor: auditActor(pr)}
 	if c := req.Customer; c != nil {
 		in.Customer = &core.CustomerInput{ExternalRef: c.ExternalRef, Name: c.Name, Email: c.Email, Phone: c.Phone}
 		if b := c.Billing; b != nil {

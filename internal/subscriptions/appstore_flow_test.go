@@ -62,6 +62,7 @@ type asWorld struct {
 
 	mu     sync.Mutex
 	events []string
+	fail   int            // when set, Apple's status API answers with this HTTP status
 	status int            // Apple's subscription status number
 	tx     map[string]any // overrides of Apple's transaction
 	ren    map[string]any // overrides of Apple's renewal info
@@ -183,8 +184,12 @@ func mustURL(s string) *url.URL {
 // serveAPI is Apple's server: the status of the subscription and one transaction.
 func (w *asWorld) serveAPI(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	status, txo, reno := w.status, w.tx, w.ren
+	status, txo, reno, fail := w.status, w.tx, w.ren, w.fail
 	w.mu.Unlock()
+	if fail != 0 && strings.HasPrefix(r.URL.Path, "/inApps/v1/subscriptions/") {
+		http.Error(rw, `{"errorCode":4030000,"errorMessage":"nope"}`, fail)
+		return
+	}
 	switch r.URL.Path {
 	case "/inApps/v1/subscriptions/" + asOrig:
 		_ = json.NewEncoder(rw).Encode(map[string]any{"environment": "Sandbox", "bundleId": asBundle, "appAppleId": asApple,
