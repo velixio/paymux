@@ -173,3 +173,19 @@ test("a restricted user's Webhooks item sits in Workspace with its icon and no C
   expect(link.getAttribute("href")).toBe("/dashboard/webhooks");
   expect(link.querySelector("svg.lucide-webhook")).not.toBeNull();
 });
+
+test("the API item sits under a Developers group with its icon", async () => {
+  handlers["/dashboard/overview"] = () =>
+    pageHtml("Overview", "<p>Overview body</p>", {
+      nav: nav() + `<a href="/dashboard/api">API</a>`,
+    });
+  await mount();
+  const groups = [...q("aside").querySelectorAll(".navigation-group")];
+  const developers = groups.find(
+    (g) => g.querySelector(".navigation-caption")?.textContent === "Developers",
+  ) as HTMLElement;
+  expect(developers).toBeTruthy();
+  const link = within(developers).getByRole("link", { name: "API" });
+  expect(link.getAttribute("href")).toBe("/dashboard/api");
+  expect(link.querySelector("svg.lucide-book-open")).not.toBeNull();
+});

@@ -1,0 +1,59 @@
+{{define "title"}}API - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+{{with .API}}
+<h1>API</h1>
+<p class="muted">Everything you need to call the Paymux API from your own backend.</p>
+
+<section class="settings-panel" id="base-url">
+<h2>Base URL</h2>
+<p><code class="wrap">{{.BaseURL}}</code> <button type="button" class="linkbtn" data-copy="{{.BaseURL}}">Copy</button></p>
+<p><a class="btn" href="/docs" target="_blank" rel="noopener">API reference</a> <a class="btn" href="/docs/openapi.yaml" download>OpenAPI spec</a></p>
+</section>
+
+<section class="settings-panel" id="authentication">
+<h2>Authentication</h2>
+<p class="muted">Send an app's secret API key as <code>Authorization: Bearer …</code> from your backend only. The key selects the app and whether the call is live or test. Never put it in browser code.</p>
+{{if .CanKeys}}<ul>{{range .Apps}}<li><a href="/dashboard/apps/{{.ID}}?tab=keys">API keys for {{.Name}}</a></li>{{else}}<li class="muted">No apps in this mode yet.</li>{{end}}</ul>
+{{else}}<p>Ask an admin for an API key for your app.</p>{{end}}
+</section>
+
+<section class="settings-panel" id="your-apps">
+<h2>Your apps</h2>
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>Name</th><th>App id</th><th>Mode</th></tr></thead>
+<tbody>{{range .Apps}}<tr><td>{{.Name}}</td><td><code>{{.ID}}</code> <button type="button" class="linkbtn" data-copy="{{.ID}}">Copy</button></td><td>{{$.Mode}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No apps in this mode.</td></tr>{{end}}</tbody>
+</table></div>
+</section>
+
+<section class="settings-panel" id="quick-start">
+<h2>Quick start</h2>
+<p class="muted">List payments. Replace the placeholder with your app's key.</p>
+<pre><code>curl {{.BaseURL}}/payments \
+  -H "Authorization: Bearer {{.KeyExample}}"</code></pre>
+<p class="muted">JavaScript SDK: <code>npm install @paymux-js/sdk</code>, then <code>import { Paymux } from "@paymux-js/sdk";</code></p>
+<p class="muted">Go SDK: <code>go get github.com/velixio/paymux/sdk/go</code></p>
+</section>
+
+<section class="settings-panel" id="endpoints">
+<h2>Endpoints</h2>
+{{range .Groups}}<h3>{{.Name}}</h3>
+<div class="table-scroll"><table class="grid"><tbody>{{range .Ops}}<tr><td><span class="badge">{{.Method}}</span></td><td><a href="/docs#{{.Anchor}}" target="_blank" rel="noopener"><code>{{.Path}}</code></a></td><td>{{.Summary}}</td></tr>{{end}}</tbody></table></div>
+{{end}}
+</section>
+
+<section class="settings-panel" id="webhooks">
+<h2>Webhooks</h2>
+<p class="muted">Paymux signs every delivery in the Standard Webhooks format. Verify the <code>webhook-signature</code> header (<code>v1,&lt;base64&gt;</code>, an HMAC-SHA256 of <code>webhook-id.webhook-timestamp.</code> plus the raw body, keyed with your endpoint secret) before trusting an event.</p>
+{{if $.Scoped}}<p><a href="/dashboard/webhooks">Open Webhooks</a></p>
+{{else}}<ul>{{range .Apps}}<li><a href="/dashboard/apps/{{.ID}}?tab=webhooks">Webhooks for {{.Name}}</a></li>{{end}}</ul>{{end}}
+</section>
+
+<section class="settings-panel" id="mcp">
+<h2>AI connection (MCP)</h2>
+<p><code class="wrap">{{.MCPURL}}</code> <button type="button" class="linkbtn" data-copy="{{.MCPURL}}">Copy</button></p>
+<p class="muted">Add this address to an MCP client; it signs in with your dashboard account.</p>
+</section>
+{{end}}
+{{template "dash_close" .}}{{end}}

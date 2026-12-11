@@ -39,6 +39,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Search,
+  BookOpen,
   Code,
   Link as LinkIcon,
   Repeat,
@@ -142,6 +143,7 @@ const sections = [
     ],
   },
   { name: "Connections", keys: ["apps", "providers"] },
+  { name: "Developers", keys: ["api"] },
   {
     name: "Administration",
     keys: ["settings", "tax-entities", "fx", "appearance", "users", "roles"],
@@ -156,6 +158,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   invoices: FileText,
   disputes: ShieldCheck,
   apps: Code,
+  api: BookOpen,
   webhooks: Webhook,
   providers: Building2,
   settings: Settings,

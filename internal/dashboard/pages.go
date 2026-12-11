@@ -121,6 +121,7 @@ type appOpt struct{ ID, Name string }
 func (d *Dashboard) routesPages() {
 	m := d.mux
 	d.routesLive()
+	m.HandleFunc("GET "+prefix+"/api", d.authed(authz.PaymentRead, d.apiPage))
 	m.HandleFunc("GET "+prefix+"/payments", d.authed(authz.PaymentRead, d.paymentsPage))
 	m.HandleFunc("GET "+prefix+"/payments/{id}", d.authed(authz.PaymentRead, d.paymentPage))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/sync", d.authed(authz.PaymentCancel, d.paymentSyncSubmit))
