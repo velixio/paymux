@@ -552,18 +552,21 @@ func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *sto
 	if snap.Details != nil && !maps.Equal(snap.Details, sub.ProviderInfo) {
 		sub.ProviderInfo, changed = maps.Clone(snap.Details), true
 	}
+	// A provider-managed renewal moves the period (activation does too, in
+	// activateManaged). The move alone is saved without an event: the renewal
+	// is announced once, by subscription.renewed.
+	periodMoved := false
 	if snap.CurrentPeriodStart > 0 && snap.CurrentPeriodEnd > 0 {
-		// A provider-managed renewal moves the period; nothing else here does.
 		start, end := time.UnixMilli(snap.CurrentPeriodStart).UTC(), time.UnixMilli(snap.CurrentPeriodEnd).UTC()
 		if !start.Equal(sub.CurrentPeriodStart) || !end.Equal(sub.CurrentPeriodEnd) {
-			sub.CurrentPeriodStart, sub.CurrentPeriodEnd, changed = start, end, true
+			sub.CurrentPeriodStart, sub.CurrentPeriodEnd, periodMoved = start, end, true
 		}
 	}
 	version := sub.Version
-	if err := s.applyProviderTransition(ctx, tx, sub, snap); err != nil || !changed || sub.Version != version {
+	if err := s.applyProviderTransition(ctx, tx, sub, snap); err != nil || !(changed || periodMoved) || sub.Version != version {
 		return err // a status change already saved them
 	}
-	if err := s.saveSub(ctx, tx, sub); err != nil {
+	if err := s.saveSub(ctx, tx, sub); err != nil || !changed {
 		return err
 	}
 	return s.emitSub(ctx, tx, EvUpdated, *sub, eventData{})

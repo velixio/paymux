@@ -61,10 +61,11 @@ func (s *Service) CreateRenewalPayment(ctx context.Context, tx store.Tx, in Rene
 	if err := ttl.Decode(&minutes); err != nil {
 		return store.Payment{}, store.Attempt{}, err
 	}
-	// A store collects the price including any tax and remits it itself, so a
-	// store-billed renewal is charged as priced.
+	// A verification debit is never invoiced, so carries no tax; nor does a
+	// store-billed renewal, as the store collects the price including any tax
+	// and remits it itself.
 	_, info, _ := connector.Lookup(pa.Connector)
-	if in.Kind == "renewal" && !info.StoreBilled { // a verification debit is never invoiced, so carries no tax
+	if in.Kind == "renewal" && !info.StoreBilled {
 		var buyer store.Billing
 		if in.CustomerID != "" {
 			c, err := store.GetCustomer(ctx, tx, in.CustomerID)

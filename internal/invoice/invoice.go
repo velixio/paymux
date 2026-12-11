@@ -136,6 +136,13 @@ func New(o Options) *Service {
 		baseURL: strings.TrimRight(o.BaseURL, "/"), now: o.Now, isMoR: o.IsMerchantOfRecord, pagesOpt: o.Pages}
 }
 
+// storeBilled says the connector collects in an app store, whose payments are
+// never invoiced here.
+func storeBilled(name string) bool {
+	_, info, ok := connector.Lookup(name)
+	return ok && info.StoreBilled
+}
+
 // Supplier is the supplier snapshot stored on a document.
 type Supplier struct {
 	LegalName     string `json:"legal_name"`
@@ -276,7 +283,8 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 	if err != nil {
 		return nil, "", fmt.Errorf("invoice: provider account of attempt %s: %w", a.ID, err)
 	}
-	if !pa.NotMerchantOfRecord && (pa.MerchantOfRecord || s.isMoR(pa.Connector)) {
+	// An app store bills and invoices the buyer: whatever the override says.
+	if storeBilled(pa.Connector) || (!pa.NotMerchantOfRecord && (pa.MerchantOfRecord || s.isMoR(pa.Connector))) {
 		return nil, reasonMerchantOfRec, nil
 	}
 	if existing, err := store.InvoicesForPayment(ctx, tx, p.ID); err != nil {

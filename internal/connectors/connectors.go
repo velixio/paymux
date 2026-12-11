@@ -452,6 +452,9 @@ func (s *Service) SetNotMerchantOfRecord(ctx context.Context, actor audit.Actor,
 	if err != nil {
 		return err
 	}
+	if _, info, ok := connector.Lookup(pa.Connector); on && ok && info.StoreBilled {
+		return invalid("%s payments are billed and invoiced by the store: Paymux never invoices them", info.DisplayName)
+	}
 	return s.o.DB.Write(ctx, func(tx store.Tx) error {
 		if err := store.SetProviderAccountNotMoR(ctx, tx, accountID, on, s.o.Now().UTC()); err != nil {
 			return notFound(err, "provider account")

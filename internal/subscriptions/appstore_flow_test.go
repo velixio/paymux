@@ -203,8 +203,8 @@ func (w *asWorld) truth(status int, tx, ren map[string]any) {
 }
 
 type asNote struct {
-	typ, sub, uuid string
-	tx, ren        map[string]any
+	typ, sub, uuid, env string
+	tx, ren             map[string]any
 }
 
 // post sends a notification the way Apple does, signed by the test chain, and
@@ -214,7 +214,10 @@ func (w *asWorld) post(account string, n asNote) int {
 	if n.uuid == "" {
 		n.uuid = "uuid-1"
 	}
-	data := map[string]any{"environment": "Sandbox", "bundleId": asBundle, "appAppleId": asApple,
+	if n.env == "" {
+		n.env = "Sandbox"
+	}
+	data := map[string]any{"environment": n.env, "bundleId": asBundle, "appAppleId": asApple,
 		"signedTransactionInfo": w.chain.Sign(w.t, asTx(n.tx)), "signedRenewalInfo": w.chain.Sign(w.t, asRen(n.ren))}
 	p := map[string]any{"notificationType": n.typ, "notificationUUID": n.uuid, "version": "2.0", "signedDate": asNow.UnixMilli(), "data": data}
 	if n.sub != "" {
@@ -274,7 +277,8 @@ func (w *asWorld) imported() store.Subscription {
 	sub := store.Subscription{ID: ids.New("sub"), OrgID: store.DefaultOrgID, Mode: "test", AppID: asApp, Status: "active", BillingMode: "provider_managed",
 		ProviderAccountID: w.pa, ProviderSubscriptionID: asOrig, Amount: 999, Currency: "USD", Interval: "month", IntervalCount: 1,
 		AnchorAt: asNow.AddDate(0, -1, 0), CurrentPeriodStart: asNow.AddDate(0, -1, 0), CurrentPeriodEnd: asNow, RenewalsDone: 1,
-		Description: "Pro", Version: 1, CreatedAt: asNow, UpdatedAt: asNow, ExpiresAt: asNow.AddDate(1, 0, 0)}
+		ProviderInfo: map[string]string{"original_transaction_id": asOrig, "product_id": "pro.monthly", "environment": "Sandbox", "auto_renew": "true"},
+		Description:  "Pro", Version: 1, CreatedAt: asNow, UpdatedAt: asNow, ExpiresAt: asNow.AddDate(1, 0, 0)}
 	err := w.db.Write(ctx, func(tx store.Tx) error {
 		id, err := store.UpsertCustomer(ctx, tx, cus, asNow)
 		if err != nil {
@@ -356,9 +360,14 @@ func TestAppStoreRenewalFlow(t *testing.T) {
 			t.Fatalf("payments %+v", pays)
 		}
 		var attempts []store.Attempt
-		_ = db.Read(ctx, func(q store.Querier) (err error) { attempts, err = store.ListAttempts(ctx, q, pays[0].ID); return })
+		if err := db.Read(ctx, func(q store.Querier) (err error) { attempts, err = store.ListAttempts(ctx, q, pays[0].ID); return }); err != nil {
+			t.Fatal(err)
+		}
 		if len(attempts) != 1 || attempts[0].ProviderPaymentID != asTxn || attempts[0].ProviderAccountID != w.pa {
 			t.Fatalf("attempts %+v", attempts)
+		}
+		if n := w.eventCount("subscription.updated"); n != 0 {
+			t.Fatalf("%d subscription.updated events for a renewal: %v", n, w.events)
 		}
 		if got.RenewalsDone != 2 || w.eventCount("subscription.renewed") != 1 {
 			t.Fatalf("renewals %d, events %v", got.RenewalsDone, w.events)
@@ -389,7 +398,9 @@ func TestAppStoreExpiryAndAutoRenewOff(t *testing.T) {
 		sub := w.imported()
 		off := map[string]any{"autoRenewStatus": 0}
 		w.truth(1, nil, off)
-		w.post(w.pa, asNote{typ: "DID_CHANGE_RENEWAL_STATUS", sub: "AUTO_RENEW_DISABLED", ren: off})
+		if code := w.post(w.pa, asNote{typ: "DID_CHANGE_RENEWAL_STATUS", sub: "AUTO_RENEW_DISABLED", ren: off}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
 		got := w.sub(sub.ID)
 		if got.Status != "active" || !got.CancelAtPeriodEnd || got.ProviderInfo["auto_renew"] != "false" || w.eventCount("subscription.updated") != 1 {
 			t.Fatalf("after auto-renew off: %+v events %v", got, w.events)
@@ -397,7 +408,9 @@ func TestAppStoreExpiryAndAutoRenewOff(t *testing.T) {
 
 		expired := map[string]any{"autoRenewStatus": 0, "expirationIntent": 1}
 		w.truth(2, nil, expired)
-		w.post(w.pa, asNote{typ: "EXPIRED", sub: "VOLUNTARY", uuid: "uuid-2", ren: expired})
+		if code := w.post(w.pa, asNote{typ: "EXPIRED", sub: "VOLUNTARY", uuid: "uuid-2", ren: expired}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
 		got = w.sub(sub.ID)
 		if got.Status != "ended" || got.ProviderInfo["end_reason"] != "voluntary" || w.eventCount("subscription.ended") != 1 {
 			t.Fatalf("after expiry: %+v events %v", got, w.events)
@@ -415,10 +428,15 @@ func TestAppStoreGrace(t *testing.T) {
 		grace := asNow.AddDate(0, 0, 16).UnixMilli()
 		ren := map[string]any{"gracePeriodExpiresDate": grace, "isInBillingRetryPeriod": true}
 		w.truth(4, nil, ren)
-		w.post(w.pa, asNote{typ: "DID_FAIL_TO_RENEW", sub: "GRACE_PERIOD", ren: ren})
+		if code := w.post(w.pa, asNote{typ: "DID_FAIL_TO_RENEW", sub: "GRACE_PERIOD", ren: ren}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
 		got := w.sub(sub.ID)
 		if got.Status != "past_due" || got.ProviderInfo["grace_until"] != strconv.FormatInt(grace, 10) || w.eventCount("subscription.past_due") != 1 {
 			t.Fatalf("subscription %+v events %v", got, w.events)
+		}
+		if n := w.count("SELECT COUNT(*) FROM jobs WHERE state = 'dead'"); n != 0 {
+			t.Errorf("%d dead jobs", n)
 		}
 	})
 }
@@ -431,7 +449,9 @@ func TestAppStoreNotificationBeforeImport(t *testing.T) {
 			t.Fatalf("code %d", code)
 		}
 		var objs []store.UnknownObject
-		_ = db.Read(ctx, func(q store.Querier) (err error) { objs, err = store.ListUnknownObjects(ctx, q, w.pa); return })
+		if err := db.Read(ctx, func(q store.Querier) (err error) { objs, err = store.ListUnknownObjects(ctx, q, w.pa); return }); err != nil {
+			t.Fatal(err)
+		}
 		if len(objs) != 1 || objs[0].Kind != "subscription" || objs[0].ProviderID != asOrig {
 			t.Fatalf("unknown objects %+v", objs)
 		}
@@ -452,14 +472,23 @@ func TestAppStoreSandboxPayloadToLiveAccount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Control: a Production payload is not rejected for its environment, so the
+		// 401 below is the environment check and nothing else.
+		prod := map[string]any{"environment": "Production"}
+		if code := w.post(live.ID, asNote{typ: "DID_RENEW", tx: prod, ren: prod, env: "Production", uuid: "uuid-prod"}); code != 200 {
+			t.Fatalf("a Production payload to the live account: code %d", code)
+		}
+		if n := w.count("SELECT COUNT(*) FROM provider_events WHERE provider_account_id = ? AND verified = 1", live.ID); n != 1 {
+			t.Fatalf("%d verified events for the Production payload", n)
+		}
 		if code := w.post(live.ID, asNote{typ: "DID_RENEW"}); code != 401 {
 			t.Fatalf("code %d, want 401", code)
 		}
-		if n := w.count("SELECT COUNT(*) FROM provider_events WHERE verified = 1"); n != 0 {
-			t.Errorf("%d verified events", n)
+		if n := w.count("SELECT COUNT(*) FROM provider_events WHERE provider_account_id = ? AND verified = 1", live.ID); n != 1 {
+			t.Errorf("%d verified events, want only the control's", n)
 		}
-		if n := w.count("SELECT COUNT(*) FROM jobs WHERE kind IN ('provider_event.process', 'provider_event.fetch_only')"); n != 0 {
-			t.Errorf("%d processing jobs", n)
+		if n := w.count("SELECT COUNT(*) FROM provider_events WHERE verified = 0"); n != 1 {
+			t.Errorf("%d unverified events", n)
 		}
 	})
 }

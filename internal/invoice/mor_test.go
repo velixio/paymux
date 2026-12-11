@@ -1,6 +1,10 @@
 package invoice_test
 
 import (
+	"encoding/json"
+	"errors"
+
+	"github.com/velixio/paymux/pkg/connector"
 	"testing"
 
 	"github.com/velixio/paymux/internal/store"
@@ -35,6 +39,31 @@ func TestNotMerchantOfRecordAccountIsInvoiced(t *testing.T) {
 		p2, _ := e.pay(118000, "INR", intraB2C, "pa_mor")
 		if n := len(e.invoices(p2.ID)); n != 0 {
 			t.Errorf("a merchant-of-record account got %d invoices", n)
+		}
+	})
+}
+
+// An app store bills and invoices the buyer itself: no GST invoice, whatever the
+// account's not-merchant-of-record override says.
+func TestNoInvoiceForAStoreBilledAccountEvenWithTheOverride(t *testing.T) {
+	const name = "storebilled-inv"
+	if _, _, ok := connector.Lookup(name); !ok {
+		connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
+			return nil, errors.New("not built")
+		}, connector.Info{Name: name, StoreBilled: true})
+	}
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		err := db.Write(ctx, func(tx store.Tx) error {
+			return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_store", OrgID: store.DefaultOrgID, Mode: "live", Connector: name,
+				Name: "Store", Status: "active", NotMerchantOfRecord: true, CreatedAt: e.now})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := e.pay(118000, "INR", intraB2C, "pa_store")
+		if n := len(e.invoices(p.ID)); n != 0 {
+			t.Errorf("a store-billed account with the override got %d invoices", n)
 		}
 	})
 }

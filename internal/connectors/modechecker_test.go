@@ -61,3 +61,25 @@ func TestModeCheckerRefusesMismatchedAccount(t *testing.T) {
 		}
 	})
 }
+
+// An app store invoices the buyer itself: the "not merchant of record" override
+// is refused for its accounts (and can still be cleared).
+func TestNotMerchantOfRecordIsRefusedForAStore(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		pa, err := e.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{
+			Connector: "appstore", Name: "ios", Mode: "test", Config: appstoreConfig(t, "Sandbox"), AppID: "app_1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.SetNotMerchantOfRecord(ctx, audit.System, org, pa.ID, true); err == nil || !strings.Contains(err.Error(), "store") {
+			t.Fatalf("override on a store account: %v", err)
+		}
+		got, err := e.svc.Account(ctx, org, pa.ID)
+		if err != nil || got.NotMerchantOfRecord {
+			t.Errorf("flag stored: %+v %v", got, err)
+		}
+		if err := e.svc.SetNotMerchantOfRecord(ctx, audit.System, org, pa.ID, false); err != nil {
+			t.Errorf("clearing the override: %v", err)
+		}
+	})
+}
