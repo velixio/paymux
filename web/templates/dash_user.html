@@ -3,13 +3,24 @@
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
 {{with .Managed}}
-<p><a href="/dashboard/users">&larr; Users</a></p>
+<p class="user-back"><a href="/dashboard/users">&larr; Users</a></p>
+<div class="user-head">
+<span class="user-avatar" aria-hidden="true">{{.Initial}}</span>
+<div class="user-head-text">
 <h1>{{.Email}}{{if .IsSelf}} <small class="muted">(you)</small>{{end}}</h1>
-<p class="muted">{{.Role}} &middot; {{.AppNames}} &middot; {{if .Disabled}}disabled{{else}}active{{end}} &middot; two-factor {{if .Enrolled}}enrolled{{else}}pending{{end}} &middot; created {{.Created}}</p>
+<div class="user-tags">
+<span class="pill pill-neutral">{{.Role}}</span>
+<span class="pill {{if .Disabled}}pill-bad{{else}}pill-ok{{end}}">{{if .Disabled}}Disabled{{else}}Active{{end}}</span>
+<span class="pill {{if .Enrolled}}pill-ok{{else}}pill-warn{{end}}">{{if .Enrolled}}2FA on{{else}}2FA not set up{{end}}</span>
+<span class="pill pill-neutral">{{.AppNames}}</span>
+<span class="user-created">Created {{.Created}}</span>
+</div>
+</div>
+</div>
 {{with $.Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
 {{with $.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{if $.EnrolCode}}<div class="notice" role="status" data-once>
-<p>Enrolment code for {{$.EnrolFor}}. It is shown only now; give it to them with the password. They need it to set up two-factor sign-in at their first login, and it works once, for 7 days.</p>
+<p>Enrolment code for {{$.EnrolFor}}. It is shown only now; give it to them with the password. At their first sign-in they enter it, then scan a QR code with an authenticator app. It works once, for 7 days.</p>
 <p><code id="enrolment-code">{{$.EnrolCode}}</code></p>
 </div>{{end}}
 {{if .IsSelf}}
@@ -18,26 +29,28 @@
 <p class="muted">You cannot change your own role, access or status here. Your sign-ins are on <a href="/dashboard/account">Your sessions</a>.</p>
 </section>
 {{else}}
+<div class="user-grid">
+<div class="user-col">
 <section class="settings-panel" id="role">
 <h2>Role</h2>
-<p class="muted">What this user may do in the dashboard.</p>
-<form method="post" action="/dashboard/users/{{.ID}}/role">
+<form method="post" action="/dashboard/users/{{.ID}}/role" class="role-row">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label>Role<select class="field" name="role">{{$row := .}}{{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label class="sr-only" for="user-role">Role</label>
+<select class="field" id="user-role" name="role">{{$row := .}}{{range $.Roles}}<option value="{{.}}"{{if eq . $row.Role}} selected{{end}}>{{.}}</option>{{end}}</select>
 <button class="btn" type="submit">Save role</button>
 </form>
+<p class="muted">What this user may do in the dashboard. Roles are listed under <a href="/dashboard/roles">Roles</a>.</p>
 </section>
 
 <section class="settings-panel" id="apps">
 <h2>App access</h2>
 {{if eq .Role "admin"}}<p class="muted">Admins always see every app.</p>
-{{else}}<p class="muted">Which apps this user sees, in the dashboard and through their AI connections.</p>
-<form method="post" action="/dashboard/users/{{.ID}}/apps" class="access-form">
+{{else}}<form method="post" action="/dashboard/users/{{.ID}}/apps" class="access-form">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <fieldset class="access-scope"><legend class="sr-only">Access</legend>
 <div class="choice-cards">
-<label class="choice-card"><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}><span><strong>All apps</strong><small>Every app, including ones added later.</small></span></label>
-<label class="choice-card"><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}><span><strong>Only these apps</strong><small>Only the apps you tick. A live app and its test twin go together.</small></span></label>
+<label class="choice-card"><input type="radio" name="scope" value="all"{{if not .Scoped}} checked{{end}}><span><strong>All apps</strong><small>Including ones added later.</small></span></label>
+<label class="choice-card"><input type="radio" name="scope" value="apps"{{if .Scoped}} checked{{end}}><span><strong>Only these apps</strong><small>A live app and its test twin go together.</small></span></label>
 </div>
 <div class="app-picker">
 {{$row := .}}{{range $.ModeApps}}<label class="app-option"><input type="checkbox" name="app" value="{{.ID}}"{{if index $row.Checked .ID}} checked{{end}}><span class="app-initial" aria-hidden="true">{{.Initial}}</span><span class="app-option-text"><strong>{{.Name}}</strong><small>{{.ID}}</small></span></label>
@@ -47,10 +60,11 @@
 <div class="panel-actions"><button class="btn" type="submit">Save access</button></div>
 </form>{{end}}
 </section>
+</div>
 
+<div class="user-col">
 <section class="settings-panel" id="sessions">
 <div class="sessions-head"><h2>Sessions</h2><span class="pill {{if $.UserSessions}}pill-ok{{else}}pill-neutral{{end}}">{{len $.UserSessions}} active</span></div>
-<p class="muted">Where this user is signed in. Open one to see its address, location and activity.</p>
 {{if $.UserSessions}}<div class="session-list">
 {{range $.UserSessions}}<details class="session-item">
 <summary><span class="session-main"><strong>{{.Device}}</strong><small>{{.Location}} &middot; {{.IP}}</small></span><span class="session-last">Active {{.LastAgo}}</span></summary>
@@ -75,33 +89,27 @@
 <form method="post" action="/dashboard/users/{{.ID}}/sessions/revoke" class="sessions-all">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button class="btn secondary" type="submit">Sign out everywhere</button>
-<small class="muted">Ends every session and AI connection of this user.</small>
+<small class="muted">Also ends their AI connections.</small>
 </form>
 </section>
 
-{{if or (not .Enrolled) $.SSO}}<section class="settings-panel" id="security">
-<h2>Security</h2>
-{{if not .Enrolled}}<form method="post" action="/dashboard/users/{{.ID}}/enrolment">
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<p class="muted">Makes a new one-time code for setting up two-factor sign-in. This also signs the user out.</p>
-<button class="btn secondary" type="submit">Enrolment code</button>
-</form>{{end}}
-{{if $.SSO}}<form method="post" action="/dashboard/users/{{.ID}}/sso-link">
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<p class="muted">Lets this account sign in through the identity provider, once.</p>
-<button class="btn secondary" type="submit">Allow SSO</button>
-</form>{{end}}
-</section>{{end}}
-
-<section class="settings-panel" id="danger">
-<h2>Danger zone</h2>
-<form method="post" action="/dashboard/users/{{.ID}}/disable">
-<input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input type="hidden" name="action" value="{{if .Disabled}}enable{{else}}disable{{end}}">
-<p class="muted">{{if .Disabled}}This user cannot sign in. Enabling lets them sign in again.{{else}}Disabling signs this user out and stops them signing in.{{end}}</p>
-<button class="btn{{if not .Disabled}} danger{{end}}" type="submit">{{if .Disabled}}Enable user{{else}}Disable user{{end}}</button>
-</form>
+<section class="settings-panel" id="account">
+<h2>Account</h2>
+{{if not .Enrolled}}<div class="action-row">
+<div><strong>Two-factor setup</strong><small>A new one-time code for setting up two-factor sign-in. Signs the user out.</small></div>
+<form method="post" action="/dashboard/users/{{.ID}}/enrolment"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Enrolment code</button></form>
+</div>{{end}}
+{{if $.SSO}}<div class="action-row">
+<div><strong>Single sign-on</strong><small>Lets this account sign in through the identity provider, once.</small></div>
+<form method="post" action="/dashboard/users/{{.ID}}/sso-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Allow SSO</button></form>
+</div>{{end}}
+<div class="action-row danger-row" id="danger">
+<div><strong>{{if .Disabled}}Enable user{{else}}Disable user{{end}}</strong><small>{{if .Disabled}}This user cannot sign in. Enabling lets them sign in again.{{else}}Signs this user out and stops them signing in.{{end}}</small></div>
+<form method="post" action="/dashboard/users/{{.ID}}/disable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="{{if .Disabled}}enable{{else}}disable{{end}}"><button class="btn{{if not .Disabled}} danger{{end}}" type="submit">{{if .Disabled}}Enable user{{else}}Disable user{{end}}</button></form>
+</div>
 </section>
+</div>
+</div>
 {{end}}
 {{end}}
 {{template "dash_close" .}}{{end}}

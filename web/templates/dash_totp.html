@@ -1,29 +1,43 @@
 {{define "title"}}{{.Title}} - Paymux{{end}}
 {{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
 {{define "content"}}{{template "dash_open" .}}
-<h3>Two-factor authentication</h3>
 {{if .NeedEnrolCode}}
-<p class="muted">Two-factor sign-in has not been set up for {{.Email}}. An admin gives you a one-time enrolment code; enter it to see the key for your authenticator app.</p>
+<h3>Set up two-factor sign-in</h3>
+<p class="muted">Step 1 of 2 for {{.Email}}. Two-factor sign-in is not set up yet. Enter the one-time <strong>enrolment code</strong> your admin gave you with your password; it proves this account is yours before the QR code is shown.</p>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-<form method="post" action="/dashboard/login/totp">
+<form method="post" action="/dashboard/login/totp" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<input class="field" name="enrol_code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcdef-ghijkl-mnopqr-stuvwx" required autofocus aria-label="Enrolment code">
+<label>Enrolment code<input class="field" name="enrol_code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcdef-ghijkl-mnopqr-stuvwx" required autofocus></label>
 <button class="btn" type="submit">Continue</button>
 </form>
-{{else}}
-{{if .Enrol}}
-<p class="muted">Set up an authenticator app (Google Authenticator, Authy, 1Password and similar) for {{.Email}}.
-Add this key by hand, or open the link on your phone, then enter the 6-digit code it shows.</p>
+<p class="muted">No code? Ask an admin to open your user in Users and click <em>Enrolment code</em>.</p>
+{{else if .Enrol}}
+<h3>Set up two-factor sign-in</h3>
+<p class="muted">Step 2 of 2 for {{.Email}}.</p>
+<ol class="totp-steps">
+<li><strong>Open an authenticator app</strong><span class="muted">Google Authenticator, Microsoft Authenticator, Authy, 1Password or similar.</span></li>
+<li><strong>Scan this QR code</strong>
+{{if .TOTPQRPath}}<div class="totp-qr"><svg viewBox="0 0 {{.TOTPQRBox}} {{.TOTPQRBox}}" width="200" height="200" role="img" aria-label="QR code for your authenticator app"><rect width="{{.TOTPQRBox}}" height="{{.TOTPQRBox}}" fill="#fff"/><path d="{{.TOTPQRPath}}" fill="#000"/></svg></div>{{end}}
+<details class="totp-manual"><summary>Can't scan it? Enter the key by hand</summary>
 <p>Secret key<br><code id="totp-secret">{{.TOTPSecret}}</code></p>
-<p>Setup link<br><code class="wrap" id="totp-uri">{{.TOTPURI}}</code></p>
-{{else}}
-<p class="muted">Enter the 6-digit code from your authenticator app.</p>
-{{end}}
+<p>Setup link (opens the app on this device)<br><a href="{{.TOTPURI}}"><code class="wrap" id="totp-uri">{{.TOTPURI}}</code></a></p>
+</details></li>
+<li><strong>Enter the 6-digit code the app shows</strong>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
-<form method="post" action="/dashboard/login/totp">
+<form method="post" action="/dashboard/login/totp" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<input class="field" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" placeholder="123456" required autofocus aria-label="123456">
-<button class="btn" type="submit">{{if .Enrol}}Confirm and sign in{{else}}Sign in{{end}}</button>
+<input class="field totp-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" placeholder="123456" required autofocus aria-label="6-digit code">
+<button class="btn" type="submit">Confirm and sign in</button>
+</form></li>
+</ol>
+{{else}}
+<h3>Two-factor authentication</h3>
+<p class="muted">Enter the 6-digit code from your authenticator app.</p>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/dashboard/login/totp" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input class="field totp-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" placeholder="123456" required autofocus aria-label="6-digit code">
+<button class="btn" type="submit">Sign in</button>
 </form>
 {{end}}
 {{template "dash_close" .}}{{end}}

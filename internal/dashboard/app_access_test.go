@@ -822,7 +822,7 @@ func TestUserManagePage(t *testing.T) {
 		admin := e.roleClient("admin")
 		ops, _ := e.seedUser("ops@example.com", "operator", true)
 		body := e.pageOK(admin, "/dashboard/users/"+ops)
-		has(t, body, "ops@example.com", "Save role", "Save access", "Sign out everywhere", "Danger zone", "Disable user", "Shop")
+		has(t, body, "ops@example.com", "Save role", "Save access", "Sign out everywhere", "Account", "Disable user", "Shop")
 		if r, _ := e.get(admin, "/dashboard/users/usr_nope"); r.StatusCode != 404 {
 			t.Errorf("unknown user = %d", r.StatusCode)
 		}
