@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/velixio/paymux/internal/checkout"
@@ -537,11 +538,31 @@ func (s *Service) onSubscription(ctx context.Context, accountID string, snap con
 	return nil
 }
 
-// applyProviderStatus mirrors the provider's subscription status.
+// applyProviderStatus mirrors the provider's subscription status, its
+// cancel-at-period-end flag and its details. A status change saves them with
+// its own event; when only they changed, subscription.updated is emitted.
 func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
 	if terminal(sub.Status) {
 		return nil
 	}
+	changed := false
+	if snap.CancelAtPeriodEnd != nil && *snap.CancelAtPeriodEnd != sub.CancelAtPeriodEnd {
+		sub.CancelAtPeriodEnd, changed = *snap.CancelAtPeriodEnd, true
+	}
+	if snap.Details != nil && !maps.Equal(snap.Details, sub.ProviderInfo) {
+		sub.ProviderInfo, changed = maps.Clone(snap.Details), true
+	}
+	version := sub.Version
+	if err := s.applyProviderTransition(ctx, tx, sub, snap); err != nil || !changed || sub.Version != version {
+		return err // a status change already saved them
+	}
+	if err := s.saveSub(ctx, tx, sub); err != nil {
+		return err
+	}
+	return s.emitSub(ctx, tx, EvUpdated, *sub, eventData{})
+}
+
+func (s *Service) applyProviderTransition(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
 	now := s.nowUTC()
 	switch snap.Status {
 	case "active":

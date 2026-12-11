@@ -655,6 +655,12 @@ type SubscriptionSnapshot struct {
 	Currency           string `json:"currency"`
 	CurrentPeriodStart int64  `json:"current_period_start,omitempty"`
 	CurrentPeriodEnd   int64  `json:"current_period_end,omitempty"`
+	// CancelAtPeriodEnd is whether the subscription will stop at the end of
+	// the period (auto-renew switched off). Nil means unknown: left unchanged.
+	CancelAtPeriodEnd *bool `json:"cancel_at_period_end,omitempty"`
+	// Details are provider facts shown to apps; the keys are the connector's.
+	// When non-nil they replace what was stored.
+	Details map[string]string `json:"details,omitempty"`
 }
 
 // MandateRequest creates a merchant-triggered mandate checkout.

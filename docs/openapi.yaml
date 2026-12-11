@@ -1434,6 +1434,7 @@ components:
           items: { type: string }
           description: The connectors the subscription was restricted to when it was created. Absent when unrestricted.
         country: { type: string, description: The buyer country given when the subscription was created. Absent when none was given. }
+        provider_info: { type: object, additionalProperties: { type: string }, description: "Facts the provider reports about a provider-managed subscription (for example auto-renew or grace period). The keys depend on the connector. Absent when none." }
         return_url: { type: string }
         mandate_id: { type: string }
         created_at: { type: string, format: date-time }

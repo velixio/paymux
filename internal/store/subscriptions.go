@@ -121,8 +121,11 @@ type Subscription struct {
 	NextRetryAt                   time.Time
 	Description                   string
 	Metadata                      map[string]string
-	ReturnURL, CheckoutTokenHash  string
-	CheckoutAction                string // JSON of the cached connector.NextAction
+	// ProviderInfo is what the provider reports about a provider-managed
+	// subscription (the connector's keys); nil when none.
+	ProviderInfo                 map[string]string
+	ReturnURL, CheckoutTokenHash string
+	CheckoutAction               string // JSON of the cached connector.NextAction
 	// AllowedConnectors and Country are the routing restrictions the
 	// subscription was created with (like a payment's).
 	AllowedConnectors    []string
@@ -138,18 +141,18 @@ const subCols = `id, org_id, mode, app_id, customer_id, status, billing_mode, pr
 	COALESCE(total_count,0), renewals_done, cancel_at_period_end, COALESCE(canceled_at,0), COALESCE(ended_at,0),
 	COALESCE(pending_amount,0), requires_reauthorization, dunning_attempt, COALESCE(next_retry_at,0), description, metadata,
 	return_url, checkout_token_hash, checkout_action, expires_at, version, created_at, updated_at,
-	proration_adjust, billed_amount, proration_lines, allowed_connectors, country`
+	proration_adjust, billed_amount, proration_lines, allowed_connectors, country, COALESCE(provider_info,'')`
 
 func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
 	var s Subscription
 	var anchor, ps, pe, trial, canceled, ended, retry, exp, created, updated int64
 	var cape, reauth int
-	var meta, lines, allowed string
+	var meta, lines, allowed, info string
 	err := row.Scan(&s.ID, &s.OrgID, &s.Mode, &s.AppID, &s.CustomerID, &s.Status, &s.BillingMode, &s.ProviderAccountID,
 		&s.ProviderSubscriptionID, &s.ProviderRef, &s.MandateID, &s.PendingMandateID, &s.Amount, &s.Currency, &s.Interval,
 		&s.IntervalCount, &anchor, &ps, &pe, &trial, &s.TotalCount, &s.RenewalsDone, &cape, &canceled, &ended,
 		&s.PendingAmount, &reauth, &s.DunningAttempt, &retry, &s.Description, &meta, &s.ReturnURL, &s.CheckoutTokenHash, &s.CheckoutAction,
-		&exp, &s.Version, &created, &updated, &s.ProrationAdjust, &s.BilledAmount, &lines, &allowed, &s.Country)
+		&exp, &s.Version, &created, &updated, &s.ProrationAdjust, &s.BilledAmount, &lines, &allowed, &s.Country, &info)
 	if err != nil {
 		return Subscription{}, notFound(err)
 	}
@@ -161,6 +164,11 @@ func scanSub(row interface{ Scan(...any) error }) (Subscription, error) {
 	}
 	if err := json.Unmarshal([]byte(meta), &s.Metadata); err != nil {
 		return Subscription{}, fmt.Errorf("subscription %s metadata: %w", s.ID, err)
+	}
+	if info != "" {
+		if err := json.Unmarshal([]byte(info), &s.ProviderInfo); err != nil {
+			return Subscription{}, fmt.Errorf("subscription %s provider_info: %w", s.ID, err)
+		}
 	}
 	s.AnchorAt, s.CurrentPeriodStart, s.CurrentPeriodEnd = fromMS(anchor), fromMS(ps), fromMS(pe)
 	s.TrialEnd, s.CanceledAt, s.EndedAt, s.NextRetryAt = fromMSZero(trial), fromMSZero(canceled), fromMSZero(ended), fromMSZero(retry)
@@ -178,16 +186,25 @@ func InsertSubscription(ctx context.Context, tx Tx, s Subscription) error {
 		interval_count, anchor_at, current_period_start, current_period_end, trial_end, total_count, renewals_done,
 		cancel_at_period_end, canceled_at, ended_at, pending_amount, requires_reauthorization, dunning_attempt, next_retry_at,
 		description, metadata, return_url, checkout_token_hash, checkout_action, expires_at, version, created_at, updated_at,
-		allowed_connectors, country)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		allowed_connectors, country, provider_info)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, s.OrgID, s.Mode, s.AppID, s.CustomerID, s.Status, s.BillingMode, s.ProviderAccountID,
 		nullIfEmpty(s.ProviderSubscriptionID), s.ProviderRef, nullIfEmpty(s.MandateID), nullIfEmpty(s.PendingMandateID),
 		s.Amount, s.Currency, s.Interval, s.IntervalCount, ms(s.AnchorAt), ms(s.CurrentPeriodStart), ms(s.CurrentPeriodEnd),
 		zeroMS(s.TrialEnd), zeroInt(s.TotalCount), s.RenewalsDone, boolInt(s.CancelAtPeriodEnd), zeroMS(s.CanceledAt),
 		zeroMS(s.EndedAt), zeroInt64(s.PendingAmount), boolInt(s.RequiresReauthorization), s.DunningAttempt,
 		zeroMS(s.NextRetryAt), s.Description, string(meta), s.ReturnURL, s.CheckoutTokenHash, s.CheckoutAction, ms(s.ExpiresAt), s.Version,
-		ms(s.CreatedAt), ms(s.UpdatedAt), string(allowed), s.Country)
+		ms(s.CreatedAt), ms(s.UpdatedAt), string(allowed), s.Country, marshalInfo(s.ProviderInfo))
 	return err
+}
+
+// marshalInfo is the provider_info column: NULL when there is none.
+func marshalInfo(m map[string]string) any {
+	if len(m) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
 }
 
 func zeroInt(v int) any {
@@ -275,13 +292,13 @@ func UpdateSubscription(ctx context.Context, tx Tx, s *Subscription, now time.Ti
 		pending_mandate_id = ?, amount = ?, current_period_start = ?, current_period_end = ?, trial_end = ?, anchor_at = ?,
 		renewals_done = ?, cancel_at_period_end = ?, canceled_at = ?, ended_at = ?, pending_amount = ?,
 		requires_reauthorization = ?, dunning_attempt = ?, next_retry_at = ?, checkout_token_hash = ?, checkout_action = ?, expires_at = ?,
-		proration_adjust = ?, billed_amount = ?, proration_lines = ?,
+		proration_adjust = ?, billed_amount = ?, proration_lines = ?, provider_info = ?,
 		version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
 		s.Status, nullIfEmpty(s.ProviderSubscriptionID), nullIfEmpty(s.MandateID), nullIfEmpty(s.PendingMandateID), s.Amount,
 		ms(s.CurrentPeriodStart), ms(s.CurrentPeriodEnd), zeroMS(s.TrialEnd), ms(s.AnchorAt), s.RenewalsDone,
 		boolInt(s.CancelAtPeriodEnd), zeroMS(s.CanceledAt), zeroMS(s.EndedAt), zeroInt64(s.PendingAmount),
 		boolInt(s.RequiresReauthorization), s.DunningAttempt, zeroMS(s.NextRetryAt), s.CheckoutTokenHash, s.CheckoutAction, ms(s.ExpiresAt),
-		s.ProrationAdjust, s.BilledAmount, marshalLines(s.ProrationLines), ms(now), s.ID, s.Version)
+		s.ProrationAdjust, s.BilledAmount, marshalLines(s.ProrationLines), marshalInfo(s.ProviderInfo), ms(now), s.ID, s.Version)
 	if err != nil {
 		return err
 	}
