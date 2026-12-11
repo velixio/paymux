@@ -97,21 +97,16 @@ type appView struct {
 	ID, Name, Slug, ReturnURL, Tab string
 	Tabs                           []string
 
-	Keys               []keyRow
-	ScopeChoices       []string
-	EventChoices       []eventChoice
-	Endpoints          []endpointRow
-	EndpointID         string
-	EndpointEdit       *endpointRow
-	EndpointDeliveries []deliveryRow
-	DeliveryAttempts   []deliveryAttemptView
-	Brand              brandView
-	Accounts           []accountRow
-	Tax                *taxProfileView
-	Domains            []domainRow
-	Checklist          []checklistItem
+	Keys         []keyRow
+	ScopeChoices []string
+	Hooks        *webhookPanel
+	Brand        brandView
+	Accounts     []accountRow
+	Tax          *taxProfileView
+	Domains      []domainRow
+	Checklist    []checklistItem
 
-	CanKeys, CanEndpoints, CanBrand, CanProviders, CanSettings, CanReplay bool
+	CanKeys, CanBrand, CanProviders, CanSettings bool
 }
 
 // secretReveal is a secret shown exactly once, right after creation.
@@ -119,22 +114,23 @@ type secretReveal struct{ Kind, Label, Value string }
 
 func (d *Dashboard) routesApps() {
 	m := d.mux
-	m.HandleFunc("GET "+prefix+"/apps", d.authed(authz.SettingsRead, d.appsPage))
+	m.HandleFunc("GET "+prefix+"/apps", d.authed(authz.SettingsRead, d.orgWide(d.appsPage)))
 	m.HandleFunc("POST "+prefix+"/apps", d.authed(authz.AppCreate, d.orgWide(d.appCreate)))
-	m.HandleFunc("GET "+prefix+"/apps/{id}", d.authed(authz.SettingsRead, d.appPage))
-	m.HandleFunc("GET "+prefix+"/apps/{id}/logo", d.authed(authz.SettingsRead, d.logoGet))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/keys", d.authed(authz.APIKeyCreate, d.recent(d.keyCreate)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/keys/rotate", d.authed(authz.APIKeyCreate, d.recent(d.keyRotate)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/keys/{kid}/revoke", d.authed(authz.APIKeyCreate, d.recent(d.keyRevoke)))
+	m.HandleFunc("GET "+prefix+"/apps/{id}", d.authed(authz.SettingsRead, d.orgWide(d.appPage)))
+	m.HandleFunc("GET "+prefix+"/apps/{id}/logo", d.authed(authz.SettingsRead, d.orgWide(d.logoGet)))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/keys", d.authed(authz.APIKeyCreate, d.orgWide(d.recent(d.keyCreate))))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/keys/rotate", d.authed(authz.APIKeyCreate, d.orgWide(d.recent(d.keyRotate))))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/keys/{kid}/revoke", d.authed(authz.APIKeyCreate, d.orgWide(d.recent(d.keyRevoke))))
+	m.HandleFunc("GET "+prefix+"/webhooks", d.authed(authz.SettingsRead, d.webhooksPage))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/endpoints", d.authed(authz.SettingsWrite, d.recent(d.endpointCreate)))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/endpoints/{eid}", d.authed(authz.SettingsWrite, d.recent(d.endpointUpdate)))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/endpoints/{eid}/secret", d.authed(authz.SettingsWrite, d.recent(d.endpointSecretRotate)))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/endpoints/{eid}/delete", d.authed(authz.SettingsWrite, d.recent(d.endpointDelete)))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/endpoints/{eid}/disable", d.authed(authz.SettingsWrite, d.recent(d.endpointDisable)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/branding", d.authed(authz.SettingsWrite, d.recent(d.brandingSave)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/providers", d.authed(authz.ProviderAccountManage, d.recent(d.providersSave)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/settings/{key}", d.authed(authz.SettingsWrite, d.recent(d.appSettingSet)))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/settings/{key}/reset", d.authed(authz.SettingsWrite, d.recent(d.appSettingReset)))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/branding", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.brandingSave))))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/providers", d.authed(authz.ProviderAccountManage, d.orgWide(d.recent(d.providersSave))))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/settings/{key}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appSettingSet))))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/settings/{key}/reset", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appSettingReset))))
 }
 
 func (d *Dashboard) appsPage(w http.ResponseWriter, r *http.Request, s *session) {
@@ -249,9 +245,12 @@ func (d *Dashboard) renderApp(w http.ResponseWriter, r *http.Request, s *session
 	v := d.shell(r, s, "apps", app.Name)
 	v.Error = errMsg
 	v.Reveal = reveal
-	av := &appView{EventChoices: webhookEventChoices(nil), ID: app.ID, Name: app.Name, Slug: app.Slug, ReturnURL: app.DefaultReturnURL, Tab: tab, Tabs: appTabs,
-		CanKeys: s.can(authz.APIKeyCreate), CanEndpoints: s.can(authz.SettingsWrite), CanBrand: s.can(authz.SettingsWrite),
-		CanProviders: s.can(authz.ProviderAccountManage), CanSettings: s.can(authz.SettingsWrite), CanReplay: s.can(authz.WebhookReplay)}
+	if r.Method != http.MethodGet {
+		v.Path = prefix + "/apps/" + app.ID + "?tab=" + tab // a POST re-render links back to a GET page
+	}
+	av := &appView{ID: app.ID, Name: app.Name, Slug: app.Slug, ReturnURL: app.DefaultReturnURL, Tab: tab, Tabs: appTabs,
+		CanKeys: s.can(authz.APIKeyCreate), CanBrand: s.can(authz.SettingsWrite),
+		CanProviders: s.can(authz.ProviderAccountManage), CanSettings: s.can(authz.SettingsWrite)}
 	v.App = av
 
 	var err error
@@ -273,39 +272,7 @@ func (d *Dashboard) renderApp(w http.ResponseWriter, r *http.Request, s *session
 			av.Keys = append(av.Keys, row)
 		}
 	case "webhooks":
-		var eps []outbound.Endpoint
-		eps, err = d.o.Outbound.ListEndpoints(ctx, app.ID)
-		for _, ep := range eps {
-			if ep.Mode != d.mode(r, s) {
-				continue
-			}
-			av.Endpoints = append(av.Endpoints, endpointRow{ID: ep.ID, URL: ep.URL, Events: strings.Join(ep.EventTypes, ", "), Enabled: ep.Enabled, Mode: ep.Mode, EventChoices: webhookEventChoices(ep.EventTypes), AllEvents: len(ep.EventTypes) == 0})
-			if ep.ID == r.URL.Query().Get("endpoint") {
-				av.EndpointID = ep.ID
-				copy := av.Endpoints[len(av.Endpoints)-1]
-				av.EndpointEdit = &copy
-			}
-		}
-		if err == nil && av.EndpointID != "" {
-			var dels []store.DeliveryListRow
-			var attempts []store.DeliveryAttemptRow
-			err = d.o.DB.Read(ctx, func(q store.Querier) (err error) {
-				if dels, err = store.ListEndpointDeliveries(ctx, q, av.EndpointID, 50); err != nil {
-					return err
-				}
-				attempts, err = store.ListDeliveryAttempts(ctx, q, av.EndpointID, 20)
-				return err
-			})
-			for _, dl := range dels {
-				av.EndpointDeliveries = append(av.EndpointDeliveries, deliveryRow{ID: dl.DeliveryID, EventType: dl.EventType, Endpoint: dl.EndpointURL,
-					Status: dl.Status, Attempts: dl.AttemptCount, LastStatus: dl.LastStatus, LastError: dl.LastError, At: d.fmtTime(dl.UpdatedAt)})
-			}
-			for _, a := range attempts {
-				av.DeliveryAttempts = append(av.DeliveryAttempts, deliveryAttemptView{ID: a.ID, DeliveryID: a.DeliveryID,
-					Attempt: a.AttemptNo, Status: a.ResponseStatus, Request: a.RequestBody, Response: a.ResponseBody,
-					Error: a.Error, Created: d.fmtTime(a.CreatedAt)})
-			}
-		}
+		av.Hooks, err = d.webhookPanel(r, s, app, prefix+"/apps/"+app.ID+"?tab=webhooks", r.URL.Query().Get("endpoint"), false)
 	case "branding":
 		var raw string
 		err = d.o.DB.Read(ctx, func(q store.Querier) (err error) { raw, err = store.GetAppBranding(ctx, q, app.ID); return })
@@ -471,23 +438,23 @@ func (d *Dashboard) endpointCreate(w http.ResponseWriter, r *http.Request, s *se
 	}
 	mode := d.mode(r, s)
 	if !postedModeMatches(r, mode) {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "The requested mode does not match the dashboard mode. Switch modes before making this change.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "The requested mode does not match the dashboard mode. Switch modes before making this change.", nil)
 		return
 	}
 	raw := strings.TrimSpace(r.PostForm.Get("url"))
 	if !validHTTPURL(raw) {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "The endpoint URL must be an absolute http(s) URL.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "The endpoint URL must be an absolute http(s) URL.", nil)
 		return
 	}
 	types := endpointFormEvents(r)
 	if r.PostForm.Get("event_scope") == "selected" && len(types) == 0 {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "Select at least one event or choose All events.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "Select at least one event or choose All events.", nil)
 		return
 	}
 	ep, secret, err := d.o.Outbound.CreateEndpoint(r.Context(), outbound.CreateEndpointInput{OrgID: app.OrgID, AppID: app.ID, URL: raw, EventTypes: types, Mode: mode,
 		Secret: strings.TrimSpace(r.PostForm.Get("signing_secret"))})
 	if errors.Is(err, stdwebhooks.ErrInvalidSecret) {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", invalidSecretMessage, nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, invalidSecretMessage, nil)
 		return
 	}
 	if err != nil {
@@ -498,7 +465,7 @@ func (d *Dashboard) endpointCreate(w http.ResponseWriter, r *http.Request, s *se
 		d.fail(w, err)
 		return
 	}
-	d.renderApp(w, r, s, app, http.StatusOK, "webhooks", "", &secretReveal{Kind: "webhook", Label: "Signing secret for " + ep.URL, Value: secret})
+	d.endpointPage(w, r, s, app, http.StatusOK, "", &secretReveal{Kind: "webhook", Label: "Signing secret for " + ep.URL, Value: secret})
 }
 
 func postedModeMatches(r *http.Request, current string) bool {
@@ -527,7 +494,7 @@ func (d *Dashboard) endpointDisable(w http.ResponseWriter, r *http.Request, s *s
 		d.fail(w, err)
 		return
 	}
-	d.appRedirect(w, r, app, "webhooks")
+	d.endpointDone(w, r, s, app, "")
 }
 
 const invalidSecretMessage = "The signing secret must be whsec_ followed by base64 of 24 to 64 bytes. Leave it blank to generate one."
@@ -559,12 +526,12 @@ func (d *Dashboard) endpointUpdate(w http.ResponseWriter, r *http.Request, s *se
 	}
 	raw := strings.TrimSpace(r.PostForm.Get("url"))
 	if !validHTTPURL(raw) {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "The endpoint URL must be an absolute http(s) URL.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "The endpoint URL must be an absolute http(s) URL.", nil)
 		return
 	}
 	types, enabled := endpointFormEvents(r), r.PostForm.Get("enabled") != ""
 	if r.PostForm.Get("event_scope") == "selected" && len(types) == 0 {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "Select at least one event or choose All events.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "Select at least one event or choose All events.", nil)
 		return
 	}
 	if err := d.o.Outbound.UpdateEndpoint(r.Context(), eid, outbound.EndpointUpdate{URL: &raw, EventTypes: &types, Enabled: &enabled}); err != nil {
@@ -577,7 +544,7 @@ func (d *Dashboard) endpointUpdate(w http.ResponseWriter, r *http.Request, s *se
 		d.fail(w, err)
 		return
 	}
-	d.appRedirect(w, r, app, "webhooks&endpoint="+eid)
+	d.endpointDone(w, r, s, app, eid)
 }
 
 func (d *Dashboard) endpointSecretRotate(w http.ResponseWriter, r *http.Request, s *session) {
@@ -603,7 +570,7 @@ func (d *Dashboard) endpointSecretRotate(w http.ResponseWriter, r *http.Request,
 		err = d.o.Outbound.SetEndpointSecret(r.Context(), eid, secret)
 	}
 	if errors.Is(err, stdwebhooks.ErrInvalidSecret) {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", invalidSecretMessage, nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, invalidSecretMessage, nil)
 		return
 	}
 	if err != nil {
@@ -614,7 +581,7 @@ func (d *Dashboard) endpointSecretRotate(w http.ResponseWriter, r *http.Request,
 		d.fail(w, err)
 		return
 	}
-	d.renderApp(w, r, s, app, http.StatusOK, "webhooks", "", &secretReveal{Kind: "webhook", Label: "New signing secret for " + ep.URL, Value: secret})
+	d.endpointPage(w, r, s, app, http.StatusOK, "", &secretReveal{Kind: "webhook", Label: "New signing secret for " + ep.URL, Value: secret})
 }
 
 var accentRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -903,7 +870,7 @@ func (d *Dashboard) endpointDelete(w http.ResponseWriter, r *http.Request, s *se
 		return
 	}
 	if r.PostForm.Get("confirm") != "delete" {
-		d.renderApp(w, r, s, app, http.StatusBadRequest, "webhooks", "Confirm deletion before deleting the webhook.", nil)
+		d.endpointPage(w, r, s, app, http.StatusBadRequest, "Confirm deletion before deleting the webhook.", nil)
 		return
 	}
 	eid := r.PathValue("eid")
@@ -922,7 +889,7 @@ func (d *Dashboard) endpointDelete(w http.ResponseWriter, r *http.Request, s *se
 		d.fail(w, err)
 		return
 	}
-	d.appRedirect(w, r, app, "webhooks")
+	d.endpointDone(w, r, s, app, "")
 }
 
 // endpointFormEvents also accepts older comma-separated forms.

@@ -38,9 +38,10 @@ type Page struct {
 	Update *updateView
 
 	// apps
-	Apps   []appRow
-	App    *appView
-	Reveal *secretReveal // a secret shown once
+	Apps     []appRow
+	App      *appView
+	Webhooks []*webhookPanel // the Webhooks page: one panel per app
+	Reveal   *secretReveal   // a secret shown once
 
 	// settings (app tab and org page)
 	Table           *settingsTable
