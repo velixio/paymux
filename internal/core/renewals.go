@@ -25,6 +25,10 @@ type RenewalInput struct {
 	// Country is the subscription's country; the renewal payment carries it, so
 	// the buyer of a renewal is known when the customer gave no billing country.
 	Country string
+	// Captured marks an amount the provider has already charged (a renewal of a
+	// provider-managed subscription): it is booked as given, never grossed up
+	// with tax.
+	Captured bool
 }
 
 // CreateRenewalPayment creates, inside tx, a `renewal` Payment of a
@@ -60,7 +64,7 @@ func (s *Service) CreateRenewalPayment(ctx context.Context, tx store.Tx, in Rene
 	if err := ttl.Decode(&minutes); err != nil {
 		return store.Payment{}, store.Attempt{}, err
 	}
-	if in.Kind == "renewal" { // a verification debit is never invoiced, so carries no tax
+	if in.Kind == "renewal" && !in.Captured { // a verification debit is never invoiced, so carries no tax; a captured amount already is what the buyer paid
 		var buyer store.Billing
 		if in.CustomerID != "" {
 			c, err := store.GetCustomer(ctx, tx, in.CustomerID)
