@@ -8,35 +8,37 @@ func TestRoleMatrix(t *testing.T) {
 		admin  bool
 		oper   bool
 		viewer bool
+		dev    bool
 	}
 	rows := []row{
-		{PaymentRead, true, true, true},
-		{PaymentCreate, true, true, false},
-		{PaymentCancel, true, true, false},
-		{RefundRead, true, true, true},
-		{RefundCreate, true, true, false},
-		{DisputeManage, true, true, false},
-		{WebhookReplay, true, true, false},
-		{InvoiceReissue, true, true, false},
-		{SettingsRead, true, true, true},
-		{SettingsWrite, true, false, false},
-		{AppCreate, true, false, false},
-		{APIKeyCreate, true, false, false},
-		{ProviderAccountManage, true, false, false},
-		{UserManage, true, false, false},
-		{AuditRead, true, false, false},
-		{RoleManage, true, false, false},
-		{PayoutCreate, true, false, false},
-		{LogsRead, true, false, false},
-		{SettingsAdmin, true, false, false},
-		{SystemUpdate, true, false, false},
-		{AgentConnect, true, true, false},
+		{PaymentRead, true, true, true, true},
+		{PaymentCreate, true, true, false, false},
+		{PaymentCancel, true, true, false, false},
+		{RefundRead, true, true, true, true},
+		{RefundCreate, true, true, false, false},
+		{DisputeManage, true, true, false, false},
+		{WebhookReplay, true, true, false, true},
+		{WebhookManage, true, false, false, true},
+		{InvoiceReissue, true, true, false, false},
+		{SettingsRead, true, true, true, true},
+		{SettingsWrite, true, false, false, false},
+		{AppCreate, true, false, false, false},
+		{APIKeyCreate, true, false, false, false},
+		{ProviderAccountManage, true, false, false, false},
+		{UserManage, true, false, false, false},
+		{AuditRead, true, false, false, false},
+		{RoleManage, true, false, false, false},
+		{PayoutCreate, true, false, false, false},
+		{LogsRead, true, false, false, false},
+		{SettingsAdmin, true, false, false, false},
+		{SystemUpdate, true, false, false, false},
+		{AgentConnect, true, true, false, false},
 	}
 	if len(rows) != len(AllActions) {
 		t.Fatalf("matrix has %d rows for %d actions", len(rows), len(AllActions))
 	}
 	for _, r := range rows {
-		for role, want := range map[Role]bool{RoleAdmin: r.admin, RoleOperator: r.oper, RoleViewer: r.viewer} {
+		for role, want := range map[Role]bool{RoleAdmin: r.admin, RoleOperator: r.oper, RoleViewer: r.viewer, RoleDeveloper: r.dev} {
 			a := Actor{Kind: KindUser, ID: "usr_1", Role: role}
 			if got := Can(a, r.action, Resource{}); got != want {
 				t.Errorf("%s %s: got %v want %v", role, r.action, got, want)

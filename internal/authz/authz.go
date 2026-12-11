@@ -14,6 +14,11 @@ const (
 	RoleAdmin    Role = "admin"
 	RoleOperator Role = "operator" // refunds, disputes, replay, reissue, view
 	RoleViewer   Role = "viewer"
+	// RoleDeveloper sets up an integration: it reads everything a viewer reads
+	// and manages webhook endpoints (add, change events, rotate secrets,
+	// disable, delete) and replays deliveries, but moves no money and changes
+	// no other setting.
+	RoleDeveloper Role = "developer"
 )
 
 // Action is a closed enum of guarded operations.
@@ -27,6 +32,7 @@ const (
 	RefundRead            Action = "refund.read"
 	DisputeManage         Action = "dispute.manage"
 	WebhookReplay         Action = "webhook.replay"
+	WebhookManage         Action = "webhook.manage" // webhook endpoints: add, edit, rotate the secret, disable, delete
 	InvoiceReissue        Action = "invoice.reissue"
 	SettingsRead          Action = "settings.read"
 	SettingsWrite         Action = "settings.write"
@@ -45,7 +51,7 @@ const (
 
 // AllActions lists every action.
 var AllActions = []Action{PaymentCreate, PaymentRead, PaymentCancel, RefundCreate, RefundRead, DisputeManage,
-	WebhookReplay, InvoiceReissue, SettingsRead, SettingsWrite, AppCreate, APIKeyCreate, ProviderAccountManage,
+	WebhookReplay, WebhookManage, InvoiceReissue, SettingsRead, SettingsWrite, AppCreate, APIKeyCreate, ProviderAccountManage,
 	UserManage, AuditRead, RoleManage, PayoutCreate, LogsRead, SettingsAdmin, SystemUpdate, AgentConnect}
 
 // adminOnly actions can never be granted to a custom role: whoever holds them
@@ -72,9 +78,10 @@ func ValidAction(a Action) bool { return slices.Contains(AllActions, a) }
 // deleted, and always resolve from here, whatever the roles table says.
 func BuiltinRoles() map[Role][]Action {
 	return map[Role][]Action{
-		RoleAdmin:    slices.Clone(AllActions),
-		RoleOperator: slices.Clone(operatorActions),
-		RoleViewer:   slices.Clone(viewerActions),
+		RoleAdmin:     slices.Clone(AllActions),
+		RoleOperator:  slices.Clone(operatorActions),
+		RoleViewer:    slices.Clone(viewerActions),
+		RoleDeveloper: slices.Clone(developerActions),
 	}
 }
 
@@ -122,7 +129,8 @@ var (
 	viewerActions   = []Action{PaymentRead, RefundRead, SettingsRead}
 	operatorActions = append(slices.Clone(viewerActions), PaymentCreate, PaymentCancel, RefundCreate, DisputeManage,
 		WebhookReplay, InvoiceReissue, AgentConnect)
-	apiKeyActions = []Action{PaymentCreate, PaymentRead, PaymentCancel, RefundCreate, RefundRead, PayoutCreate}
+	developerActions = append(slices.Clone(viewerActions), WebhookManage, WebhookReplay)
+	apiKeyActions    = []Action{PaymentCreate, PaymentRead, PaymentCancel, RefundCreate, RefundRead, PayoutCreate}
 )
 
 // Can reports whether actor may perform action on res, with the built-in
@@ -155,10 +163,14 @@ func CanWith(r Resolver, actor Actor, action Action, res Resource) bool {
 			return slices.Contains(operatorActions, action)
 		case RoleViewer:
 			return slices.Contains(viewerActions, action)
+		case RoleDeveloper:
+			return slices.Contains(developerActions, action)
 		}
 		if r != nil && !slices.Contains(adminOnly, action) {
 			if granted, ok := r.Actions(actor.Role); ok {
-				return slices.Contains(granted, action)
+				// Webhook endpoints used to need settings.write, so a custom
+				// role holding it keeps managing them.
+				return slices.Contains(granted, action) || action == WebhookManage && slices.Contains(granted, SettingsWrite)
 			}
 		}
 	}

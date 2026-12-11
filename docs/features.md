@@ -26,7 +26,7 @@ The complete feature list of Paymux. The [README](../README.md) has the short ve
 
 **Operations**
 
-- **Dashboard.** Payments, subscriptions, disputes, reconciliation, invoices, reports, apps, providers, tax entities, FX rates, settings, audit log and users. Roles (viewer, operator, admin), password plus TOTP, sessions, CSRF protection and a login lockout.
+- **Dashboard.** Payments, subscriptions, disputes, reconciliation, invoices, reports, apps, providers, tax entities, FX rates, settings, audit log and users. Roles (viewer, developer, operator, admin), password plus TOTP, sessions, CSRF protection and a login lockout.
 - **First-run setup wizard.** A new hub shows a one-time setup page, protected by a code printed in the log, that creates the admin (with 2FA), names the org and optionally creates a first app with its API keys.
 - **Webhooks to your apps** in the [Standard Webhooks](https://www.standardwebhooks.com) format, with retries, an SSRF guard, delivery history and replay. Events include `payment.*`, `refund.*`, `dispute.*`, `subscription.*`, `invoice.issued`, `credit_note.issued` and `payment_link.*`.
 - **Themes and languages.** Dashboard themes (Stripe, Paddle, Midnight) that each person can choose, and your own made from a few colours with a live-preview editor, export and import ([themes](themes.md)); customer-page themes (`default`, `minimal-dark`) and your own in `<data>/themes/`, applied without a restart; customer pages and the pre-debit e-mail in English and Hindi, with your own catalogs in `custom/i18n/`.
