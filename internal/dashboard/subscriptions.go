@@ -3,9 +3,13 @@ package dashboard
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/velixio/paymux/connectors/simulator"
 	"github.com/velixio/paymux/internal/authz"
@@ -36,6 +40,8 @@ type mandateRow struct {
 	ID, Method, Status, MaxAmount, ValidUntil, ProviderRef, ProviderID, Role string
 }
 
+type infoRow struct{ Key, Value string }
+
 type subDetail struct {
 	ID, App, AppID, Mode, Status, Billing, Amount, Interval, Customer, Description, Created string
 	PeriodStart, PeriodEnd, TrialEnd, Anchor, CanceledAt, EndedAt                           string
@@ -50,8 +56,12 @@ type subDetail struct {
 	// the subscriptions Paymux bills itself.
 	CanChangeAmount, Prorations bool
 	AmountNote                  string
-	Mandates                    []mandateRow
-	Cycles                      []cycleRow
+	// Store names the app store that bills the subscription ("" otherwise); it
+	// manages the subscription, so ManagedNote replaces Cancel and Change amount.
+	Store, ManagedNote string
+	Info               []infoRow
+	Mandates           []mandateRow
+	Cycles             []cycleRow
 }
 
 // subsView is the data of the dash_subscription* templates: the shared view
@@ -289,6 +299,11 @@ func (d *Dashboard) renderSubscription(w http.ResponseWriter, r *http.Request, s
 		det.CanChangeAmount, det.AmountNote = ok, why
 		det.Prorations = sub.BillingMode == "merchant_triggered"
 	}
+	if _, info, ok := connector.Lookup(account.Connector); ok && info.StoreBilled {
+		det.Store, det.ManagedNote = firstNonEmpty(info.DisplayName, info.Name), "Managed in the "+firstNonEmpty(info.DisplayName, info.Name)
+		det.CanCancel, det.CanChangeAmount, det.AmountNote = false, false, ""
+		det.Info = d.providerInfoRows(sub.ProviderInfo)
+	}
 	det.CanSimulate = simulatedRenewable(sub, account) && s.can(authz.PaymentCreate)
 	if sub.TotalCount > 0 {
 		det.Renewals += " of " + itoa(sub.TotalCount)
@@ -512,4 +527,24 @@ func (d *Dashboard) simulateRenewal(w http.ResponseWriter, r *http.Request, s *s
 		notice = "A failed renewal was simulated; the subscription turns past due once the webhook has been processed."
 	}
 	d.renderSubscription(w, r, s, http.StatusOK, "", notice, "")
+}
+
+// providerInfoRows lists what a store reports about a subscription, in key
+// order. The account token binds a purchase to an account and is never shown;
+// grace_until is a Unix-milliseconds string and is shown as a time.
+func (d *Dashboard) providerInfoRows(info map[string]string) []infoRow {
+	var rows []infoRow
+	for _, k := range slices.Sorted(maps.Keys(info)) {
+		v := info[k]
+		switch k {
+		case "app_account_token":
+			continue
+		case "grace_until":
+			if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
+				v = d.fmtTime(time.UnixMilli(ms))
+			}
+		}
+		rows = append(rows, infoRow{Key: k, Value: v})
+	}
+	return rows
 }

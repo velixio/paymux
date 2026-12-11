@@ -654,3 +654,37 @@ engine retries at its own level).
 * [ ] conformance kit and fake-server tests pass
 * [ ] blank import added in `cmd/paymux/connectors.go`
 * [ ] `go run ./scripts/apisnap -check` is clean if you touched `pkg/`
+
+## Setting up the App Store connector
+
+The `appstore` connector bills nothing itself: Apple charges the buyer, and Paymux
+learns of purchases, renewals and refunds from your backend (see
+[Attach a store purchase](billing.md#attach-a-store-purchase)) and from Apple's
+server notifications. Create one provider account per environment: a live-mode
+account with environment **Production**, and a test-mode account with
+**Sandbox**.
+
+1. In App Store Connect, open Users and Access > Integrations > In-App Purchase
+   and generate a key. Note the issuer id and key id and download the `.p8` file
+   (Apple lets you download it once).
+2. In the dashboard, add a provider account, choose App Store, and enter the
+   environment, bundle id, App Apple id (required by Apple for Production
+   notifications), issuer id, key id, the private key (paste the PEM) and, for
+   subscriptions, the products as JSON (product id to billing interval). The
+   private key is write-only: it is never shown again, and leaving the field
+   blank on edit keeps the saved key.
+3. Open the account's page and copy its **App Store Server Notifications URL
+   (Version 2)**. In App Store Connect > your app > App Information, set the
+   Production Server URL on the live account's URL and the Sandbox Server URL on
+   the test account's URL, and choose Version 2.
+4. Press **Test** on the account page. Paymux asks Apple to send a TEST
+   notification (`POST /inApps/v1/notifications/test`), which proves the key
+   works and changes nothing.
+5. Link the account to the app that sells the product.
+
+What differs from other connectors: a payment's amount is the price the customer
+paid, and Apple's commission is not shown. Refunds are made in the App Store (the
+dashboard offers no Refund for these payments), and a subscription is cancelled
+or changed there too (the dashboard says "Managed in the App Store"). The
+account is merchant of record, so Paymux issues no GST invoice. A missed
+notification is recovered by an hourly backfill of Apple's notification history.

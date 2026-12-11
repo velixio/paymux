@@ -540,6 +540,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			activeRefunds[rf.AttemptID] += rf.Amount
 		}
 	}
+	anyStore := false
 	for _, a := range attempts {
 		name := provider[a.ProviderAccountID]
 		if name == "" {
@@ -550,6 +551,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		storeBilled := false // the store refunds its own purchases
 		if _, info, ok := connector.Lookup(connectorOf[a.ProviderAccountID]); ok {
 			storeBilled = info.StoreBilled
+			anyStore = anyStore || storeBilled
 			minimum = max(info.MinRefundMinor[strings.ToUpper(a.CurrencyReceived)], minimum)
 		}
 		if a.Status == string(state.AttemptCaptured) && !a.Duplicate && remaining >= minimum && !storeBilled {
@@ -597,6 +599,9 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		}
 	}
 	det.Money = d.paymentMoney(p, fees, feeLines, provider)
+	if anyStore { // the store reports no fee: the amount is what the customer paid
+		det.Money.FeeNote = "Customer price; Apple's commission not shown"
+	}
 	if det.Customer != nil {
 		det.CustomerFlag, det.CustomerFlagTitle = countryFlag(cust.Billing.Country)
 	}

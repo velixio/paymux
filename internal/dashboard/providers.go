@@ -128,6 +128,7 @@ type provForm struct {
 	HasWebhookField                                    bool
 	HasWebhookSecret                                   bool
 	Unavailable                                        bool
+	StoreBilled                                        bool
 	OAuth                                              *oauthPanel
 	Inbound                                            []providerEventView
 	// Hold* describe the "hold every payment" control of a connector that can
@@ -578,6 +579,7 @@ func (d *Dashboard) renderProvider(w http.ResponseWriter, r *http.Request, s *se
 			}
 		}
 	}
+	f.StoreBilled = known && info.StoreBilled
 	f.MoRSwitch, f.NotMoR = (pa.MerchantOfRecord || (known && info.MerchantOfRecord)) && !(known && info.StoreBilled), pa.NotMerchantOfRecord
 	f.Purposes = checks([]string{"one_time", "subscription"}, pa.EnabledPurposes)
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
