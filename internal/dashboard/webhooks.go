@@ -23,7 +23,7 @@ type webhookPanel struct {
 	CanEndpoints, CanReplay       bool
 	ShowDeliveries                bool // the app's recent deliveries, not just those of one endpoint
 	Endpoints                     []endpointRow
-	EventChoices                  []eventChoice
+	EventChoices                  eventChoices
 	EndpointID                    string
 	EndpointEdit                  *endpointRow
 	Deliveries                    []deliveryRow
