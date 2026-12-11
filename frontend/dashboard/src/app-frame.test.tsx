@@ -156,3 +156,20 @@ test("a nav group with no visible pages shows no caption", async () => {
   );
   expect(captions).toEqual(["Workspace", "Operations"]);
 });
+
+test("a restricted user's Webhooks item sits in Workspace with its icon and no Connections group", async () => {
+  handlers["/dashboard/overview"] = () =>
+    pageHtml("Overview", "<p>Overview body</p>", {
+      nav: nav() + `<a href="/dashboard/webhooks">Webhooks</a>`,
+    });
+  await mount();
+  const groups = [...q("aside").querySelectorAll(".navigation-group")];
+  const captions = groups.map(
+    (g) => g.querySelector(".navigation-caption")?.textContent,
+  );
+  expect(captions).not.toContain("Connections");
+  const workspace = groups[0] as HTMLElement;
+  const link = within(workspace).getByRole("link", { name: "Webhooks" });
+  expect(link.getAttribute("href")).toBe("/dashboard/webhooks");
+  expect(link.querySelector("svg.lucide-webhook")).not.toBeNull();
+});

@@ -126,7 +126,7 @@ const hrefOf = (loc: { pathname: string; searchStr: string }) =>
 const sections = [
   {
     name: "Workspace",
-    keys: ["overview", "payments", "payment-links"],
+    keys: ["overview", "payments", "payment-links", "webhooks"],
   },
   { name: "Billing", keys: ["subscriptions", "invoices"] },
   {
@@ -156,6 +156,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   invoices: FileText,
   disputes: ShieldCheck,
   apps: Code,
+  webhooks: Webhook,
   providers: Building2,
   settings: Settings,
   reconciliation: Scale,

@@ -209,13 +209,13 @@ func TestScopedUserListsOnlyTheirApps(t *testing.T) {
 			{"/dashboard/payment-links", linkA.ID, linkB.ID},
 			{"/dashboard/disputes", "/dashboard/disputes/" + dA.ID, "/dashboard/disputes/" + dB.ID},
 			{"/dashboard/logs", "log_a1", "log_b1"},
-			{"/dashboard/apps", a.Name, b.Name},
+			{"/dashboard/webhooks", a.Name, b.Name},
 		}
 		for _, p := range pages {
 			body := e.pageOK(c, p.path)
 			has(t, body, p.mine)
 			lacks(t, body, p.other)
-			if p.path != "/dashboard/apps" && p.path != "/dashboard/logs" {
+			if p.path != "/dashboard/webhooks" && p.path != "/dashboard/logs" {
 				// B's id as the filter shows no rows, and never falls back to all.
 				if r, body := e.get(c, p.path+"?app="+b.ID); r.StatusCode == 200 {
 					lacks(t, body, p.mine, p.other)
@@ -346,8 +346,6 @@ func TestScopedUserCannotOpenOtherAppRecords(t *testing.T) {
 			gets("credit note pdf", "credit-notes/{id}/pdf", cnA.ID, cnB.ID, "crn_nope"),
 			gets("credit note einvoice", "credit-notes/{id}/einvoice.json", cnA.ID, cnB.ID, "crn_nope"),
 			gets("log", "logs/{id}", "log_a1", "log_b1", "log_nope"),
-			gets("app", "apps/{id}", a.ID, b.ID, "app_nope"),
-			gets("app logo", "apps/{id}/logo", a.ID, b.ID, "app_nope"),
 			posts("payment sync", "payments/{id}/sync", payA.ID, payB.ID, "pay_nope", url.Values{}),
 			posts("payment approve", "payments/{id}/approve", payA.ID, payB.ID, "pay_nope", url.Values{}),
 			posts("payment reject", "payments/{id}/reject", payA.ID, payB.ID, "pay_nope", url.Values{}),
@@ -373,10 +371,6 @@ func TestScopedUserCannotOpenOtherAppRecords(t *testing.T) {
 			posts("credit note resend", "credit-notes/{id}/resend", cnA.ID, cnB.ID, "crn_nope", url.Values{}),
 			posts("payment link deactivate", "payment-links/{id}/deactivate", linkA.ID, linkB.ID, "plk_nope", url.Values{}),
 			posts("endpoint create", "apps/{id}/endpoints", a.ID, b.ID, "app_nope", url.Values{"url": {"https://example.com/hook"}, "event_scope": {"all"}}),
-			posts("app keys", "apps/{id}/keys", a.ID, b.ID, "app_nope", url.Values{}),
-			posts("app branding", "apps/{id}/branding", a.ID, b.ID, "app_nope", url.Values{}),
-			posts("app tax", "apps/{id}/tax", a.ID, b.ID, "app_nope", url.Values{}),
-			posts("app domains", "apps/{id}/domains", a.ID, b.ID, "app_nope", url.Values{"domain": {"pay.example.com"}}),
 		}
 		do := func(rt route, path string) (int, string) {
 			var r *http.Response
@@ -582,31 +576,17 @@ func TestScopedUserDoesNotSeeOtherAppsTaxEntities(t *testing.T) {
 		inv := e.pageOK(c, "/dashboard/invoices")
 		lacks(t, inv, secrets...)
 		has(t, inv, entA.ID)
-		lacks(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"), secrets...)
-		has(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"), entA.ID)
+		// The app's tax tab is for unrestricted users only.
 		has(t, e.pageOK(admin, "/dashboard/apps/"+a.ID+"?tab=tax"), entB.ID)
-
-		// Assigning the app to an entity the user cannot see fails like an unknown one.
-		tok := csrfOf(t, e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=tax"))
-		form := func(ent string) url.Values {
-			return url.Values{"csrf": {tok}, "tax_entity_id": {ent}, "gst_rate": {"18"}, "sac_code": {"998315"}, "issue_invoices": {"on"}}
+		if r, _ := e.get(c, "/dashboard/apps/"+a.ID+"?tab=tax"); r.StatusCode != 403 {
+			t.Errorf("scoped GET tax tab = %d, want 403", r.StatusCode)
 		}
-		r, body := e.post(c, "/dashboard/apps/"+a.ID+"/tax", form(entB.ID))
-		if r.StatusCode != 400 {
-			t.Fatalf("assign to hidden entity = %d, want 400", r.StatusCode)
-		}
-		lacks(t, body, secrets[:4]...)
-		var got string
-		_ = db.Read(ctx, func(q store.Querier) error {
-			p, err := store.GetAppTaxProfile(ctx, q, a.ID)
-			got = p.TaxEntityID
-			return err
-		})
-		if got != entA.ID {
-			t.Errorf("app entity = %s, want %s", got, entA.ID)
-		}
-		if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/tax", form(entA.ID)); r.StatusCode != 303 {
-			t.Errorf("save own entity = %d, want 303", r.StatusCode)
+		tok := csrfOf(t, e.pageOK(c, "/dashboard/webhooks"))
+		for _, ent := range []string{entA.ID, entB.ID} {
+			form := url.Values{"csrf": {tok}, "tax_entity_id": {ent}, "gst_rate": {"18"}, "sac_code": {"998315"}, "issue_invoices": {"on"}}
+			if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/tax", form); r.StatusCode != 403 {
+				t.Errorf("scoped tax save with %s = %d, want 403", ent, r.StatusCode)
+			}
 		}
 		_ = b
 	})
@@ -672,22 +652,19 @@ func TestScopedUserSeesOnlyProviderAccountsOfTheirApps(t *testing.T) {
 		has(t, e.pageOK(admin, "/dashboard/apps/"+a.ID+"?tab=providers"), "Secret theirs account", "Secret unlinked account")
 		c := e.scopedTo("scoped@example.com", "ops", a.ID)
 		e.setMode(c, "live")
-		page := e.pageOK(c, "/dashboard/apps/"+a.ID+"?tab=providers")
-		has(t, page, "Mine account")
-		lacks(t, page, "Secret theirs account", "Secret unlinked account", "pa_theirs", "pa_free")
-
-		tok := csrfOf(t, page)
-		for _, id := range []string{"pa_theirs", "pa_free"} {
+		// Provider routing is for unrestricted users only.
+		if r, _ := e.get(c, "/dashboard/apps/"+a.ID+"?tab=providers"); r.StatusCode != 403 {
+			t.Errorf("scoped GET providers tab = %d, want 403", r.StatusCode)
+		}
+		tok := csrfOf(t, e.pageOK(c, "/dashboard/webhooks"))
+		for _, id := range []string{"pa_theirs", "pa_free", "pa_mine"} {
 			r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/providers", url.Values{"csrf": {tok}, "account": {"pa_mine", id}})
-			if r.StatusCode != 400 {
-				t.Errorf("link %s = %d, want 400", id, r.StatusCode)
+			if r.StatusCode != 403 {
+				t.Errorf("link %s = %d, want 403", id, r.StatusCode)
 			}
 		}
 		if got := countOf(t, db, "SELECT COUNT(*) FROM app_provider_accounts WHERE app_id = ?", a.ID); got != 1 {
 			t.Errorf("links of app = %d, want 1", got)
-		}
-		if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/providers", url.Values{"csrf": {tok}, "account": {"pa_mine"}}); r.StatusCode != 303 {
-			t.Errorf("save own = %d, want 303", r.StatusCode)
 		}
 	})
 }
@@ -789,7 +766,7 @@ func TestScopedUserSeesTheTwinOfTheirApp(t *testing.T) {
 		if r, _ := e.get(c, "/dashboard/payments/pay_tb"); r.StatusCode != 404 {
 			t.Errorf("twin of another app's payment = %d, want 404", r.StatusCode)
 		}
-		has(t, e.pageOK(c, "/dashboard/apps"), twinA.Name)
+		has(t, e.pageOK(c, "/dashboard/webhooks"), twinA.Name)
 		e.setMode(c, "live")
 		has(t, e.pageOK(c, "/dashboard/payments"), "/dashboard/payments/pay_la")
 	})

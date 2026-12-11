@@ -1,0 +1,18 @@
+{{define "title"}}{{.Title}} - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>Webhooks</h1>
+<p class="muted">Where Paymux sends events for your apps.</p>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Reveal}}<div class="reveal" role="alert" data-once>
+<p><strong>{{.Label}}</strong></p>
+<p class="secret" id="revealed-secret">{{.Value}}</p>
+<p class="muted">This is the only time it is shown. Copy it now; it cannot be retrieved later.</p>
+</div>{{end}}
+{{range .Webhooks}}<section class="webhooks-app" aria-labelledby="wh-{{.AppID}}">
+<h2 id="wh-{{.AppID}}">{{.Name}}</h2>
+{{template "webhooks_panel" .}}
+</section>
+{{else}}<p class="muted">You have no apps yet. Ask an admin for access.</p>{{end}}
+{{template "dash_close" .}}{{end}}

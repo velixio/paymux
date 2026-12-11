@@ -77,7 +77,7 @@ func (d *Dashboard) routesTax() {
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityUpdate))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCSet))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc/remove", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCRemove))))
-	m.HandleFunc("POST "+prefix+"/apps/{id}/tax", d.authed(authz.SettingsWrite, d.recent(d.appTaxSave)))
+	m.HandleFunc("POST "+prefix+"/apps/{id}/tax", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appTaxSave))))
 	m.HandleFunc("GET "+prefix+"/fx", d.authed(authz.SettingsRead, d.orgWide(d.fxPage)))
 	m.HandleFunc("POST "+prefix+"/fx", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.fxSave))))
 }
