@@ -23,6 +23,7 @@ const recentAuthWindow = 12 * time.Hour
 
 type sessionRow struct {
 	ID, Created, LastSeen, Expires, Network, Device string
+	Location, LastAgo                               string
 	Remembered, Current                             bool
 }
 
@@ -167,7 +168,8 @@ func (d *Dashboard) renderAccount(w http.ResponseWriter, r *http.Request, s *ses
 			ua = ua[:80] + "..."
 		}
 		v.Sessions = append(v.Sessions, sessionRow{ID: x.ID, Created: d.fmtTime(x.CreatedAt), LastSeen: d.fmtTime(x.LastSeenAt), Expires: d.fmtTime(x.ExpiresAt),
-			Network: x.IPHint, Device: ua, Remembered: x.Remember, Current: x.ID == s.ID})
+			Network: x.IPHint, Device: ua, Remembered: x.Remember, Current: x.ID == s.ID,
+			Location: d.o.Geo.Locate(x.IP), LastAgo: ago(d.o.Now(), x.LastSeenAt)})
 	}
 	v.HasSigninPIN = s.User.SigninPINEnc != nil
 	v.OrgThemeName = d.orgDashboardTheme(r.Context())
@@ -345,4 +347,5 @@ func (d *Dashboard) accountRoutes() {
 	m.HandleFunc("GET "+prefix+"/reauth", d.authed(selfOnly, d.reauthPage))
 	m.HandleFunc("POST "+prefix+"/reauth", d.authed(selfOnly, d.reauthSubmit))
 	m.HandleFunc("POST "+prefix+"/users/{id}/sessions/revoke", d.authed(authz.UserManage, d.orgWide(d.recent(d.userSessionsRevoke))))
+	m.HandleFunc("POST "+prefix+"/users/{id}/sessions/{sid}/revoke", d.authed(authz.UserManage, d.orgWide(d.recent(d.userSessionRevoke))))
 }

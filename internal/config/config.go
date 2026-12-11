@@ -96,7 +96,11 @@ type Config struct {
 	OTLPLogsHeaders  map[string]Secret
 
 	// JavaScript hooks (pkg/jsvm). They run only when JSHooksDir exists.
-	JSHooksDir          string   // PAYMUX_JS_HOOKS_DIR, default <data dir>/hooks
+	JSHooksDir string // PAYMUX_JS_HOOKS_DIR, default <data dir>/hooks
+	// GeoIPDB is a MaxMind-format city database used to name where dashboard
+	// sessions sign in from (PAYMUX_GEOIP_DB, default <data dir>/geoip.mmdb).
+	// Lookups are local; without the file locations are left blank.
+	GeoIPDB             string
 	JSHooksAllowedHosts []string // PAYMUX_JS_HOOKS_ALLOWED_HOSTS: hosts fetch() may call; "*.example.com" matches subdomains
 }
 
@@ -204,6 +208,7 @@ func Load(lookupEnv func(string) (string, bool)) (Config, error) {
 	}
 
 	c.JSHooksDir = get("PAYMUX_JS_HOOKS_DIR", filepath.ToSlash(filepath.Join(c.DataDir, "hooks")))
+	c.GeoIPDB = get("PAYMUX_GEOIP_DB", filepath.ToSlash(filepath.Join(c.DataDir, "geoip.mmdb")))
 	for _, h := range strings.Split(get("PAYMUX_JS_HOOKS_ALLOWED_HOSTS", ""), ",") {
 		h = strings.ToLower(strings.TrimSpace(h))
 		if h == "" {

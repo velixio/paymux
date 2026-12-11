@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/velixio/paymux/internal/geoip"
 	"github.com/velixio/paymux/internal/iprep"
 	"log/slog"
 	"net"
@@ -536,7 +537,13 @@ func (a *App) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	dash, err := dashboard.New(dashboard.Options{OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
+	// Where sessions sign in from, from a local database when there is one.
+	geo, err := geoip.Open(a.cfg.GeoIPDB)
+	if err != nil {
+		a.log.Warn("geoip: database not loaded; session locations stay blank", "path", a.cfg.GeoIPDB, "err", err)
+		geo = nil
+	}
+	dash, err := dashboard.New(dashboard.Options{Geo: geo, OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, APIReference: apiDocs.Groups(), DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
 		Subscriptions: subs, PaymentLinks: links, Alerts: alertCenter, Location: a.cfg.Location,

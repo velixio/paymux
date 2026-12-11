@@ -32,6 +32,7 @@ var inOrgExempt = map[string]string{
 	"/users/{id}/sso-link":                  "users are not org objects",
 	"/users/{id}/disable":                   "users are not org objects",
 	"/users/{id}/sessions/revoke":           "users are not org objects",
+	"/users/{id}/sessions/{sid}/revoke":     "users are not org objects; the session must belong to the user",
 	"/roles/{name}":                         "roles are global, like users",
 	"/roles/{name}/delete":                  "roles are global, like users",
 	"/{section}":                            "static sections, no object is loaded",
