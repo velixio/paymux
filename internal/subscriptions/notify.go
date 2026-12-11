@@ -551,15 +551,16 @@ func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *sto
 	}
 	// The latest transaction id moves with every renewal, which
 	// subscription.renewed announces: on its own it is saved without an event.
-	quiet := false
+	txnOnly := false
 	if snap.Details != nil && !maps.Equal(snap.Details, sub.ProviderInfo) {
-		quiet = maps.Equal(withoutKey(snap.Details, "transaction_id"), withoutKey(sub.ProviderInfo, "transaction_id"))
-		sub.ProviderInfo, changed = maps.Clone(snap.Details), !quiet
+		txnOnly = maps.Equal(withoutKey(snap.Details, "transaction_id"), withoutKey(sub.ProviderInfo, "transaction_id"))
+		sub.ProviderInfo = maps.Clone(snap.Details)
+		changed = changed || !txnOnly
 	}
 	// A provider-managed renewal moves the period (activation does too, in
 	// activateManaged). The move alone is saved without an event: the renewal
 	// is announced once, by subscription.renewed.
-	periodMoved := quiet
+	periodMoved := txnOnly
 	if snap.CurrentPeriodStart > 0 && snap.CurrentPeriodEnd > 0 {
 		start, end := time.UnixMilli(snap.CurrentPeriodStart).UTC(), time.UnixMilli(snap.CurrentPeriodEnd).UTC()
 		if !start.Equal(sub.CurrentPeriodStart) || !end.Equal(sub.CurrentPeriodEnd) {

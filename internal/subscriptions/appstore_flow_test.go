@@ -646,3 +646,31 @@ func TestAppStoreRefundBeforeImportIsBookedByImport(t *testing.T) {
 		}
 	})
 }
+
+// A snapshot that flips cancel_at_period_end and moves only transaction_id in
+// provider_info still announces the flip: the quiet transaction_id rule must
+// not swallow another change.
+func TestAppStoreTransactionIDMoveDoesNotSwallowCancelFlip(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		sub := w.imported()
+		// The stored details already say auto-renew is off, so the snapshot's
+		// details differ from them in transaction_id alone.
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET provider_info = ? WHERE id = ?`,
+				`{"original_transaction_id":"`+asOrig+`","product_id":"pro.monthly","environment":"Sandbox","auto_renew":"false"}`, sub.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		off := map[string]any{"autoRenewStatus": 0}
+		w.truth(1, nil, off)
+		if code := w.post(w.pa, asNote{typ: "DID_CHANGE_RENEWAL_STATUS", sub: "AUTO_RENEW_DISABLED", ren: off}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
+		got := w.sub(sub.ID)
+		if !got.CancelAtPeriodEnd || got.ProviderInfo["transaction_id"] == "" || w.eventCount("subscription.updated") != 1 {
+			t.Fatalf("subscription %+v events %v", got, w.events)
+		}
+	})
+}
