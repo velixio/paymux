@@ -428,6 +428,15 @@ func ListOpenMandates(ctx context.Context, q Queryer, accountID string) ([]Manda
 	return out, rows.Err()
 }
 
+// ListLapsedProviderSubscriptions returns the account's provider-managed
+// subscriptions that are not final, have the provider's id, and whose current
+// period ended before periodEndBefore.
+func ListLapsedProviderSubscriptions(ctx context.Context, q Queryer, accountID string, periodEndBefore time.Time) ([]Subscription, error) {
+	return listSubs(ctx, q, `provider_account_id = ? AND billing_mode = 'provider_managed' AND provider_subscription_id IS NOT NULL
+		AND status IN ('incomplete','trialing','active','past_due') AND current_period_end < ? ORDER BY current_period_end, id`,
+		accountID, ms(periodEndBefore))
+}
+
 // ListOpenProviderSubscriptions returns the account's provider-managed
 // subscriptions that are not final and already have the provider's id.
 func ListOpenProviderSubscriptions(ctx context.Context, q Queryer, accountID string) ([]Subscription, error) {

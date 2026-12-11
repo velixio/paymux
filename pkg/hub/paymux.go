@@ -409,6 +409,9 @@ func (a *App) Start(ctx context.Context) error {
 	if err := conns.RegisterBackfill(q, hooks); err != nil {
 		return err
 	}
+	if err := subs.RegisterStatusSweep(q); err != nil {
+		return err
+	}
 
 	overlay, err := web.NewOverlay(web.Embedded(), filepath.Join(a.cfg.DataDir, "custom"))
 	if err != nil {

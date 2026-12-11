@@ -1,0 +1,179 @@
+package subscriptions_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/velixio/paymux/internal/events"
+	"github.com/velixio/paymux/internal/ids"
+	"github.com/velixio/paymux/internal/jobs"
+	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/internal/subscriptions"
+	"github.com/velixio/paymux/pkg/connector"
+)
+
+// The sweep asks the store about a subscription whose period ended long ago and
+// applies the answer the way a notification does.
+func TestAppStoreStatusSweepAppliesTheStoresAnswer(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		sub := w.imported()
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET current_period_end = ? WHERE id = ?`, asNow.Add(-2*time.Hour).UnixMilli(), sub.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		expired := map[string]any{"autoRenewStatus": 0, "expirationIntent": 1, "expiresDate": asNow.Add(-2 * time.Hour).UnixMilli()}
+		w.truth(2, map[string]any{"expiresDate": asNow.Add(-2 * time.Hour).UnixMilli()}, expired)
+
+		if err := w.subs.StatusSweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := w.sub(sub.ID)
+		if got.Status != "ended" || w.eventCount("subscription.ended") != 1 {
+			t.Fatalf("after the sweep: %s, events %v", got.Status, w.events)
+		}
+		if n := len(providerUpdates(t, db)); n != 1 {
+			t.Errorf("%d provider_update audit rows", n)
+		}
+		// Nothing left to sweep.
+		if err := w.subs.StatusSweep(ctx); err != nil || w.eventCount("subscription.ended") != 1 {
+			t.Errorf("second sweep: %v, events %v", err, w.events)
+		}
+	})
+}
+
+type sweepConn struct {
+	storeBilledConn
+	mu       *sync.Mutex
+	asked    *[]string
+	panicFor string
+}
+
+func (c sweepConn) FetchSubscription(_ context.Context, ref connector.SubscriptionRef) (connector.SubscriptionSnapshot, error) {
+	c.mu.Lock()
+	*c.asked = append(*c.asked, ref.ProviderSubscriptionID)
+	c.mu.Unlock()
+	if ref.ProviderSubscriptionID == c.panicFor {
+		panic("the store's client blew up")
+	}
+	return connector.SubscriptionSnapshot{ProviderSubscriptionID: ref.ProviderSubscriptionID, Status: "ended", RawStatus: "EXPIRED"}, nil
+}
+
+func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, t0)
+		const name = "sweep-test"
+		if _, _, ok := connector.Lookup(name); !ok {
+			connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
+				return nil, errors.New("not built")
+			},
+				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
+		}
+		var mu sync.Mutex
+		var asked, built []string
+		conn := func(panicFor string) sweepConn {
+			return sweepConn{storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}, &mu, &asked, panicFor}
+		}
+		emitter := events.EmitterFunc(func(context.Context, store.Tx, events.Event) error { return nil })
+		subs := subscriptions.New(subscriptions.Options{DB: db, Core: e.core, Settings: e.set, Jobs: e.q, BaseURL: "https://pay.example.com",
+			Mailer: e.mailer, CSRFKey: []byte("0123456789abcdef0123456789abcdef"), Now: e.clock, Alerts: e.alerts, Emitter: emitter,
+			Connectors: subscriptions.ConnectorsFunc(func(_ context.Context, id string) (connector.Connector, error) {
+				mu.Lock()
+				built = append(built, id)
+				mu.Unlock()
+				switch id {
+				case "pa_sw1":
+					return conn("ps_boom"), nil
+				case "pa_sw2":
+					return conn(""), nil
+				}
+				return nil, errors.New("no connector for " + id)
+			})})
+
+		overdue := t0.Add(-3 * time.Hour)
+		add := func(account, provID, status string, periodEnd time.Time) string {
+			t.Helper()
+			sub := store.Subscription{ID: ids.New("sub"), OrgID: store.DefaultOrgID, Mode: e.scope.Mode, AppID: e.scope.AppID, Status: status,
+				BillingMode: "provider_managed", ProviderRef: ids.ProviderRef(), ProviderAccountID: account, ProviderSubscriptionID: provID, Amount: 999, Currency: "USD",
+				Interval: "month", IntervalCount: 1, AnchorAt: periodEnd.AddDate(0, -1, 0), CurrentPeriodStart: periodEnd.AddDate(0, -1, 0),
+				CurrentPeriodEnd: periodEnd, Version: 1, CreatedAt: t0, UpdatedAt: t0, ExpiresAt: t0.AddDate(1, 0, 0)}
+			err := db.Write(ctx, func(tx store.Tx) error {
+				cid, err := store.UpsertCustomer(ctx, tx, store.Customer{ID: ids.New("cus"), OrgID: store.DefaultOrgID, AppID: e.scope.AppID,
+					Mode: e.scope.Mode, ExternalRef: "u_" + provID, Email: "a@example.com"}, t0)
+				if err != nil {
+					return err
+				}
+				sub.CustomerID = cid
+				return store.InsertSubscription(ctx, tx, sub)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sub.ID
+		}
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			for _, id := range []string{"pa_sw1", "pa_sw2"} {
+				if err := store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: id, OrgID: store.DefaultOrgID, Mode: e.scope.Mode,
+					Connector: name, Name: id, Status: "active", CreatedAt: t0}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		boom := add("pa_sw1", "ps_boom", "active", overdue)
+		good := add("pa_sw2", "ps_good", "active", overdue)
+		pastDue := add("pa_sw2", "ps_pastdue", "past_due", overdue)
+		recent := add("pa_sw2", "ps_recent", "active", t0.Add(-30*time.Minute))
+		ended := add("pa_sw2", "ps_ended", "ended", overdue)
+		canceled := add("pa_sw2", "ps_canceled", "canceled", overdue)
+		other := add("pa_managed", "ps_other", "active", overdue) // razorpay: not store-billed
+
+		if err := subs.StatusSweep(ctx); err != nil {
+			t.Fatalf("a panic in one account ended the sweep: %v", err)
+		}
+		status := func(id string) string { return e.sub(id).Status }
+		if status(good) != "ended" || status(pastDue) != "ended" {
+			t.Errorf("overdue subscriptions: %s, %s; want both ended", status(good), status(pastDue))
+		}
+		if status(boom) != "active" {
+			t.Errorf("the one that panicked: %s", status(boom))
+		}
+		for id, want := range map[string]string{recent: "active", ended: "ended", canceled: "canceled", other: "active"} {
+			if status(id) != want {
+				t.Errorf("%s is %s, want %s", id, status(id), want)
+			}
+		}
+		slices.Sort(asked)
+		if want := []string{"ps_boom", "ps_good", "ps_pastdue"}; !slices.Equal(asked, want) {
+			t.Errorf("the store was asked about %v, want %v", asked, want)
+		}
+		if slices.Contains(built, "pa_managed") {
+			t.Errorf("a connector that is not store-billed was touched: %v", built)
+		}
+	})
+}
+
+func TestStatusSweepIsScheduledDaily(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, t0)
+		if err := e.subs.RegisterStatusSweep(e.q); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.q.AddSchedule(jobs.Schedule{Name: subscriptions.JobStatusSweep, Kind: subscriptions.JobStatusSweep, Every: time.Hour}); err == nil {
+			t.Error("no schedule named " + subscriptions.JobStatusSweep)
+		}
+		if subscriptions.StatusSweepEvery != 24*time.Hour {
+			t.Errorf("every %v", subscriptions.StatusSweepEvery)
+		}
+	})
+}
