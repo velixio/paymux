@@ -63,6 +63,10 @@ func readOnly(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// Groups is the parsed endpoint list, grouped by resource, with the anchors
+// the rendered page uses.
+func (h *Handler) Groups() []Group { return h.page.Groups }
+
 // Page serves GET /docs.
 func (h *Handler) Page(w http.ResponseWriter, r *http.Request) {
 	if !readOnly(w, r) {

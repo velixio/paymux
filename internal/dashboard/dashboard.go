@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"github.com/velixio/paymux/internal/apidocs"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -82,12 +83,15 @@ type Options struct {
 	Box      *secrets.Box // encrypts TOTP secrets
 	Renderer *web.Renderer
 	// Themes lists the installed themes for the Appearance page (nil: none).
-	Themes     *web.Themes
-	MasterKey  []byte // derives the CSRF and login-ticket keys
-	BaseURL    *url.URL
-	DevSkip2FA bool
-	Logger     *slog.Logger
-	Now        func() time.Time
+	Themes    *web.Themes
+	MasterKey []byte // derives the CSRF and login-ticket keys
+	BaseURL   *url.URL
+	// APIReference is the endpoint list of docs/openapi.yaml, parsed once by
+	// the API reference page; the API page links each endpoint into it.
+	APIReference []apidocs.Group
+	DevSkip2FA   bool
+	Logger       *slog.Logger
+	Now          func() time.Time
 	// LivePollInterval and LiveHeartbeatInterval tune the dashboard event
 	// stream. Zero uses the production defaults; tests may use short intervals.
 	LivePollInterval      time.Duration
@@ -252,6 +256,7 @@ var navItems = []navItem{
 	{"subscriptions", "Subscriptions", prefix + "/subscriptions"}, {"invoices", "Invoices", prefix + "/invoices"},
 	{"disputes", "Disputes", prefix + "/disputes"}, {"reconciliation", "Reconciliation", prefix + "/reconciliation"}, {"analytics", "Analytics", prefix + "/analytics"}, {"reports", "Reports", prefix + "/reports"}, {"alerts", "Alerts", prefix + "/alerts"}, {"audit", "Audit", prefix + "/audit"}, {"logs", "Logs", prefix + "/logs"},
 	{"apps", "Apps", prefix + "/apps"}, {"webhooks", "Webhooks", webhooksPath}, {"providers", "Providers", prefix + "/providers"},
+	{"api", "API", prefix + "/api"},
 	{"settings", "Settings", prefix + "/settings"}, {"tax-entities", "Tax entities", prefix + "/tax-entities"}, {"fx", "FX rates", prefix + "/fx"}, {"appearance", "Appearance", prefix + "/appearance"}, {"users", "Users", prefix + "/users"}, {"roles", "Roles", prefix + "/roles"}, {"update", "Update", prefix + "/update"},
 }
 
@@ -412,6 +417,7 @@ type view struct {
 	Mode, Path string
 
 	Consent *consentView // the OAuth consent page
+	API     *apiView     // the API page
 
 	Page // page-specific data of the part-2 pages
 }
