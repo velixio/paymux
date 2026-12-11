@@ -26,6 +26,9 @@ var (
 	ErrInvalidState  = errors.New("invalid state")
 	ErrNotRefundable = errors.New("not refundable")
 	ErrRefundExceeds = errors.New("refund exceeds refundable balance")
+	// ErrStoreRefund means the payment was collected by an app store, which
+	// refunds its own purchases; a merchant cannot start one here.
+	ErrStoreRefund = errors.New("refund made by the store")
 	// ErrNoRoute means no provider account can take the payment.
 	ErrNoRoute = errors.New("no route")
 	// ErrCurrencyNotAccepted means a routing rule rejects the payment.

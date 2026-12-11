@@ -12,6 +12,7 @@ import (
 	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/jobs"
 	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/pkg/connector"
 )
 
 // JobRefundSubmit is the job kind that sends a pending refund to its provider.
@@ -117,6 +118,16 @@ func (s *Service) CreateRefund(ctx context.Context, in CreateRefundInput) (store
 		}
 		if target.Status != string(state.AttemptCaptured) {
 			return newErr(ErrNotRefundable, "attempt is %s, only captured attempts can be refunded", target.Status)
+		}
+		// Refunds the store makes are booked through ImportProviderRefund, not here.
+		if in.InitiatedBy != "provider" {
+			pa, err := store.GetProviderAccount(ctx, tx, target.ProviderAccountID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if _, info, ok := connector.Lookup(pa.Connector); err == nil && ok && info.StoreBilled {
+				return newErr(ErrStoreRefund, "Refunds for App Store purchases are made by Apple")
+			}
 		}
 		active, err := store.SumActiveRefunds(ctx, tx, target.ID)
 		if err != nil {

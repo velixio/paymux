@@ -595,3 +595,54 @@ func TestAppStoreRefundDoesNotAdvertiseRefund(t *testing.T) {
 		}
 	}
 }
+
+func TestAppStoreRefundBeforeImportIsBookedByImport(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		revoked := purchase(map[string]any{"revocationDate": asNow.UnixMilli(), "revocationReason": 0})
+		w.truth(5, revoked, map[string]any{"autoRenewStatus": 0})
+		// Apple's REFUND arrives first: nothing of ours exists yet.
+		if code := w.post(w.pa, asNote{typ: "REFUND", tx: revoked, ren: map[string]any{"autoRenewStatus": 0}}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
+		if n := w.count("SELECT COUNT(*) FROM refunds"); n != 0 {
+			t.Fatalf("%d refunds before the import", n)
+		}
+		sub, created, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1"))
+		if err != nil || !created {
+			t.Fatalf("import: created=%v err=%v", created, err)
+		}
+		pays := w.payments(sub.ID)
+		if len(pays) != 1 {
+			t.Fatalf("payments %+v", pays)
+		}
+		refs := w.refundsOf(pays[0].ID)
+		if len(refs) != 1 || refs[0].InitiatedBy != "provider" || refs[0].Status != "succeeded" || refs[0].Amount != 999 || refs[0].ProviderRefundID != "refund:"+asTxn {
+			t.Fatalf("refunds %+v", refs)
+		}
+		got := w.sub(sub.ID)
+		if got.Status != "ended" || got.ProviderInfo["end_reason"] != "refunded" {
+			t.Fatalf("subscription %s end_reason %q", got.Status, got.ProviderInfo["end_reason"])
+		}
+		if w.eventCount("refund.succeeded") != 1 || w.eventCount("subscription.ended") != 1 {
+			t.Fatalf("events %v", w.events)
+		}
+		if n := w.count("SELECT COUNT(*) FROM credit_notes") + w.count("SELECT COUNT(*) FROM invoices"); n != 0 {
+			t.Errorf("%d invoice documents", n)
+		}
+
+		// Importing again, and the REFUND delivered late, add nothing.
+		if _, created, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1")); err != nil || created {
+			t.Fatalf("second import: created=%v err=%v", created, err)
+		}
+		if code := w.post(w.pa, asNote{typ: "REFUND", uuid: "uuid-2", tx: revoked, ren: map[string]any{"autoRenewStatus": 0}}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
+		if n := len(w.refundsOf(pays[0].ID)); n != 1 || w.eventCount("refund.succeeded") != 1 {
+			t.Errorf("%d refunds, events %v", n, w.events)
+		}
+		if n := w.count("SELECT COUNT(*) FROM jobs WHERE state = 'dead'"); n != 0 {
+			t.Errorf("%d dead jobs", n)
+		}
+	})
+}

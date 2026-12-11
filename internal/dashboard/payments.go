@@ -547,10 +547,12 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		}
 		remaining := max(a.AmountReceived-activeRefunds[a.ID], 0)
 		minimum := int64(1)
+		storeBilled := false // the store refunds its own purchases
 		if _, info, ok := connector.Lookup(connectorOf[a.ProviderAccountID]); ok {
+			storeBilled = info.StoreBilled
 			minimum = max(info.MinRefundMinor[strings.ToUpper(a.CurrencyReceived)], minimum)
 		}
-		if a.Status == string(state.AttemptCaptured) && !a.Duplicate && remaining >= minimum {
+		if a.Status == string(state.AttemptCaptured) && !a.Duplicate && remaining >= minimum && !storeBilled {
 			det.Pickable = append(det.Pickable, attemptOpt{ID: a.ID, Label: a.ID + " - " + fmtMoney(remaining, a.CurrencyReceived) + " refundable via " + name})
 		}
 		if a.Status == string(state.AttemptCaptured) && !a.Duplicate && p.Mode == "test" && connectorOf[a.ProviderAccountID] == simulator.Name {
@@ -838,7 +840,7 @@ func (d *Dashboard) refundSubmit(w http.ResponseWriter, r *http.Request, s *sess
 		http.NotFound(w, r)
 	case errors.Is(err, core.ErrConflict):
 		d.renderPayment(w, r, s, http.StatusBadRequest, "This form was already used for a different refund. Check the refunds below, then try again.", "")
-	case errors.Is(err, core.ErrInvalid), errors.Is(err, core.ErrNotRefundable), errors.Is(err, core.ErrRefundExceeds), errors.Is(err, core.ErrInvalidState):
+	case errors.Is(err, core.ErrInvalid), errors.Is(err, core.ErrNotRefundable), errors.Is(err, core.ErrStoreRefund), errors.Is(err, core.ErrRefundExceeds), errors.Is(err, core.ErrInvalidState):
 		d.renderPayment(w, r, s, http.StatusBadRequest, err.Error(), "")
 	default:
 		d.fail(w, err)

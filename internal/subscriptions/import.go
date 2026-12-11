@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/velixio/paymux/internal/audit"
+	"github.com/velixio/paymux/internal/checkout"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/store"
@@ -101,6 +102,9 @@ func (s *Service) Import(ctx context.Context, in ImportInput) (sub store.Subscri
 				if err := s.HandleNotification(ctx, acct.ID, connector.Notification{Kind: connector.NotifySubscription, Subscription: &imp.Subscription}); err != nil {
 					return store.Subscription{}, false, err
 				}
+			}
+			if err := s.importRefund(ctx, acct, imp); err != nil {
+				return store.Subscription{}, false, err
 			}
 			sub, err = s.reload(ctx, sub.ID)
 			return sub, true, err
@@ -262,6 +266,9 @@ func (s *Service) reattach(ctx context.Context, acct store.ProviderAccount, in I
 	if err := s.HandleNotification(ctx, acct.ID, n); err != nil {
 		return store.Subscription{}, err
 	}
+	if err := s.importRefund(ctx, acct, imp); err != nil {
+		return store.Subscription{}, err
+	}
 	return s.reload(ctx, found.ID)
 }
 
@@ -277,6 +284,41 @@ func (s *Service) recordImportedPayment(ctx context.Context, subID string, imp c
 		return nil
 	}
 	return s.recordProviderRenewal(ctx, subID, imp.Payment)
+}
+
+// importRefund books the refund of a purchase the store had already refunded
+// or revoked before it was imported. Its notification came first, found no
+// payment and was recorded as unknown, so nothing else would book it. It goes
+// through the path a refund notification takes, under the same refund id, so a
+// REFUND that arrives later finds it. Only a purchase the store reports as
+// ended can have been revoked, so only then is the store asked.
+func (s *Service) importRefund(ctx context.Context, acct store.ProviderAccount, imp connector.ImportedTransaction) error {
+	if imp.Subscription.Status != "ended" || imp.Payment.ProviderPaymentID == "" {
+		return nil
+	}
+	conn, err := s.connectors.Get(ctx, acct.ID)
+	if err != nil {
+		return err
+	}
+	rf, ok := conn.(connector.Refunder)
+	if !ok {
+		return nil
+	}
+	snap, err := rf.FetchRefund(ctx, connector.RefundRef{ProviderPaymentID: imp.Payment.ProviderPaymentID})
+	switch {
+	case errors.Is(err, connector.ErrNotFound):
+		return nil // ended, but not refunded
+	case errors.Is(err, connector.ErrTemporary), errors.Is(err, connector.ErrInvalidCredentials), errors.As(err, new(connector.ErrRateLimited)):
+		return newErr(ErrProviderUnavailable, "the store could not confirm the refund; try again shortly")
+	case err != nil:
+		return err
+	}
+	_, err = checkout.ImportRefund(ctx, s.db, s.core, acct.ID, snap)
+	if errors.Is(err, core.ErrInvalid) || errors.Is(err, core.ErrNotRefundable) {
+		s.log.Warn("subscriptions: a refunded purchase's refund cannot be booked", "account", acct.ID, "err", err)
+		return nil
+	}
+	return err
 }
 
 // auditImport records subscription.import: who attached which purchase. Neither

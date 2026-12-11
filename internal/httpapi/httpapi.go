@@ -387,6 +387,8 @@ func (a *API) failCore(w http.ResponseWriter, r *http.Request, err error) {
 		status, typ = http.StatusForbidden, "payment_blocked"
 	case errors.Is(err, core.ErrNotRefundable):
 		status, typ = http.StatusConflict, "not_refundable"
+	case errors.Is(err, core.ErrStoreRefund):
+		status, typ = http.StatusUnprocessableEntity, "refund_made_by_store"
 	case errors.Is(err, core.ErrRefundExceeds):
 		status, typ = http.StatusConflict, "refund_amount_exceeds_balance"
 	case errors.Is(err, core.ErrNoRoute):

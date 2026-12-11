@@ -178,6 +178,8 @@ func mcpRefundError(err error) error {
 		return mcpInvalid(err.Error())
 	case errors.Is(err, core.ErrNotRefundable):
 		return &mcp.ToolError{Code: "not_refundable", Message: err.Error()}
+	case errors.Is(err, core.ErrStoreRefund):
+		return &mcp.ToolError{Code: "refund_made_by_store", Message: err.Error()}
 	case errors.Is(err, core.ErrRefundExceeds):
 		return &mcp.ToolError{Code: "exceeds_refundable", Message: err.Error()}
 	}
