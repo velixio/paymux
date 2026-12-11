@@ -54,12 +54,14 @@ type txInfo struct {
 	PurchaseDate          int64  `json:"purchaseDate"`
 	ExpiresDate           int64  `json:"expiresDate"`
 	RevocationDate        int64  `json:"revocationDate"`
-	Price                 int64  `json:"price"` // milliunits of Currency
-	Currency              string `json:"currency"`
-	OfferType             int    `json:"offerType"`
-	OfferDiscountType     string `json:"offerDiscountType"`
-	Environment           string `json:"environment"`
-	AppAccountToken       string `json:"appAccountToken"`
+	// RevocationReason is present on a refund; a revoke (Family Sharing) has none.
+	RevocationReason  *int   `json:"revocationReason"`
+	Price             int64  `json:"price"` // milliunits of Currency
+	Currency          string `json:"currency"`
+	OfferType         int    `json:"offerType"`
+	OfferDiscountType string `json:"offerDiscountType"`
+	Environment       string `json:"environment"`
+	AppAccountToken   string `json:"appAccountToken"`
 }
 
 // renewalInfo is a decoded signedRenewalInfo.
@@ -218,8 +220,30 @@ func (c *Connector) ParseWebhook(_ context.Context, req connector.WebhookRequest
 			CreatedAt: v.tx.PurchaseDate,
 		}
 	}
-	return []connector.Notification{n}, nil
+	out := []connector.Notification{n}
+	if p.NotificationType == "REFUND" || p.NotificationType == "REVOKE" {
+		rs, err := refundSnapshot(v.tx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, connector.Notification{Kind: connector.NotifyRefund, EventID: p.NotificationUUID, EventType: raw,
+			OccurredAt: p.SignedDate, Refund: &rs})
+	}
+	return out, nil
 }
+
+// refundSnapshot is the refund of a revoked transaction. Apple refunds a
+// purchase whole, so the amount is the transaction's price.
+func refundSnapshot(tx *txInfo) (connector.RefundSnapshot, error) {
+	amount, err := toMinor(tx.Price, tx.Currency)
+	if err != nil {
+		return connector.RefundSnapshot{}, err
+	}
+	return connector.RefundSnapshot{ProviderRefundID: refundID(tx.TransactionID), ProviderPaymentID: tx.TransactionID,
+		Status: connector.RefundSucceeded, RawStatus: "refunded", Amount: amount, Currency: tx.Currency, CreatedAt: tx.RevocationDate}, nil
+}
+
+func refundID(transactionID string) string { return "refund:" + transactionID }
 
 const subscriptionType = "Auto-Renewable Subscription"
 
@@ -437,7 +461,11 @@ func (c *Connector) FetchSubscription(ctx context.Context, ref connector.Subscri
 					reason = intentReason(ren.ExpirationIntent)
 				}
 			case 5:
+				// A refund names its reason; a Family Sharing revoke does not.
 				reason = "revoked"
+				if tx.RevocationReason != nil {
+					reason = "refunded"
+				}
 			}
 			return snapshot(tx, ren, resp.Environment, status, strconv.Itoa(e.Status), reason)
 		}
@@ -482,6 +510,35 @@ func (c *Connector) FetchPayment(ctx context.Context, ref connector.PaymentRef) 
 		p.RawStatus, p.AmountRefunded = "refunded", amount
 	}
 	return p, nil
+}
+
+// FetchRefund implements connector.Refunder: the refund of a transaction is
+// the revocation Apple recorded on it. A transaction that was not revoked has
+// no refund.
+func (c *Connector) FetchRefund(ctx context.Context, ref connector.RefundRef) (connector.RefundSnapshot, error) {
+	id := ref.ProviderPaymentID
+	if id == "" {
+		id = strings.TrimPrefix(ref.ProviderRefundID, "refund:")
+	}
+	if id == "" || (ref.ProviderRefundID != "" && ref.ProviderRefundID != refundID(id)) {
+		return connector.RefundSnapshot{}, fmt.Errorf("%w: not an App Store refund id", connector.ErrNotFound)
+	}
+	p, err := c.FetchPayment(ctx, connector.PaymentRef{ProviderPaymentID: id})
+	if err != nil {
+		return connector.RefundSnapshot{}, err
+	}
+	if p.AmountRefunded == 0 {
+		return connector.RefundSnapshot{}, fmt.Errorf("%w: transaction %s was not refunded", connector.ErrNotFound, id)
+	}
+	return connector.RefundSnapshot{ProviderRefundID: refundID(id), ProviderPaymentID: id, Status: connector.RefundSucceeded,
+		RawStatus: p.RawStatus, Amount: p.AmountRefunded, Currency: p.Currency, CreatedAt: p.CreatedAt}, nil
+}
+
+// Refund implements connector.Refunder, which FetchRefund needs. Apple decides
+// refunds, so a request is refused for good (ErrNotRefundable fails the refund;
+// ErrUnsupported would make its job retry); the capability is not advertised.
+func (c *Connector) Refund(context.Context, connector.RefundRequest) (connector.RefundSnapshot, error) {
+	return connector.RefundSnapshot{}, connector.ErrNotRefundable{Reason: "App Store purchases are refunded by Apple, not by the merchant"}
 }
 
 // The App Store starts every purchase on the device, so Paymux has nothing to

@@ -442,8 +442,19 @@ func TestParseMapsEveryNotificationType(t *testing.T) {
 				t.Fatal(err)
 			}
 			notes, err := f.conn.ParseWebhook(context.Background(), req)
-			if err != nil || len(notes) != 1 {
+			wantNotes := 1
+			if tc.n.typ == "REFUND" || tc.n.typ == "REVOKE" {
+				wantNotes = 2
+			}
+			if err != nil || len(notes) != wantNotes {
 				t.Fatalf("notes=%+v err=%v", notes, err)
+			}
+			if wantNotes == 2 {
+				r := notes[1].Refund
+				if notes[1].Kind != connector.NotifyRefund || r == nil || r.ProviderRefundID != "refund:"+txnID || r.ProviderPaymentID != txnID ||
+					r.Status != connector.RefundSucceeded || r.Amount != 999 || r.Currency != "USD" {
+					t.Errorf("refund notification %+v", notes[1])
+				}
 			}
 			n := notes[0]
 			wantType := tc.n.typ
@@ -723,6 +734,37 @@ func TestFetchPayment(t *testing.T) {
 		if !revoked && (p.RawStatus != "succeeded" || p.AmountRefunded != 0) {
 			t.Errorf("raw=%q refunded=%d", p.RawStatus, p.AmountRefunded)
 		}
+	}
+}
+
+func TestFetchRefund(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	for _, revoked := range []bool{false, true} {
+		over := map[string]any{}
+		if revoked {
+			over["revocationDate"] = ms(testNow)
+		}
+		f.handler = func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"signedTransactionInfo": f.chain.Sign(t, txPayload(over))})
+		}
+		r, err := f.conn.FetchRefund(context.Background(), connector.RefundRef{ProviderRefundID: "refund:" + txnID, ProviderPaymentID: txnID})
+		if !revoked {
+			if !errors.Is(err, connector.ErrNotFound) {
+				t.Errorf("a transaction that was not revoked: %+v %v", r, err)
+			}
+			continue
+		}
+		if err != nil || r.ProviderRefundID != "refund:"+txnID || r.ProviderPaymentID != txnID || r.Status != connector.RefundSucceeded ||
+			r.Amount != 999 || r.Currency != "USD" {
+			t.Errorf("refund %+v err %v", r, err)
+		}
+	}
+	var nr connector.ErrNotRefundable
+	if _, err := f.conn.Refund(context.Background(), connector.RefundRequest{}); !errors.As(err, &nr) {
+		t.Errorf("Refund: %v", err)
+	}
+	if _, err := f.conn.FetchRefund(context.Background(), connector.RefundRef{ProviderRefundID: "re_x", ProviderPaymentID: txnID}); !errors.Is(err, connector.ErrNotFound) {
+		t.Errorf("a refund id that is not ours: %v", err)
 	}
 }
 

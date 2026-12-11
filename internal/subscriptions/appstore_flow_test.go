@@ -503,3 +503,95 @@ func TestAppStoreSandboxPayloadToLiveAccount(t *testing.T) {
 		}
 	})
 }
+
+// refundWorld imports a purchase (and its payment) and makes Apple answer that
+// the transaction was revoked.
+func (w *asWorld) refundWorld(refund bool) store.Subscription {
+	w.t.Helper()
+	w.truth(1, purchase(nil), nil)
+	sub, _, err := w.subs.Import(ctx, w.importIn(purchase(nil), asToken, "u1"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	revoked := purchase(map[string]any{"revocationDate": asNow.UnixMilli()})
+	if refund {
+		revoked["revocationReason"] = 0
+	}
+	w.truth(5, revoked, map[string]any{"autoRenewStatus": 0})
+	return sub
+}
+
+func (w *asWorld) refundsOf(paymentID string) []store.Refund {
+	w.t.Helper()
+	var out []store.Refund
+	if err := w.db.Read(ctx, func(q store.Querier) (err error) { out, err = store.ListRefunds(ctx, q, paymentID); return }); err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}
+
+func TestAppStoreRefundEndsAndBooksRefund(t *testing.T) {
+	for _, tc := range []struct{ typ, reason string }{
+		{"REFUND", "refunded"},
+		{"REVOKE", "revoked"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+				w := newASWorld(t, db)
+				sub := w.refundWorld(tc.typ == "REFUND")
+				pay := w.payments(sub.ID)[0]
+				note := purchase(map[string]any{"revocationDate": asNow.UnixMilli()})
+				if tc.typ == "REFUND" {
+					note["revocationReason"] = 0
+				}
+				if code := w.post(w.pa, asNote{typ: tc.typ, tx: note, ren: map[string]any{"autoRenewStatus": 0}}); code != 200 {
+					t.Fatalf("code %d", code)
+				}
+				got := w.sub(sub.ID)
+				if got.Status != "ended" || got.ProviderInfo["end_reason"] != tc.reason {
+					t.Fatalf("subscription %s end_reason %q, want ended/%s", got.Status, got.ProviderInfo["end_reason"], tc.reason)
+				}
+				refs := w.refundsOf(pay.ID)
+				if len(refs) != 1 || refs[0].InitiatedBy != "provider" || refs[0].Status != "succeeded" || refs[0].Amount != 999 ||
+					refs[0].Currency != "USD" || refs[0].ProviderRefundID != "refund:"+asTxn {
+					t.Fatalf("refunds %+v", refs)
+				}
+				if w.eventCount("subscription.ended") != 1 || w.eventCount("refund.succeeded") != 1 {
+					t.Fatalf("events %v", w.events)
+				}
+				if n := w.count("SELECT COUNT(*) FROM credit_notes"); n != 0 {
+					t.Errorf("%d credit notes for an App Store refund", n)
+				}
+				if n := w.count("SELECT COUNT(*) FROM invoices"); n != 0 {
+					t.Errorf("%d invoices", n)
+				}
+
+				// Delivered again (a new notification uuid): nothing more is booked.
+				if code := w.post(w.pa, asNote{typ: tc.typ, uuid: "uuid-2", tx: note, ren: map[string]any{"autoRenewStatus": 0}}); code != 200 {
+					t.Fatalf("redelivery code %d", code)
+				}
+				if n := len(w.refundsOf(pay.ID)); n != 1 {
+					t.Errorf("%d refunds after redelivery", n)
+				}
+				if w.eventCount("subscription.ended") != 1 || w.eventCount("refund.succeeded") != 1 {
+					t.Errorf("events after redelivery %v", w.events)
+				}
+				if n := w.count("SELECT COUNT(*) FROM jobs WHERE state = 'dead'"); n != 0 {
+					t.Errorf("%d dead jobs", n)
+				}
+			})
+		})
+	}
+}
+
+func TestAppStoreRefundDoesNotAdvertiseRefund(t *testing.T) {
+	_, info, ok := connector.Lookup("appstore")
+	if !ok {
+		t.Fatal("appstore is not registered")
+	}
+	for _, c := range info.Capabilities {
+		if c == connector.CapRefund {
+			t.Fatal("appstore advertises CapRefund")
+		}
+	}
+}
