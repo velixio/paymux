@@ -361,7 +361,6 @@ func TestVerifyWebhookRejectsOtherBundleAndEnvironment(t *testing.T) {
 	forged := &fixture{t: t, chain: other}
 	cases := map[string]connector.WebhookRequest{
 		"other bundle":      f.signed(notif{typ: "DID_RENEW", data: map[string]any{"bundleId": "com.other.app"}}),
-		"other app id":      f.signed(notif{typ: "DID_RENEW", data: map[string]any{"appAppleId": 42}}),
 		"other environment": f.signed(notif{typ: "DID_RENEW", data: map[string]any{"environment": "Production"}}),
 		"unknown root":      forged.signed(notif{typ: "DID_RENEW"}),
 		"not json":          {Body: []byte("nope")},
@@ -383,6 +382,40 @@ func TestVerifyWebhookRejectsOtherBundleAndEnvironment(t *testing.T) {
 	if err := f.conn.VerifyWebhook(context.Background(), f.signed(notif{typ: "DID_RENEW", data: map[string]any{"appAppleId": 42}})); err != nil {
 		t.Errorf("app id unset in config: %v", err)
 	}
+}
+
+// Apple leaves appAppleId out of Sandbox notifications, so the check applies to
+// Production only.
+func TestAppAppleIDIsCheckedInProductionOnly(t *testing.T) {
+	ctx := context.Background()
+	sb := newFixture(t, "Sandbox") // the config carries app_apple_id
+	for name, over := range map[string]map[string]any{"absent": {"appAppleId": nil}, "other": {"appAppleId": 42}} {
+		if err := sb.conn.VerifyWebhook(ctx, sb.signed(notif{typ: "DID_RENEW", data: over})); err != nil {
+			t.Errorf("sandbox, appAppleId %s: %v", name, err)
+		}
+	}
+	prod := newFixture(t, "Production")
+	prodData := func(over map[string]any) map[string]any {
+		return asMap(map[string]any{"environment": "Production"}, over)
+	}
+	if err := prod.conn.VerifyWebhook(ctx, prod.signed(notif{typ: "DID_RENEW", data: prodData(nil)})); err != nil {
+		t.Errorf("production, matching id: %v", err)
+	}
+	for name, over := range map[string]map[string]any{"absent": {"appAppleId": nil}, "other": {"appAppleId": 42}} {
+		if err := prod.conn.VerifyWebhook(ctx, prod.signed(notif{typ: "DID_RENEW", data: prodData(over)})); !errors.Is(err, connector.ErrInvalidSignature) {
+			t.Errorf("production, appAppleId %s: err = %v, want ErrInvalidSignature", name, err)
+		}
+	}
+}
+
+func asMap(a, b map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, m := range []map[string]any{a, b} {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func TestWebhookEventIDIsNotificationUUID(t *testing.T) {

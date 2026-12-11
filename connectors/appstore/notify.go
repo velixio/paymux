@@ -108,7 +108,7 @@ func (c *Connector) verifyNotification(body []byte) (*verified, error) {
 		if other.BundleID != c.cfg.BundleID {
 			return nil, invalid(errors.New("notification is for another app (bundle id)"))
 		}
-		if c.cfg.AppAppleID != 0 && other.AppAppleID != 0 && other.AppAppleID != c.cfg.AppAppleID {
+		if c.cfg.Environment == "Production" && c.cfg.AppAppleID != 0 && other.AppAppleID != 0 && other.AppAppleID != c.cfg.AppAppleID {
 			return nil, invalid(errors.New("notification is for another app (app apple id)"))
 		}
 		if other.Environment != "" && other.Environment != c.cfg.Environment {
@@ -119,7 +119,9 @@ func (c *Connector) verifyNotification(body []byte) (*verified, error) {
 	if d.BundleID != c.cfg.BundleID {
 		return nil, invalid(errors.New("notification is for another app (bundle id)"))
 	}
-	if c.cfg.AppAppleID != 0 && d.AppAppleID != c.cfg.AppAppleID {
+	// Apple leaves appAppleId out of Sandbox notifications, so it is checked in
+	// Production only (as Apple's own verifier does).
+	if c.cfg.Environment == "Production" && c.cfg.AppAppleID != 0 && d.AppAppleID != c.cfg.AppAppleID {
 		return nil, invalid(errors.New("notification is for another app (app apple id)"))
 	}
 	if d.Environment != c.cfg.Environment {
