@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/velixio/paymux/internal/audit"
@@ -425,7 +426,10 @@ func (s *Service) handleNotification(ctx context.Context, providerAccountID stri
 		if err != nil {
 			return err
 		}
-		return s.onSubscription(ctx, providerAccountID, snap, n.Payment)
+		// Only Apple's REFUND_REVERSED may reopen a refunded subscription whose
+		// period did not move (see reactivates).
+		reversed := strings.HasPrefix(n.EventType, "REFUND_REVERSED")
+		return s.onSubscription(ctx, providerAccountID, snap, n.Payment, reversed)
 	case n.Mandate != nil:
 		var m store.Mandate
 		err := s.db.Read(ctx, func(q store.Querier) (err error) {
@@ -501,7 +505,7 @@ func (s *Service) subscriptionTruth(ctx context.Context, accountID string, claim
 	return truth, nil
 }
 
-func (s *Service) onSubscription(ctx context.Context, accountID string, snap connector.SubscriptionSnapshot, pay *connector.PaymentSnapshot) error {
+func (s *Service) onSubscription(ctx context.Context, accountID string, snap connector.SubscriptionSnapshot, pay *connector.PaymentSnapshot, reversed bool) error {
 	var subID string
 	err := s.db.Write(ctx, func(tx store.Tx) error {
 		found, err := store.GetSubscriptionByProviderID(ctx, tx, accountID, snap.ProviderSubscriptionID)
@@ -529,7 +533,7 @@ func (s *Service) onSubscription(ctx context.Context, accountID string, snap con
 				return err
 			}
 		}
-		return s.applyProviderStatus(ctx, tx, &sub, snap)
+		return s.applyProviderStatus(ctx, tx, &sub, snap, reversed)
 	})
 	if err != nil {
 		return err
@@ -543,9 +547,9 @@ func (s *Service) onSubscription(ctx context.Context, accountID string, snap con
 // applyProviderStatus mirrors the provider's subscription status, its
 // cancel-at-period-end flag and its details. A status change saves them with
 // its own event; when only they changed, subscription.updated is emitted.
-func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
+func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot, reversed bool) error {
 	from := sub.Status
-	if err := s.mirrorProviderStatus(ctx, tx, sub, snap); err != nil || sub.Status == from {
+	if err := s.mirrorProviderStatus(ctx, tx, sub, snap, reversed); err != nil || sub.Status == from {
 		return err
 	}
 	return s.auditProviderUpdate(ctx, tx, *sub, from)
@@ -573,9 +577,9 @@ func (s *Service) auditProviderUpdate(ctx context.Context, tx store.Tx, sub stor
 		Action: "subscription.provider_update", Target: sub.ID, Before: map[string]any{"status": from}, After: after})
 }
 
-func (s *Service) mirrorProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) error {
+func (s *Service) mirrorProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot, reversed bool) error {
 	if terminal(sub.Status) {
-		ok, err := s.reactivates(ctx, tx, sub, snap)
+		ok, err := s.reactivates(ctx, tx, sub, snap, reversed)
 		if err != nil || !ok {
 			return err
 		}
@@ -619,9 +623,11 @@ func (s *Service) mirrorProviderStatus(ctx context.Context, tx store.Tx, sub *st
 // a refund. The store must say it is live (active, or past due inside its grace
 // period) with a period that ends later than the one stored; a reversed refund
 // restores the very period that was refunded, so for a subscription that ended
-// refunded or revoked the same period end is enough. Everything else stays
+// refunded or revoked the same period end is enough, but only when the
+// notification that brought the truth is REFUND_REVERSED: a stale "active"
+// fetched around the refund must not reopen it. Everything else stays
 // ended.
-func (s *Service) reactivates(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot) (bool, error) {
+func (s *Service) reactivates(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot, reversed bool) (bool, error) {
 	if sub.Status != string(state.SubEnded) || snap.CurrentPeriodEnd <= 0 {
 		return false, nil
 	}
@@ -646,7 +652,7 @@ func (s *Service) reactivates(ctx context.Context, tx store.Tx, sub *store.Subsc
 		return true, nil
 	}
 	reason := sub.ProviderInfo["end_reason"]
-	return end.Equal(sub.CurrentPeriodEnd) && (reason == "refunded" || reason == "revoked"), nil
+	return reversed && end.Equal(sub.CurrentPeriodEnd) && (reason == "refunded" || reason == "revoked"), nil
 }
 
 // reactivate brings an ended subscription back as active (subscription.activated)
@@ -944,7 +950,7 @@ func (s *Service) ApplyReturn(ctx context.Context, providerAccountID, providerRe
 				if err != nil {
 					return err
 				}
-				return s.applyProviderStatus(ctx, tx, &locked, snap)
+				return s.applyProviderStatus(ctx, tx, &locked, snap, false)
 			}); err != nil {
 				return Outcome{}, true, err
 			}

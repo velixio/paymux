@@ -165,3 +165,29 @@ func TestEndedStaysTerminalForConnectorsThatAreNotStoreBilled(t *testing.T) {
 		}
 	})
 }
+
+// A stale "active" fetched around a refund must not reopen the subscription:
+// only REFUND_REVERSED may, when the period did not move.
+func TestAppStoreStaleActiveTruthDoesNotReopenARefundedSubscription(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		w := newASWorld(t, db)
+		sub := w.refundWorld(true)
+		note := purchase(map[string]any{"revocationDate": asNow.UnixMilli(), "revocationReason": 0})
+		if code := w.post(w.pa, asNote{typ: "REFUND", tx: note, ren: map[string]any{"autoRenewStatus": 0}}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
+		activated := w.eventCount("subscription.activated")
+
+		w.truth(1, purchase(nil), nil) // Apple's API still says active, same expiry
+		off := map[string]any{"autoRenewStatus": 0}
+		if code := w.post(w.pa, asNote{typ: "DID_CHANGE_RENEWAL_STATUS", sub: "AUTO_RENEW_DISABLED", uuid: "uuid-stale", ren: off}); code != 200 {
+			t.Fatalf("code %d", code)
+		}
+		if got := w.sub(sub.ID); got.Status != "ended" || got.ProviderInfo["end_reason"] != "refunded" {
+			t.Fatalf("a stale active truth reopened it: %s/%s", got.Status, got.ProviderInfo["end_reason"])
+		}
+		if w.eventCount("subscription.activated") != activated {
+			t.Errorf("events %v", w.events)
+		}
+	})
+}
