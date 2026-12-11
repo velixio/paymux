@@ -20,6 +20,7 @@ var notices = map[string]string{
 	"signedout":    "Signed out everywhere.",
 	"sessionended": "Session signed out.",
 	"sessiongone":  "That session had already ended.",
+	"totpreset":    "Two-factor sign-in reset and the user signed out. They set up a new authenticator at their next sign-in.",
 	"sso":          "Single sign-on allowed. Their next sign-in through the identity provider with this e-mail is linked to the account.",
 }
 
@@ -28,12 +29,6 @@ func (d *Dashboard) usersPage(w http.ResponseWriter, r *http.Request, s *session
 }
 
 func (d *Dashboard) renderUsers(w http.ResponseWriter, r *http.Request, s *session, status int, errMsg string) {
-	d.renderUsersCode(w, r, s, status, errMsg, "", "")
-}
-
-// renderUsersCode is the users page, with an enrolment code shown once when one
-// was just issued.
-func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *session, status int, errMsg, code, codeFor string) {
 	list, err := d.o.DB.ListUsers(r.Context())
 	if err != nil {
 		d.fail(w, err)
@@ -41,7 +36,6 @@ func (d *Dashboard) renderUsersCode(w http.ResponseWriter, r *http.Request, s *s
 	}
 	v := d.shell(r, s, "users", "Users")
 	v.Error, v.Notice = errMsg, notices[r.URL.Query().Get("n")]
-	v.EnrolCode, v.EnrolFor = code, codeFor
 	v.CanManage = s.can(authz.UserManage)
 	v.SSO = d.ssoEnabled()
 	if v.Roles, err = d.roleNames(r.Context()); err != nil {
@@ -143,15 +137,13 @@ func (d *Dashboard) userPage(w http.ResponseWriter, r *http.Request, s *session)
 	if !ok {
 		return
 	}
-	d.renderUser(w, r, s, u, http.StatusOK, "", "")
+	d.renderUser(w, r, s, u, http.StatusOK, "")
 }
 
-// renderUser is one user's page, with an enrolment code shown once when one was
-// just issued.
-func (d *Dashboard) renderUser(w http.ResponseWriter, r *http.Request, s *session, u store.UserRow, status int, errMsg, code string) {
+// renderUser is one user's page.
+func (d *Dashboard) renderUser(w http.ResponseWriter, r *http.Request, s *session, u store.UserRow, status int, errMsg string) {
 	v := d.shell(r, s, "users", u.Email)
 	v.Error, v.Notice = errMsg, notices[r.URL.Query().Get("n")]
-	v.EnrolCode, v.EnrolFor = code, u.Email
 	v.CanManage = s.can(authz.UserManage)
 	v.SSO = d.ssoEnabled()
 	var err error
@@ -197,13 +189,8 @@ func (d *Dashboard) userCreate(w http.ResponseWriter, r *http.Request, s *sessio
 		d.fail(w, err)
 		return
 	}
-	code, err := d.users.IssueEnrolmentToken(r.Context(), u.ID)
-	if err != nil {
-		d.fail(w, err)
-		return
-	}
-	// Shown once, here: only the hash is kept.
-	d.renderUsersCode(w, r, s, http.StatusOK, "", code, u.Email)
+	// They set up two-factor sign-in themselves, at their first sign-in.
+	http.Redirect(w, r, prefix+"/users?n=created", http.StatusSeeOther)
 }
 
 // target loads the user named in the URL, answering 404 itself when missing.
@@ -233,10 +220,10 @@ func (d *Dashboard) userRole(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	switch {
 	case !known:
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown role.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown role.")
 		return
 	case u.ID == s.User.ID:
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot change your own role.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot change your own role.")
 		return
 	}
 	if err := d.o.DB.SetUserRole(r.Context(), u.ID, role); err != nil {
@@ -258,11 +245,11 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	scope := r.PostForm.Get("scope")
 	if scope != "all" && scope != "apps" {
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app access.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app access.")
 		return
 	}
 	if u.Role == string(authz.RoleAdmin) && scope != "all" {
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "Admins always see every app.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Admins always see every app.")
 		return
 	}
 	org, err := d.orgID(r.Context())
@@ -294,7 +281,7 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 	seen := map[string]bool{}
 	for _, id := range r.PostForm["app"] {
 		if !inOrg[id] {
-			d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app.", "")
+			d.renderUser(w, r, s, u, http.StatusBadRequest, "Unknown app.")
 			return
 		}
 		if !seen[id] {
@@ -328,32 +315,40 @@ func (d *Dashboard) userApps(w http.ResponseWriter, r *http.Request, s *session)
 	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=apps", http.StatusSeeOther)
 }
 
-// userEnrolment issues a new one-time code for a user who has not set up
-// two-factor sign-in (or whose second factor was reset).
-func (d *Dashboard) userEnrolment(w http.ResponseWriter, r *http.Request, s *session) {
+// userReset2FA clears a user's second factor and signs them out everywhere;
+// they set up a new authenticator at their next sign-in. An admin's second
+// factor is reset only from the command line (paymux user reset-2fa), so a
+// stolen admin session cannot take over another admin; your own is changed on
+// the account page.
+func (d *Dashboard) userReset2FA(w http.ResponseWriter, r *http.Request, s *session) {
 	u, ok := d.target(w, r)
 	if !ok {
 		return
 	}
-	if u.TOTPLastStep >= 0 {
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "This user already has two-factor sign-in. Reset it first (paymux user reset-2fa) if they lost their device.", "")
+	switch {
+	case u.ID == s.User.ID:
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Change your own two-factor sign-in on the account page.")
+		return
+	case u.Role == RoleAdmin:
+		d.renderUser(w, r, s, u, http.StatusForbidden, "An admin's two-factor sign-in can only be reset from the command line: paymux user reset-2fa.")
+		return
+	case u.TOTPLastStep < 0 && u.TOTPSecretEnc == nil:
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "This user has not set up two-factor sign-in yet.")
 		return
 	}
-	code, err := d.users.IssueEnrolmentToken(r.Context(), u.ID)
-	if err != nil {
+	if err := d.o.DB.ResetUserTOTP(r.Context(), u.ID); err != nil {
 		d.fail(w, err)
 		return
 	}
-	// A new code starts the enrolment over: whatever the user is signed in with is over.
 	if err := d.o.DB.DeleteUserSessions(r.Context(), u.ID); err != nil {
 		d.fail(w, err)
 		return
 	}
-	if err := d.record(r.Context(), r, s, "user.enrolment_code", u.ID, nil, nil); err != nil {
+	if err := d.record(r.Context(), r, s, "user.totp_reset", u.ID, nil, map[string]string{"email": u.Email}); err != nil {
 		d.fail(w, err)
 		return
 	}
-	d.renderUser(w, r, s, u, http.StatusOK, "", code)
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=totpreset", http.StatusSeeOther)
 }
 
 // userSSOLink lets an account that has a password be reached by single sign-on:
@@ -364,7 +359,7 @@ func (d *Dashboard) userSSOLink(w http.ResponseWriter, r *http.Request, s *sessi
 		return
 	}
 	if !d.ssoEnabled() {
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "Single sign-on is not set up.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "Single sign-on is not set up.")
 		return
 	}
 	if err := d.o.DB.AllowSSOLink(r.Context(), u.ID, s.User.ID, d.o.Now()); err != nil {
@@ -385,7 +380,7 @@ func (d *Dashboard) userDisable(w http.ResponseWriter, r *http.Request, s *sessi
 	}
 	disable := r.PostForm.Get("action") != "enable"
 	if disable && u.ID == s.User.ID {
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot disable your own account.", "")
+		d.renderUser(w, r, s, u, http.StatusBadRequest, "You cannot disable your own account.")
 		return
 	}
 	if err := d.o.DB.SetUserDisabled(r.Context(), u.ID, disable); err != nil {

@@ -123,7 +123,7 @@ func TestKeyRevealMarkedOnce(t *testing.T) {
 
 // The other one-time secret views carry the marker in their templates.
 func TestOneTimeTemplatesMarkedOnce(t *testing.T) {
-	for _, f := range []string{"dash_app.html", "dash_webhooks.html", "dash_setup_done.html", "dash_subscription.html", "dash_users.html"} {
+	for _, f := range []string{"dash_app.html", "dash_webhooks.html", "dash_setup_done.html", "dash_subscription.html", "dash_account_totp.html"} {
 		b, err := os.ReadFile("../../web/templates/" + f)
 		if err != nil {
 			t.Fatal(err)

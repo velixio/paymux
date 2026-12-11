@@ -28,7 +28,7 @@ var inOrgExempt = map[string]string{
 	"/users/{id}":                           "users are not org objects: the dashboard has one user table",
 	"/users/{id}/apps":                      "users are not org objects; the submitted app ids are checked against the org's apps",
 	"/users/{id}/role":                      "users are not org objects",
-	"/users/{id}/enrolment":                 "users are not org objects",
+	"/users/{id}/reset-2fa":                 "users are not org objects",
 	"/users/{id}/sso-link":                  "users are not org objects",
 	"/users/{id}/disable":                   "users are not org objects",
 	"/users/{id}/sessions/revoke":           "users are not org objects",

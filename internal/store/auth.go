@@ -196,6 +196,15 @@ func (db *DB) SetUserTOTP(ctx context.Context, id string, enc []byte) error {
 	return db.updateUser(ctx, id, `totp_secret_enc = ?`, enc)
 }
 
+// ReplaceUserTOTP stores a new, already confirmed secret: step is the step of
+// the code that confirmed it, so that code cannot be used again.
+func (db *DB) ReplaceUserTOTP(ctx context.Context, id string, enc []byte, step int64) error {
+	if err := db.updateUser(ctx, id, `totp_secret_enc = ?, totp_last_step = ?`, enc, step); err != nil {
+		return err
+	}
+	return db.ClearEnrolmentToken(ctx, id)
+}
+
 // ResetUserTOTP clears the secret and the replay step so the user enrols again.
 func (db *DB) ResetUserTOTP(ctx context.Context, id string) error {
 	if err := db.updateUser(ctx, id, `totp_secret_enc = NULL, totp_last_step = -1`); err != nil {

@@ -39,6 +39,12 @@
 <button class="btn" type="submit">Save theme</button>
 </form>
 
+<h2>Two-factor authentication</h2>
+<div class="action-row">
+<div><strong>{{if .TOTPOn}}On{{else}}Not set up{{end}}</strong><small>{{if .TOTPOn}}Sign-ins ask for a code from your authenticator app. Lost your phone or got a new one? Set up the new app here while you are still signed in.{{else}}Add a code from an authenticator app to every sign-in.{{end}}</small></div>
+<a class="btn secondary" href="/dashboard/account/2fa">{{if .TOTPOn}}Change authenticator{{else}}Set up{{end}}</a>
+</div>
+
 <h2>Change password</h2>
 <p class="muted">Changing it signs you out everywhere, this session too.</p>
 <form method="post" action="/dashboard/account/password" class="stack">

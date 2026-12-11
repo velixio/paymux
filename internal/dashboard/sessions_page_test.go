@@ -198,17 +198,17 @@ func TestDisablingResettingAndReissuingEndRememberedSessions(t *testing.T) {
 			t.Error("a 2FA reset left the remembered session alive")
 		}
 
-		// Reissuing the enrolment code of a user who has not enrolled ends their sessions too.
-		newbie, _ := e.seedUser("newbie@example.com", "viewer", false)
+		// Resetting it from the user page ends their sessions too.
+		newbie, _ := e.seedUser("newbie@example.com", "viewer", true)
 		if err := db.InsertSession(ctx, store.SessionRow{ID: "ses_x", UserID: newbie, TokenHash: "hx", CSRFKey: []byte{1}, CreatedAt: e.clk.Now(),
 			LastSeenAt: e.clk.Now(), ExpiresAt: e.clk.Now().Add(day), Remember: true}); err != nil {
 			t.Fatal(err)
 		}
-		if r, _ := e.post(admin, "/dashboard/users/"+newbie+"/enrolment", url.Values{"csrf": {tok}}); r.StatusCode != 200 {
-			t.Fatalf("reissue: %d", r.StatusCode)
+		if r, _ := e.post(admin, "/dashboard/users/"+newbie+"/reset-2fa", url.Values{"csrf": {tok}}); r.StatusCode != 303 {
+			t.Fatalf("reset: %d", r.StatusCode)
 		}
 		if rows, _ := db.ListUserSessions(ctx, newbie); len(rows) != 0 {
-			t.Errorf("%d sessions survived the reissue", len(rows))
+			t.Errorf("%d sessions survived the reset", len(rows))
 		}
 	})
 }
@@ -282,8 +282,8 @@ func TestNewSessionsAreNotAskedToConfirm(t *testing.T) {
 		e.loginAs(c, "root@example.com", secret, false)
 		tok := csrfOf(t, e.pageOK(c, "/dashboard/users"))
 		r, _ := e.post(c, "/dashboard/users", url.Values{"email": {"n@example.com"}, "role": {"viewer"}, "password": {goodPW}, "csrf": {tok}})
-		if r.StatusCode != 200 {
-			t.Errorf("create user: %d", r.StatusCode)
+		if r.StatusCode != 303 || strings.Contains(r.Header.Get("Location"), "reauth") {
+			t.Errorf("create user: %d %s", r.StatusCode, r.Header.Get("Location"))
 		}
 	})
 }
@@ -304,7 +304,7 @@ func TestAnOldSingleSignOnSessionIsAskedToSignInAgain(t *testing.T) {
 		}
 		s.clk.Add(13 * time.Hour)
 		tok := csrfOf(t, s.pageOK(c, "/dashboard/users"))
-		r, _ := s.post(c, "/dashboard/users/usr_sso/enrolment", url.Values{"csrf": {tok}})
+		r, _ := s.post(c, "/dashboard/users/usr_sso/reset-2fa", url.Values{"csrf": {tok}})
 		if r.StatusCode != 303 || r.Header.Get("Location") != "/dashboard/login" {
 			t.Errorf("%d %s", r.StatusCode, r.Header.Get("Location"))
 		}

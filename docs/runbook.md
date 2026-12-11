@@ -115,7 +115,9 @@ printf '%s\n' "$PASSWORD" | paymux user create --email you@example.com --role ad
 Codes cannot be reused, and five wrong sign-in attempts per email and address lock sign-in for 15 minutes.
 
 - Locked out by the sign-in PIN, or the Telegram bot is down: `paymux user remove-pin --email you@example.com`. With SQLite, stop the hub first. It removes the PIN and cancels that user's pending requests; the authenticator and sessions stay. Users set their own PIN under **Your sessions**, *Sign-in approval*. It needs the live Telegram channel working, in a private chat or a group where the bot is an admin that may delete messages, with no webhook set on the bot.
-- Lost authenticator: `paymux user reset-2fa --email you@example.com` (signs the user out everywhere and prints a one-time enrolment code; they enter it at the next sign-in to set up a new authenticator). A new user gets such a code when an admin creates them (Users page or `paymux user create`); the Users page can issue another. The code works once, for 7 days, and knowing only the password is not enough to enrol.
+- Two-factor sign-in is set up by each user: at the first sign-in, right after the password, they scan a QR code and enter a code from the app. Share a new user's initial password privately, since whoever has it can set up the second factor.
+- New phone while still signed in: **Your sessions** (account page) → **Change authenticator**. The old app keeps working until a code from the new one is confirmed; then the other sessions are signed out.
+- Lost authenticator: an admin opens the user under **Users** and clicks **Reset 2FA** (signs them out; they scan a new QR code at their next sign-in). An admin's second factor is reset only from the command line: `paymux user reset-2fa --email you@example.com`.
 - More users: *Users* in the dashboard (admins create users with an initial password; roles are viewer, developer, operator, admin).
 - `PAYMUX_DEV_SKIP_2FA=true` exists for local development only and is refused in production or on a non-local base URL.
 
@@ -351,7 +353,7 @@ Provider menus change; the descriptions above name the settings to look for, not
 
 ## Dashboard sessions
 
-How long a sign-in lasts is three settings (*Settings*, *Sign-in sessions*): `session_idle_hours` (12), `session_max_days` (7) and `session_remember_days` (30; 0 removes the *Remember me* checkbox). To end sessions: a user's own list is under **Your sessions**; for someone else use **Sign out everywhere** on the Users page (also done by disabling the user, a password change, `paymux user reset-2fa` and a new enrolment code). If a laptop or a cookie is lost, sign the user out everywhere and change their password. Setting `session_remember_days` to `0` stops new remembered sign-ins at once and makes existing ones follow the ordinary limits.
+How long a sign-in lasts is three settings (*Settings*, *Sign-in sessions*): `session_idle_hours` (12), `session_max_days` (7) and `session_remember_days` (30; 0 removes the *Remember me* checkbox). To end sessions: a user's own list is under **Your sessions**; for someone else use **Sign out everywhere** on the Users page (also done by disabling the user, a password change, `paymux user reset-2fa` and **Reset 2FA**). If a laptop or a cookie is lost, sign the user out everywhere and change their password. Setting `session_remember_days` to `0` stops new remembered sign-ins at once and makes existing ones follow the ordinary limits.
 
 ## Rotating the master key
 
