@@ -63,6 +63,15 @@ func TestTerminalSubscriptionsNeverLeave(t *testing.T) {
 	}
 }
 
+func TestOnlyEndedSubscriptionsReactivate(t *testing.T) {
+	for _, s := range AllSubscriptionStatuses {
+		to, ok := SubscriptionReactivate(s)
+		if ok != (s == SubEnded) || (ok && to != SubActive) || (!ok && to != s) {
+			t.Errorf("%s reactivates to %s/%v", s, to, ok)
+		}
+	}
+}
+
 func TestMandateTransitions(t *testing.T) {
 	cases := []struct {
 		from MandateStatus
