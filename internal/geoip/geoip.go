@@ -1,40 +1,122 @@
 // Package geoip names the place an IP address is in, from a local MaxMind-format
 // database (GeoLite2 City or DB-IP Lite City). Lookups never leave the host.
+//
+// The file can be replaced while the hub runs (scripts/update-geoip.sh does it
+// weekly): Watch notices the change and loads the new file.
 package geoip
 
 import (
+	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
-// DB is an open location database. A nil *DB answers every lookup with "".
-type DB struct{ r *maxminddb.Reader }
+// DB is a location database file. A nil *DB, or one whose file is missing,
+// answers every lookup with "".
+type DB struct {
+	path string
+	mu   sync.RWMutex
+	r    *maxminddb.Reader
+	mod  time.Time
+	size int64
+}
 
-// Open opens the database at path; an empty path or a missing file is no
-// database (nil, nil).
+// Open opens the database at path. An empty path is no database (nil, nil); a
+// missing file is a DB with nothing loaded yet, which Watch fills in once the
+// file appears. A file that is not a database is an error.
 func Open(path string) (*DB, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
 	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	r, err := maxminddb.Open(path)
-	if err != nil {
+	db := &DB{path: path}
+	if _, err := db.reload(); err != nil {
 		return nil, err
 	}
-	return &DB{r: r}, nil
+	return db, nil
+}
+
+// reload loads the file when it differs from the loaded one (by size and
+// modification time) and reports whether it did. A missing file keeps what is
+// loaded.
+func (db *DB) reload() (bool, error) {
+	st, err := os.Stat(db.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	db.mu.RLock()
+	same := db.r != nil && st.ModTime().Equal(db.mod) && st.Size() == db.size
+	db.mu.RUnlock()
+	if same {
+		return false, nil
+	}
+	r, err := maxminddb.Open(db.path)
+	if err != nil {
+		return false, err
+	}
+	db.mu.Lock()
+	old := db.r
+	db.r, db.mod, db.size = r, st.ModTime(), st.Size()
+	db.mu.Unlock()
+	if old != nil {
+		// Lookups hold the read lock, so none is using old by now.
+		_ = old.Close()
+	}
+	return true, nil
+}
+
+// Watch reloads the file every interval until ctx ends, logging each new load
+// and each failure (the loaded database stays in use after a failure).
+func (db *DB) Watch(ctx context.Context, every time.Duration, log *slog.Logger) {
+	if db == nil {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			switch loaded, err := db.reload(); {
+			case err != nil:
+				log.Warn("geoip: could not load the new database; keeping the current one", "path", db.path, "err", err)
+			case loaded:
+				log.Info("geoip: database loaded", "path", db.path)
+			}
+		}
+	}
+}
+
+// Loaded reports whether a database is in use.
+func (db *DB) Loaded() bool {
+	if db == nil {
+		return false
+	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	return db.r != nil
 }
 
 // Attribution is the credit the database's licence asks for where its
 // locations are shown ("" without a database).
 func (db *DB) Attribution() (text, link string) {
 	if db == nil {
+		return "", ""
+	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.r == nil {
 		return "", ""
 	}
 	t := strings.ToLower(db.r.Metadata.DatabaseType)
@@ -52,7 +134,14 @@ func (db *DB) Close() error {
 	if db == nil {
 		return nil
 	}
-	return db.r.Close()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.r == nil {
+		return nil
+	}
+	err := db.r.Close()
+	db.r = nil
+	return err
 }
 
 type names struct {
@@ -86,18 +175,20 @@ func (db *DB) Locate(ip string) string {
 	if db == nil {
 		return ""
 	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.r == nil {
+		return ""
+	}
 	var rec record
 	if err := db.r.Lookup(a).Decode(&rec); err != nil {
 		return ""
 	}
-	return Join(rec.City.Names.EN, firstRegion(rec), rec.Country.Names.EN)
-}
-
-func firstRegion(rec record) string {
-	if len(rec.Subdivisions) == 0 {
-		return ""
+	region := ""
+	if len(rec.Subdivisions) > 0 {
+		region = rec.Subdivisions[0].Names.EN
 	}
-	return rec.Subdivisions[0].Names.EN
+	return Join(rec.City.Names.EN, region, rec.Country.Names.EN)
 }
 
 // Join lists the non-empty parts, without repeating one (a city named like its

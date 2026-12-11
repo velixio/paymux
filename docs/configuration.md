@@ -118,7 +118,7 @@ Issuer, client ID, and secret must be configured together. Follow the SSO instru
 | Variable | Default | Meaning |
 |---|---|---|
 | `PAYMUX_JS_HOOKS_DIR` | `<data dir>/hooks` | Directory containing optional JavaScript hooks. |
-| `PAYMUX_GEOIP_DB` | `<data dir>/geoip.mmdb` | Optional MaxMind-format city database (DB-IP Lite City or MaxMind GeoLite2 City) used to show where dashboard sessions sign in from. Lookups are local; no address leaves the host. Without the file, locations show as unknown. Paymux reads it at start, so restart after replacing it. |
+| `PAYMUX_GEOIP_DB` | `<data dir>/geoip.mmdb` | Optional MaxMind-format city database (DB-IP Lite City or MaxMind GeoLite2 City) used to show where dashboard sessions sign in from. Lookups are local; no address leaves the host. Without the file, locations show as unknown. `scripts/update-geoip.sh` downloads the free DB-IP Lite City file; run it weekly from cron. Paymux checks the file hourly and loads a new one without a restart. |
 | `PAYMUX_JS_HOOKS_ALLOWED_HOSTS` | Empty | Hosts hook `fetch()` may contact; supports patterns such as `*.example.com`, without scheme, port, or path. |
 
 Read [extension points](extending.md) before enabling hooks. Post-commit hooks cannot make a payment transaction atomic with an external application.
