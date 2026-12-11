@@ -172,6 +172,9 @@ func TestConfigSchemaAndInfo(t *testing.T) {
 	if !ok {
 		t.Fatal("appstore is not registered")
 	}
+	if got.DisplayName != "App Store" || len(got.SubscriptionModes) != 1 || got.SubscriptionModes[0] != connector.ProviderManaged {
+		t.Errorf("DisplayName=%q SubscriptionModes=%v", got.DisplayName, got.SubscriptionModes)
+	}
 	if !got.StoreBilled || !got.MerchantOfRecord {
 		t.Errorf("StoreBilled=%v MerchantOfRecord=%v, want both true", got.StoreBilled, got.MerchantOfRecord)
 	}
@@ -431,7 +434,6 @@ func TestParseMapsEveryNotificationType(t *testing.T) {
 		{"OFFER_REDEEMED", notif{typ: "OFFER_REDEEMED", dataStatus: 1}, "active", &fa, false, nil, nil},
 		{"PRICE_INCREASE", notif{typ: "PRICE_INCREASE", dataStatus: 3}, "past_due", &fa, false, nil, nil},
 		{"RENEWAL_EXTENDED", notif{typ: "RENEWAL_EXTENDED", dataStatus: 1}, "active", &fa, false, nil, nil},
-		{"unknown type", notif{typ: "SOMETHING_NEW"}, "", &fa, false, nil, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -491,6 +493,133 @@ func TestParseMapsEveryNotificationType(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestIgnoredNotificationsReturnNothing(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	for name, n := range map[string]notif{
+		"unknown type":    {typ: "SOMETHING_NEW"},
+		"one time charge": {typ: "ONE_TIME_CHARGE"},
+		"consumable":      {typ: "DID_RENEW", tx: map[string]any{"type": "Consumable"}},
+		"non-consumable":  {typ: "REFUND", tx: map[string]any{"type": "Non-Consumable"}},
+		"non-renewing":    {typ: "SUBSCRIBED", tx: map[string]any{"type": "Non-Renewing Subscription"}},
+		"unknown, no tx":  {typ: "CONSUMPTION_REQUEST", noTx: true},
+	} {
+		req := f.signed(n)
+		if err := f.conn.VerifyWebhook(context.Background(), req); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		notes, err := f.conn.ParseWebhook(context.Background(), req)
+		if err != nil || len(notes) != 0 {
+			t.Errorf("%s: notes=%+v err=%v", name, notes, err)
+		}
+	}
+}
+
+// otherSigned signs a payload with no data object.
+func (f *fixture) otherSigned(p map[string]any) connector.WebhookRequest {
+	body, err := json.Marshal(map[string]string{"signedPayload": f.chain.Sign(f.t, p)})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return connector.WebhookRequest{Body: body}
+}
+
+func TestSummaryAndExternalTokenAreVerifiedAndIgnored(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	ok := map[string]connector.WebhookRequest{
+		"summary": f.otherSigned(map[string]any{"notificationType": "RENEWAL_EXTENSION", "subtype": "SUMMARY", "notificationUUID": "u",
+			"summary": map[string]any{"environment": "Sandbox", "bundleId": testBundle, "appAppleId": testApple}}),
+		"external token": f.otherSigned(map[string]any{"notificationType": "EXTERNAL_PURCHASE_TOKEN", "notificationUUID": "u",
+			"externalPurchaseToken": map[string]any{"bundleId": testBundle, "appAppleId": testApple}}),
+	}
+	for name, req := range ok {
+		if err := f.conn.VerifyWebhook(context.Background(), req); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if notes, err := f.conn.ParseWebhook(context.Background(), req); err != nil || len(notes) != 0 {
+			t.Errorf("%s: notes=%+v err=%v", name, notes, err)
+		}
+	}
+	bad := map[string]connector.WebhookRequest{
+		"summary other bundle": f.otherSigned(map[string]any{"notificationType": "RENEWAL_EXTENSION", "notificationUUID": "u",
+			"summary": map[string]any{"environment": "Sandbox", "bundleId": "com.other"}}),
+		"summary other environment": f.otherSigned(map[string]any{"notificationType": "RENEWAL_EXTENSION", "notificationUUID": "u",
+			"summary": map[string]any{"environment": "Production", "bundleId": testBundle}}),
+		"token other bundle": f.otherSigned(map[string]any{"notificationType": "EXTERNAL_PURCHASE_TOKEN", "notificationUUID": "u",
+			"externalPurchaseToken": map[string]any{"bundleId": "com.other"}}),
+		"nothing":       f.otherSigned(map[string]any{"notificationType": "RENEWAL_EXTENSION", "notificationUUID": "u"}),
+		"TEST, no data": f.otherSigned(map[string]any{"notificationType": "TEST", "notificationUUID": "u"}),
+		"TEST, summary": f.otherSigned(map[string]any{"notificationType": "TEST", "notificationUUID": "u", "summary": map[string]any{"bundleId": testBundle}}),
+	}
+	for name, req := range bad {
+		if err := f.conn.VerifyWebhook(context.Background(), req); !errors.Is(err, connector.ErrInvalidSignature) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTestNotificationChecksBundleAndEnvironment(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	for name, d := range map[string]map[string]any{"bundle": {"bundleId": "com.other"}, "environment": {"environment": "Production"}} {
+		req := f.signed(notif{typ: "TEST", noTx: true, data: d})
+		if err := f.conn.VerifyWebhook(context.Background(), req); !errors.Is(err, connector.ErrInvalidSignature) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestNestedTransactionMustBeForThisApp(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	for name, over := range map[string]map[string]any{"other bundle": {"bundleId": "com.other"}, "no bundle": {"bundleId": nil}} {
+		req := f.signed(notif{typ: "DID_RENEW", tx: over})
+		if err := f.conn.VerifyWebhook(context.Background(), req); !errors.Is(err, connector.ErrInvalidSignature) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestFetchesCheckTheSignedTransaction(t *testing.T) {
+	f := newFixture(t, "Sandbox")
+	ctx := context.Background()
+	sub := func(over map[string]any) error {
+		f.handler = func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"lastTransactions": []any{
+				map[string]any{"status": 1, "originalTransactionId": origTxn, "signedTransactionInfo": f.chain.Sign(t, txPayload(over))}}}}})
+		}
+		_, err := f.conn.FetchSubscription(ctx, connector.SubscriptionRef{ProviderSubscriptionID: origTxn})
+		return err
+	}
+	pay := func(over map[string]any) error {
+		f.handler = func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"signedTransactionInfo": f.chain.Sign(t, txPayload(over))})
+		}
+		_, err := f.conn.FetchPayment(ctx, connector.PaymentRef{ProviderPaymentID: txnID})
+		return err
+	}
+	if err := sub(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := pay(nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, over := range map[string]map[string]any{
+		"other bundle": {"bundleId": "com.other"}, "other environment": {"environment": "Production"}, "no bundle": {"bundleId": nil},
+	} {
+		if sub(over) == nil {
+			t.Errorf("FetchSubscription accepted %s", name)
+		}
+		if pay(over) == nil {
+			t.Errorf("FetchPayment accepted %s", name)
+		}
+	}
+	// The signed ids decide, not the unsigned ones.
+	if err := sub(map[string]any{"originalTransactionId": "9999"}); !errors.Is(err, connector.ErrNotFound) {
+		t.Errorf("signed original id differs: %v", err)
+	}
+	if err := pay(map[string]any{"transactionId": "9999"}); err == nil {
+		t.Error("FetchPayment accepted another transaction")
 	}
 }
 
@@ -554,7 +683,8 @@ func TestFetchSubscriptionUsesStatusAPI(t *testing.T) {
 	}
 	// Missing or forged entries.
 	f.handler = func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"data":[{"lastTransactions":[{"status":1,"originalTransactionId":"zzz","signedTransactionInfo":"a.b.c"}]}]}`))
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"lastTransactions": []any{
+			map[string]any{"status": 1, "originalTransactionId": "zzz", "signedTransactionInfo": f.chain.Sign(t, txPayload(map[string]any{"originalTransactionId": "zzz"}))}}}}})
 	}
 	if _, err := f.conn.FetchSubscription(context.Background(), connector.SubscriptionRef{ProviderSubscriptionID: origTxn}); !errors.Is(err, connector.ErrNotFound) {
 		t.Errorf("no match: %v", err)

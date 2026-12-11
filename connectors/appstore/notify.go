@@ -21,7 +21,20 @@ type notificationPayload struct {
 	Subtype          string `json:"subtype"`
 	NotificationUUID string `json:"notificationUUID"`
 	SignedDate       int64  `json:"signedDate"`
-	Data             *struct {
+	// Summary and ExternalPurchaseToken stand in for Data in the notifications
+	// that are not about one subscription (RENEWAL_EXTENSION/SUMMARY,
+	// EXTERNAL_PURCHASE_TOKEN).
+	Summary *struct {
+		Environment string `json:"environment"`
+		BundleID    string `json:"bundleId"`
+		AppAppleID  int64  `json:"appAppleId"`
+	} `json:"summary"`
+	ExternalPurchaseToken *struct {
+		Environment string `json:"environment"`
+		BundleID    string `json:"bundleId"`
+		AppAppleID  int64  `json:"appAppleId"`
+	} `json:"externalPurchaseToken"`
+	Data *struct {
 		Environment           string `json:"environment"`
 		AppAppleID            int64  `json:"appAppleId"`
 		BundleID              string `json:"bundleId"`
@@ -37,6 +50,7 @@ type txInfo struct {
 	OriginalTransactionID string `json:"originalTransactionId"`
 	BundleID              string `json:"bundleId"`
 	ProductID             string `json:"productId"`
+	Type                  string `json:"type"`
 	PurchaseDate          int64  `json:"purchaseDate"`
 	ExpiresDate           int64  `json:"expiresDate"`
 	RevocationDate        int64  `json:"revocationDate"`
@@ -79,10 +93,25 @@ func (c *Connector) verifyNotification(body []byte) (*verified, error) {
 	}
 	d := v.p.Data
 	if d == nil {
-		if v.p.NotificationType == "TEST" {
-			return v, nil
+		// Summaries and external purchase tokens have no data: they are checked
+		// against the config and then ignored.
+		other := v.p.Summary
+		if other == nil {
+			other = v.p.ExternalPurchaseToken
 		}
-		return nil, invalid(errors.New("notification has no data"))
+		if other == nil || v.p.NotificationType == "TEST" {
+			return nil, invalid(errors.New("notification has no data"))
+		}
+		if other.BundleID != c.cfg.BundleID {
+			return nil, invalid(errors.New("notification is for another app (bundle id)"))
+		}
+		if c.cfg.AppAppleID != 0 && other.AppAppleID != 0 && other.AppAppleID != c.cfg.AppAppleID {
+			return nil, invalid(errors.New("notification is for another app (app apple id)"))
+		}
+		if other.Environment != "" && other.Environment != c.cfg.Environment {
+			return nil, invalid(errors.New("notification is for another environment"))
+		}
+		return v, nil
 	}
 	if d.BundleID != c.cfg.BundleID {
 		return nil, invalid(errors.New("notification is for another app (bundle id)"))
@@ -97,7 +126,7 @@ func (c *Connector) verifyNotification(body []byte) (*verified, error) {
 		if v.tx = new(txInfo); c.verifier.verify(d.SignedTransactionInfo, v.tx) != nil {
 			return nil, invalid(errors.New("signedTransactionInfo is not genuine"))
 		}
-		if v.tx.BundleID != "" && v.tx.BundleID != c.cfg.BundleID {
+		if v.tx.BundleID != c.cfg.BundleID {
 			return nil, invalid(errors.New("transaction is for another app"))
 		}
 	}
@@ -150,11 +179,16 @@ func (c *Connector) ParseWebhook(_ context.Context, req connector.WebhookRequest
 		return nil, err
 	}
 	p := v.p
-	if p.NotificationType == "TEST" {
+	// Types outside the design's table, summaries, tokens and purchases that
+	// are not auto-renewable subscriptions are stored by the hub and ignored.
+	if p.Data == nil || !handledTypes[p.NotificationType] || p.NotificationType == "TEST" {
 		return nil, nil
 	}
 	if v.tx == nil {
 		return nil, errors.New("appstore: notification carries no transaction")
+	}
+	if v.tx.Type != subscriptionType {
+		return nil, nil
 	}
 	raw := p.NotificationType
 	if p.Subtype != "" {
@@ -184,6 +218,28 @@ func (c *Connector) ParseWebhook(_ context.Context, req connector.WebhookRequest
 		}
 	}
 	return []connector.Notification{n}, nil
+}
+
+const subscriptionType = "Auto-Renewable Subscription"
+
+// handledTypes are the notification types of the design's table (section 6)
+// that carry a subscription change.
+var handledTypes = map[string]bool{
+	"SUBSCRIBED": true, "DID_RENEW": true, "DID_FAIL_TO_RENEW": true, "GRACE_PERIOD_EXPIRED": true,
+	"EXPIRED": true, "DID_CHANGE_RENEWAL_STATUS": true, "DID_CHANGE_RENEWAL_PREF": true, "REFUND": true,
+	"REFUND_REVERSED": true, "REVOKE": true, "OFFER_REDEEMED": true, "PRICE_INCREASE": true,
+	"RENEWAL_EXTENDED": true, "TEST": true,
+}
+
+// checkSignedTx checks a transaction Apple signed against the config.
+func (c *Connector) checkSignedTx(tx *txInfo) error {
+	if tx.BundleID != c.cfg.BundleID {
+		return errors.New("appstore: transaction is for another app")
+	}
+	if tx.Environment != c.cfg.Environment {
+		return errors.New("appstore: transaction is for another environment")
+	}
+	return nil
 }
 
 // statusForNotification applies the table of the design (section 6). A
@@ -343,14 +399,21 @@ func (c *Connector) FetchSubscription(ctx context.Context, ref connector.Subscri
 	if err := c.apiGet(ctx, "/inApps/v1/subscriptions/"+url.PathEscape(ref.ProviderSubscriptionID), &resp); err != nil {
 		return connector.SubscriptionSnapshot{}, err
 	}
+	// Entries are chosen by the signed original transaction id; one that does
+	// not verify is skipped, and reported only if nothing else matches.
+	var failed error
 	for _, g := range resp.Data {
 		for _, e := range g.LastTransactions {
-			if e.OriginalTransactionID != ref.ProviderSubscriptionID {
-				continue
-			}
 			tx := new(txInfo)
 			if err := c.verifier.verify(e.SignedTransactionInfo, tx); err != nil {
-				return connector.SubscriptionSnapshot{}, invalid(err)
+				failed = invalid(err)
+				continue
+			}
+			if tx.OriginalTransactionID != ref.ProviderSubscriptionID {
+				continue
+			}
+			if err := c.checkSignedTx(tx); err != nil {
+				return connector.SubscriptionSnapshot{}, err
 			}
 			var ren *renewalInfo
 			if e.SignedRenewalInfo != "" {
@@ -375,6 +438,9 @@ func (c *Connector) FetchSubscription(ctx context.Context, ref connector.Subscri
 			return snapshot(tx, ren, resp.Environment, status, strconv.Itoa(e.Status), reason)
 		}
 	}
+	if failed != nil {
+		return connector.SubscriptionSnapshot{}, failed
+	}
 	return connector.SubscriptionSnapshot{}, fmt.Errorf("%w: no subscription %s", connector.ErrNotFound, ref.ProviderSubscriptionID)
 }
 
@@ -392,6 +458,12 @@ func (c *Connector) FetchPayment(ctx context.Context, ref connector.PaymentRef) 
 	tx := new(txInfo)
 	if err := c.verifier.verify(resp.SignedTransactionInfo, tx); err != nil {
 		return connector.PaymentSnapshot{}, invalid(err)
+	}
+	if tx.TransactionID != ref.ProviderPaymentID {
+		return connector.PaymentSnapshot{}, errors.New("appstore: Apple answered with another transaction")
+	}
+	if err := c.checkSignedTx(tx); err != nil {
+		return connector.PaymentSnapshot{}, err
 	}
 	amount, err := toMinor(tx.Price, tx.Currency)
 	if err != nil {

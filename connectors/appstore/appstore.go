@@ -53,7 +53,7 @@ var notificationTypes = []string{
 
 var info = connector.Info{
 	Version:           "0.1.0",
-	DisplayName:       "Apple App Store",
+	DisplayName:       "App Store",
 	Capabilities:      []connector.Capability{connector.CapSubscriptionManager},
 	WebhookEvents:     notificationTypes,
 	ConfigSchema:      json.RawMessage(configSchema),
