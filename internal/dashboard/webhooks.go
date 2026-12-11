@@ -43,7 +43,7 @@ func (d *Dashboard) webhookPanel(r *http.Request, s *session, app store.App, lis
 	}
 	p := &webhookPanel{AppID: app.ID, Name: app.Name, CSRF: s.csrf(), Mode: mode, Path: listURL,
 		EditBase: listURL + sep + "endpoint=", BackURL: listURL, ShowDeliveries: appWide,
-		CanEndpoints: s.can(authz.SettingsWrite), CanReplay: s.can(authz.WebhookReplay), EventChoices: webhookEventChoices(nil)}
+		CanEndpoints: s.can(authz.WebhookManage), CanReplay: s.can(authz.WebhookReplay), EventChoices: webhookEventChoices(nil)}
 	eps, err := d.o.Outbound.ListEndpoints(ctx, app.ID)
 	if err != nil {
 		return nil, err
@@ -103,11 +103,18 @@ func (d *Dashboard) webhookPanel(r *http.Request, s *session, app store.App, lis
 	return p, nil
 }
 
-// webhooksPage is the restricted user's replacement for the app page: the
-// webhooks of each app they may see. Everyone else manages webhooks on the app
-// page, so they are sent there.
+// webhooksHome reports whether the session manages webhooks on the Webhooks
+// page rather than on the app page: restricted users, who cannot open the app
+// page, and developers, who may change webhooks but no other app setting.
+func (s *session) webhooksHome() bool {
+	return s.Scoped || s.can(authz.WebhookManage) && !s.can(authz.SettingsWrite)
+}
+
+// webhooksPage is the webhooks of each app the session may see, for the users
+// webhooksHome picks. Everyone else manages webhooks on the app page, so they
+// are sent there.
 func (d *Dashboard) webhooksPage(w http.ResponseWriter, r *http.Request, s *session) {
-	if !s.Scoped {
+	if !s.webhooksHome() {
 		http.Redirect(w, r, prefix+"/apps", http.StatusSeeOther)
 		return
 	}
@@ -146,9 +153,9 @@ func (d *Dashboard) renderWebhooks(w http.ResponseWriter, r *http.Request, s *se
 }
 
 // endpointDone answers a finished endpoint change: the app page's webhooks tab,
-// or for a restricted user the Webhooks page. edit is an endpoint to open.
+// or for webhooksHome users the Webhooks page. edit is an endpoint to open.
 func (d *Dashboard) endpointDone(w http.ResponseWriter, r *http.Request, s *session, app store.App, edit string) {
-	if s.Scoped {
+	if s.webhooksHome() {
 		u := webhooksPath
 		if edit != "" {
 			u += "?app=" + app.ID + "&endpoint=" + edit
@@ -166,7 +173,7 @@ func (d *Dashboard) endpointDone(w http.ResponseWriter, r *http.Request, s *sess
 // endpointPage re-renders the page an endpoint form came from, with a message
 // or a one-time secret.
 func (d *Dashboard) endpointPage(w http.ResponseWriter, r *http.Request, s *session, app store.App, status int, errMsg string, reveal *secretReveal) {
-	if s.Scoped {
+	if s.webhooksHome() {
 		d.renderWebhooks(w, r, s, status, errMsg, reveal)
 		return
 	}

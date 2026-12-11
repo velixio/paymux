@@ -9,6 +9,7 @@ The navigation groups payment operations, billing, integration configuration, an
 | Built-in role | Intended access |
 |---|---|
 | Viewer | Read payment and refund records and settings. |
+| Developer | Viewer access plus webhook endpoints: add an endpoint, choose its events, change its URL, rotate its signing secret, disable or delete it, and replay deliveries. No refunds, keys or other settings. Developers manage webhooks on the **Webhooks** page. |
 | Operator | Viewer access plus operational actions such as payment cancellation, refunds, dispute handling, replay, and invoice reissue. |
 | Admin | Configuration, app/key/provider management, payouts, users, roles, and audit access. |
 

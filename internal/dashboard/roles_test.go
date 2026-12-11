@@ -30,7 +30,7 @@ func TestAdminCreatesAndAssignsCustomRoles(t *testing.T) {
 
 		// The built-in roles are listed (seeded by bootstrap) and cannot be touched.
 		_, body := e.get(e.c, "/dashboard/roles")
-		for _, want := range []string{"admin", "operator", "viewer", "built-in", "New role"} {
+		for _, want := range []string{"admin", "operator", "developer", "viewer", "built-in", "New role"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("roles page lacks %q", want)
 			}
@@ -51,7 +51,7 @@ func TestAdminCreatesAndAssignsCustomRoles(t *testing.T) {
 				t.Errorf("%s: %d", name, r.StatusCode)
 			}
 		}
-		if rows, _ := db.ListRoles(ctx); len(rows) != 3 {
+		if rows, _ := db.ListRoles(ctx); len(rows) != len(store.BuiltinRoleNames) {
 			t.Errorf("a rejected role was stored: %+v", rows)
 		}
 
@@ -172,7 +172,7 @@ func TestNonAdminsCannotManageRoles(t *testing.T) {
 				t.Errorf("%s: create %d", role, r.StatusCode)
 			}
 		}
-		if rows, _ := db.ListRoles(ctx); len(rows) != 3 {
+		if rows, _ := db.ListRoles(ctx); len(rows) != len(store.BuiltinRoleNames) {
 			t.Errorf("roles = %+v", rows)
 		}
 	})

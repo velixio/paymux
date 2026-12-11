@@ -17,9 +17,10 @@ import (
 
 // The built-in roles. Custom roles live in the roles table.
 const (
-	RoleViewer   = "viewer"
-	RoleOperator = "operator"
-	RoleAdmin    = "admin"
+	RoleViewer    = "viewer"
+	RoleOperator  = "operator"
+	RoleDeveloper = "developer"
+	RoleAdmin     = "admin"
 )
 
 // ErrInvalid marks a rejected user input (bad email, role, weak password,

@@ -898,7 +898,7 @@ func (d *Dashboard) shell(r *http.Request, s *session, active, title string) vie
 	v := view{Title: title, Nav: navItems, Active: active, User: &u, CSRF: s.csrf(), Self: u.ID,
 		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead), Scoped: s.Scoped}
 	v.Nav = slices.DeleteFunc(slices.Clone(navItems), func(n navItem) bool {
-		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || !s.Scoped && n.Key == "webhooks" || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
+		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || !s.webhooksHome() && n.Key == "webhooks" || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
 	if !s.Scoped {
 		v.AlertsOpen, v.AlertsCritical = d.alertCounts(r)

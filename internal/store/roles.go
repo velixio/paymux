@@ -21,7 +21,7 @@ var (
 
 // BuiltinRoleNames are the roles defined in code. They are always valid for a
 // user, whether or not their rows have been listed in the roles table yet.
-var BuiltinRoleNames = []string{"admin", "operator", "viewer"}
+var BuiltinRoleNames = []string{"admin", "operator", "developer", "viewer"}
 
 // RoleRow is a row of roles: a name and the authz actions it grants.
 type RoleRow struct {

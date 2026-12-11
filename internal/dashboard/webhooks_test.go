@@ -145,3 +145,74 @@ func TestUnscopedUsersKeepAppPageAndGetNoWebhooksPage(t *testing.T) {
 		has(t, body, "Signing secret for https://a.example.com/new", "whsec_", `href="/dashboard/apps"`)
 	})
 }
+
+func TestDeveloperManagesWebhooksAndNothingElse(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a := e.seedApp("alpha")
+		ep, _, err := e.out.CreateEndpoint(ctx, outbound.CreateEndpointInput{AppID: a.ID, URL: "https://a.example.com/hook", Mode: "live"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev := e.roleClient("developer")
+		e.setMode(dev, "live")
+
+		nav := e.pageOK(dev, "/dashboard/overview")
+		has(t, nav, `href="/dashboard/webhooks"`)
+		page := e.pageOK(dev, "/dashboard/webhooks")
+		has(t, page, "Alpha", "https://a.example.com/hook", "Add endpoint", "payment.succeeded")
+		tok := csrfOf(t, page)
+
+		// Subscribe a new endpoint to chosen events: the secret is shown once.
+		r, body := e.post(dev, "/dashboard/apps/"+a.ID+"/endpoints", url.Values{"csrf": {tok}, "url": {"https://a.example.com/new"},
+			"event_scope": {"selected"}, "events": {"payment.succeeded", "payment.failed"}})
+		if r.StatusCode != 200 {
+			t.Fatalf("developer create = %d\n%s", r.StatusCode, body)
+		}
+		has(t, body, "Signing secret for https://a.example.com/new", "revealed-secret")
+		if got := countOf(t, db, "SELECT COUNT(*) FROM webhook_endpoints WHERE app_id = ? AND url = ?", a.ID, "https://a.example.com/new"); got != 1 {
+			t.Errorf("created endpoints = %d, want 1", got)
+		}
+
+		// Change the events, rotate the secret, disable and delete.
+		base := "/dashboard/apps/" + a.ID + "/endpoints/" + ep.ID
+		r, _ = e.post(dev, base, url.Values{"csrf": {tok}, "url": {"https://a.example.com/hook"}, "event_scope": {"selected"}, "events": {"refund.succeeded"}, "enabled": {"1"}})
+		if r.StatusCode != 303 || !strings.HasPrefix(r.Header.Get("Location"), "/dashboard/webhooks") {
+			t.Errorf("developer update = %d %s", r.StatusCode, r.Header.Get("Location"))
+		}
+		has(t, e.pageOK(dev, "/dashboard/webhooks"), "refund.succeeded")
+		if r, _ = e.post(dev, base+"/secret", url.Values{"csrf": {tok}}); r.StatusCode != 200 {
+			t.Errorf("developer rotate = %d", r.StatusCode)
+		}
+		if r, _ = e.post(dev, base+"/disable", url.Values{"csrf": {tok}}); r.StatusCode != 303 || r.Header.Get("Location") != "/dashboard/webhooks" {
+			t.Errorf("developer disable = %d %s", r.StatusCode, r.Header.Get("Location"))
+		}
+		if r, _ = e.post(dev, base+"/delete", url.Values{"csrf": {tok}, "confirm": {"delete"}}); r.StatusCode != 303 {
+			t.Errorf("developer delete = %d", r.StatusCode)
+		}
+
+		// No other setting, key, provider, app or user change.
+		for _, p := range []string{"/dashboard/apps/" + a.ID + "/keys", "/dashboard/apps/" + a.ID + "/branding", "/dashboard/apps/" + a.ID + "/providers",
+			"/dashboard/apps/" + a.ID + "/settings/x", "/dashboard/apps", "/dashboard/users", "/dashboard/roles"} {
+			if r, _ := e.post(dev, p, url.Values{"csrf": {tok}}); r.StatusCode != 403 {
+				t.Errorf("developer POST %s = %d, want 403", p, r.StatusCode)
+			}
+		}
+	})
+}
+
+func TestOperatorAndViewerCannotChangeWebhookEndpoints(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		a := e.seedApp("alpha")
+		for _, role := range []string{"operator", "viewer"} {
+			c := e.roleClient(role)
+			e.setMode(c, "live")
+			tok := e.authedCSRF(c)
+			if r, _ := e.post(c, "/dashboard/apps/"+a.ID+"/endpoints", url.Values{"csrf": {tok}, "url": {"https://a.example.com/x"}, "event_scope": {"all"}}); r.StatusCode != 403 {
+				t.Errorf("%s create = %d, want 403", role, r.StatusCode)
+			}
+			lacks(t, e.pageOK(c, "/dashboard/overview"), `href="/dashboard/webhooks"`)
+		}
+	})
+}
