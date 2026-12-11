@@ -2,35 +2,33 @@
 {{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
-<h1>Users</h1>
+<div class="users-head"><h1>Users</h1><span class="pill pill-neutral">{{len .Users}}</span></div>
 {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{if .EnrolCode}}<div class="notice" role="status" data-once>
-<p>Enrolment code for {{.EnrolFor}}. It is shown only now; give it to them with the password. They need it to set up two-factor sign-in at their first login, and it works once, for 7 days.</p>
+<p>Enrolment code for {{.EnrolFor}}. It is shown only now; give it to them with the password. At their first sign-in they enter it, then scan a QR code with an authenticator app. It works once, for 7 days.</p>
 <p><code id="enrolment-code">{{.EnrolCode}}</code></p>
 </div>{{end}}
-<div class="table-scroll"><table class="grid">
-<thead><tr><th>Email</th><th>Role</th><th>Apps</th><th>Status</th><th>2FA</th><th>Created</th>{{if .CanManage}}<th>Sessions</th><th></th>{{end}}</tr></thead>
-<tbody>
-{{range .Users}}<tr>
-<td>{{.Email}}{{if .IsSelf}} <span class="muted">(you)</span>{{end}}</td>
-<td>{{.Role}}</td>
-<td>{{.AppNames}}</td>
-<td>{{if .Disabled}}disabled{{else}}active{{end}}</td>
-<td>{{if .Enrolled}}enrolled{{else}}pending{{end}}</td>
-<td>{{.Created}}</td>
-{{if $.CanManage}}<td>{{if .Sessions}}<a href="/dashboard/users/{{.ID}}#sessions">{{.Sessions}} active</a>{{else}}<span class="muted">none</span>{{end}}</td><td><a href="/dashboard/users/{{.ID}}">Manage</a></td>{{end}}
-</tr>{{end}}
-</tbody>
-</table></div>
-{{if .CanManage}}
-<h3>Add a user</h3>
-<form method="post" action="/dashboard/users" class="stack">
+{{if .CanManage}}<form method="post" action="/dashboard/users" class="add-user">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+<strong class="add-user-title">Add a user</strong>
 <input class="field" name="email" type="email" placeholder="Email" required aria-label="Email">
 <select class="field" name="role" aria-label="Role">{{range .Roles}}<option value="{{.}}"{{if eq . "viewer"}} selected{{end}}>{{.}}</option>{{end}}</select>
 <input class="field" name="password" type="password" placeholder="Initial password (12+ characters)" autocomplete="new-password" minlength="12" required aria-label="Initial password (12+ characters)">
 <button class="btn" type="submit">Create user</button>
-</form>
-{{end}}
+</form>{{end}}
+<div class="table-scroll"><table class="grid users-table">
+<thead><tr><th>User</th><th>Role</th><th>Apps</th><th>Status</th>{{if .CanManage}}<th>Sessions</th>{{end}}<th>Created</th>{{if .CanManage}}<th></th>{{end}}</tr></thead>
+<tbody>
+{{range .Users}}<tr>
+<td><span class="user-cell"><span class="user-avatar sm" aria-hidden="true">{{.Initial}}</span><span>{{.Email}}{{if .IsSelf}} <span class="muted">(you)</span>{{end}}</span></span></td>
+<td><span class="pill pill-neutral">{{.Role}}</span></td>
+<td class="users-apps">{{.AppNames}}</td>
+<td><span class="user-state"><span class="pill {{if .Disabled}}pill-bad{{else}}pill-ok{{end}}">{{if .Disabled}}Disabled{{else}}Active{{end}}</span>{{if not .Enrolled}}<span class="pill pill-warn">2FA not set up</span>{{end}}</span></td>
+{{if $.CanManage}}<td>{{if .Sessions}}<a href="/dashboard/users/{{.ID}}#sessions">{{.Sessions}} active</a>{{else}}<span class="muted">none</span>{{end}}</td>{{end}}
+<td class="users-created">{{.Created}}</td>
+{{if $.CanManage}}<td class="users-action"><a class="manage-link" href="/dashboard/users/{{.ID}}">Manage</a></td>{{end}}
+</tr>{{end}}
+</tbody>
+</table></div>
 {{template "dash_close" .}}{{end}}

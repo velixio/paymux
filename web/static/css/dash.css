@@ -3684,3 +3684,96 @@ button.risk-close {
 .user-grid .role-row [data-slot="native-select"] {
   width: 100%;
 }
+
+/* Users list: header with count, one-line add form, compact table. */
+.users-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.users-head h1 {
+  margin: 0;
+}
+.add-user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+  background: var(--card, var(--surface));
+}
+.add-user .add-user-title {
+  flex: 0 0 auto;
+  margin-right: 4px;
+  font-size: 0.875rem;
+}
+.add-user > .field,
+.add-user > [data-slot="native-select-wrapper"] {
+  flex: 1 1 160px;
+  width: auto;
+  margin: 0;
+}
+.add-user > [data-slot="native-select-wrapper"] {
+  flex: 0 1 140px;
+}
+.add-user > [data-slot="native-select-wrapper"] select {
+  width: 100%;
+}
+.add-user > button {
+  flex: 0 0 auto;
+}
+.users-table td {
+  vertical-align: middle;
+}
+.user-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.user-avatar.sm {
+  width: 28px;
+  height: 28px;
+  font-size: 0.8125rem;
+}
+.user-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.users-apps {
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+.users-created {
+  white-space: nowrap;
+  color: var(--muted-foreground, inherit);
+}
+.users-action {
+  text-align: right;
+}
+.users-action .manage-link {
+  display: inline-block;
+  padding: 5px 12px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--foreground, inherit);
+  text-decoration: none;
+}
+.users-action .manage-link:hover {
+  background: var(--muted, var(--color-nav));
+}
+@media (max-width: 640px) {
+  .add-user > .field,
+  .add-user > [data-slot="native-select-wrapper"] {
+    flex: 1 1 100%;
+  }
+  .add-user > button {
+    flex: 1 1 100%;
+  }
+}
