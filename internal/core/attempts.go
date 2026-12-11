@@ -529,6 +529,10 @@ func (s *Service) applyPaymentTransition(ctx context.Context, tx store.Tx, p *st
 	ev state.PaymentEvent, po state.PaymentOutcome, snap Snapshot, now time.Time, alerts *[]notify.Alert) error {
 	from := p.Status
 	p.Status = string(po.Next)
+	// The attempt row is written after this event, so carry its provider id here.
+	if snap.ProviderPaymentID != "" && (p.ProviderPaymentID == "" || ev == state.EvSucceeded || ev == state.EvSucceededMismatch) {
+		p.ProviderPaymentID = snap.ProviderPaymentID
+	}
 	if ev == state.EvSucceeded || ev == state.EvSucceededMismatch {
 		p.AmountReceived = snap.Amount
 	}

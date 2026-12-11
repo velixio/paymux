@@ -358,6 +358,7 @@ func snapshot(tx *txInfo, ren *renewalInfo, env, status, raw, endReason string) 
 	}
 	d := map[string]string{
 		"original_transaction_id": tx.OriginalTransactionID,
+		"transaction_id":          tx.TransactionID,
 		"product_id":              tx.ProductID,
 		"environment":             env,
 	}

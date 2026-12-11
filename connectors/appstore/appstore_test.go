@@ -480,7 +480,7 @@ func TestParseMapsEveryNotificationType(t *testing.T) {
 			if s.CurrentPeriodStart != ms(testNow) || s.CurrentPeriodEnd != ms(testNow.AddDate(0, 1, 0)) {
 				t.Errorf("period %d-%d", s.CurrentPeriodStart, s.CurrentPeriodEnd)
 			}
-			for k, v := range map[string]string{"original_transaction_id": origTxn, "product_id": "pro.monthly", "environment": "Sandbox"} {
+			for k, v := range map[string]string{"original_transaction_id": origTxn, "transaction_id": txnID, "product_id": "pro.monthly", "environment": "Sandbox"} {
 				if s.Details[k] != v {
 					t.Errorf("details[%s] = %q, want %q", k, s.Details[k], v)
 				}
@@ -688,7 +688,7 @@ func TestFetchSubscriptionUsesStatusAPI(t *testing.T) {
 		if s.Status != tc.want || s.RawStatus != itoa(int64(tc.status)) || s.ProviderSubscriptionID != origTxn || s.Amount != 999 {
 			t.Errorf("status %d: %+v", tc.status, s)
 		}
-		if s.Details["end_reason"] != tc.reason || s.Details["grace_until"] != tc.grace {
+		if s.Details["end_reason"] != tc.reason || s.Details["grace_until"] != tc.grace || s.Details["transaction_id"] != txnID {
 			t.Errorf("status %d details %v", tc.status, s.Details)
 		}
 	}

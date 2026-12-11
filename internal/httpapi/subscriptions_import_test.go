@@ -34,7 +34,7 @@ func (storeFake) ImportTransaction(_ context.Context, signed string) (connector.
 	return connector.ImportedTransaction{AccountToken: "TOKEN-1", Interval: "month", IntervalCount: 1, ProductID: "pro.monthly",
 		Subscription: connector.SubscriptionSnapshot{ProviderSubscriptionID: "orig-1", Status: "active", Amount: 999, Currency: "USD",
 			CurrentPeriodStart: start.UnixMilli(), CurrentPeriodEnd: start.AddDate(0, 1, 0).UnixMilli(),
-			Details: map[string]string{"product_id": "pro.monthly"}}}, nil
+			Details: map[string]string{"product_id": "pro.monthly", "transaction_id": "2000000000001"}}}, nil
 }
 
 func (storeFake) FetchSubscription(context.Context, connector.SubscriptionRef) (connector.SubscriptionSnapshot, error) {
@@ -76,7 +76,7 @@ func TestImportEndpoint(t *testing.T) {
 		id := sub["id"].(string)
 		info, _ := sub["provider_info"].(map[string]any)
 		if sub["object"] != "subscription" || sub["status"] != "active" || sub["billing_mode"] != "provider_managed" || sub["amount"] != float64(999) ||
-			sub["interval"] != "month" || info["app_account_token"] != "TOKEN-1" || sub["checkout_url"] != nil {
+			sub["interval"] != "month" || info["app_account_token"] != "TOKEN-1" || info["transaction_id"] != "2000000000001" || sub["checkout_url"] != nil {
 			t.Fatalf("subscription %v", sub)
 		}
 		if strings.Contains(string(r.raw), "tx-ok") {

@@ -52,6 +52,9 @@ type Payment struct {
 	ExpiresAt                                    time.Time
 	Version                                      int64
 	Flags                                        []string
+	// ProviderPaymentID is the provider's id for the payment's succeeded (else
+	// latest) attempt. Derived from payment_attempts when loaded, never stored.
+	ProviderPaymentID string
 	// CaptureBy is when the provider captures or drops a held authorization
 	// on its own (unix ms); 0 when not held or no time is known.
 	CaptureBy int64
@@ -74,7 +77,10 @@ func (p Payment) HasFlag(f string) bool {
 
 const paymentCols = `id, org_id, app_id, mode, kind, COALESCE(subscription_id,''), amount, currency, amount_received,
 	amount_refunded, status, COALESCE(order_ref,''), COALESCE(description,''), COALESCE(customer_id,''), metadata,
-	COALESCE(return_url,''), client_secret_hash, expires_at, version, flags, allowed_connectors, country, capture_by, created_at, updated_at`
+	COALESCE(return_url,''), client_secret_hash, expires_at, version, flags, allowed_connectors, country, capture_by, created_at, updated_at,
+	COALESCE((SELECT a.provider_payment_id FROM payment_attempts a WHERE a.payment_id = payments.id
+		AND a.provider_payment_id IS NOT NULL AND a.duplicate = 0
+		ORDER BY CASE WHEN a.status = 'captured' THEN 0 ELSE 1 END, a.created_at DESC, a.id DESC LIMIT 1), '')`
 
 func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var p Payment
@@ -82,7 +88,7 @@ func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var exp, created, updated int64
 	err := row.Scan(&p.ID, &p.OrgID, &p.AppID, &p.Mode, &p.Kind, &p.SubscriptionID, &p.Amount, &p.Currency,
 		&p.AmountReceived, &p.AmountRefunded, &p.Status, &p.OrderRef, &p.Description, &p.CustomerID, &meta,
-		&p.ReturnURL, &p.ClientSecretHash, &exp, &p.Version, &flags, &allowed, &p.Country, &p.CaptureBy, &created, &updated)
+		&p.ReturnURL, &p.ClientSecretHash, &exp, &p.Version, &flags, &allowed, &p.Country, &p.CaptureBy, &created, &updated, &p.ProviderPaymentID)
 	if err != nil {
 		return Payment{}, notFound(err)
 	}

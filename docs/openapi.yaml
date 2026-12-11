@@ -1231,6 +1231,8 @@ components:
         livemode: { type: boolean, description: "false for an object of test mode, true for a live one" }
         status: { $ref: "#/components/schemas/PaymentStatus" }
         kind: { type: string, enum: [one_time, renewal, mandate_setup] }
+        subscription_id: { type: string, description: The subscription this payment belongs to. Absent when it is not a subscription payment. }
+        provider_payment_id: { type: string, description: "The provider's id for the payment's succeeded (or latest) attempt. For the App Store it is the Apple transactionId. Absent until the provider reports one." }
         amount: { type: integer }
         currency: { type: string }
         amount_received: { type: integer }

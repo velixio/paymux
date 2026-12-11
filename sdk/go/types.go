@@ -103,6 +103,8 @@ type Payment struct {
 	LiveMode          bool              `json:"livemode"`
 	Status            PaymentStatus     `json:"status"`
 	Kind              string            `json:"kind"`
+	SubscriptionID    string            `json:"subscription_id,omitempty"`
+	ProviderPaymentID string            `json:"provider_payment_id,omitempty"`
 	Amount            int64             `json:"amount"`
 	Currency          string            `json:"currency"`
 	AmountReceived    int64             `json:"amount_received"`

@@ -34,7 +34,7 @@ func TestImportTransaction(t *testing.T) {
 		t.Errorf("imported %+v", got)
 	}
 	s := got.Subscription
-	if s.ProviderSubscriptionID != origTxn || s.Status != "active" || s.Amount != 999 || s.Currency != "USD" || s.Details["app_account_token"] != importToken {
+	if s.ProviderSubscriptionID != origTxn || s.Status != "active" || s.Amount != 999 || s.Currency != "USD" || s.Details["app_account_token"] != importToken || s.Details["transaction_id"] != txnID {
 		t.Errorf("subscription %+v", s)
 	}
 	if p := got.Payment; p.ProviderPaymentID != txnID || p.SubscriptionID != origTxn || p.Amount != 999 || p.Status != connector.PaymentSucceeded {
