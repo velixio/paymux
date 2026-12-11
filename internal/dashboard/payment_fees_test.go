@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,4 +128,40 @@ func TestFeesInAnotherCurrencyStillShow(t *testing.T) {
 	if m.Net != "" || m.FeeNote != "Itemized by the provider, in USD" {
 		t.Errorf("money = %+v", m)
 	}
+}
+
+// Paddle refunds the buyer in full and keeps its fee: the fee job stores one
+// payment fee line (the refund gives none back) and the payment shows the fee
+// and a net that is the loss.
+func TestPaddleKeptFeeShowsAsNegativeNet(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		f := e.detailFixture()
+		at := e.clk.Now().UnixMilli()
+		conn := &feeConn{lines: map[string][]connector.FeeLine{"pay_RZP_OK": {
+			{Kind: connector.FeePayment, Code: "paddle_fee", Label: "Paddle fee", Amount: 5500, Currency: "INR", SourceID: "pay_RZP_OK", At: at}}}}
+		svc := fees.New(fees.Options{DB: db, Conns: feeConns{conn}, Now: e.clk.Now})
+		if n, err := svc.Sync(ctx); err != nil || n != 1 {
+			t.Fatalf("Sync = %d, %v", n, err)
+		}
+		var lines []store.PaymentFee
+		if err := db.Read(ctx, func(q store.Querier) (err error) { lines, err = store.ListPaymentFeeLines(ctx, q, f.pay.ID); return }); err != nil {
+			t.Fatal(err)
+		}
+		if len(lines) != 1 || lines[0].Amount != 5500 {
+			t.Fatalf("lines = %+v", lines)
+		}
+		d := &Dashboard{}
+		refunded := store.Payment{Amount: 10000, AmountReceived: 10000, AmountRefunded: 10000, Currency: "INR"}
+		m := d.paymentMoney(refunded, nil, lines, nil)
+		if len(m.FeeGroups) != 1 || m.FeeGroups[0].Total != "-55.00 INR" || m.Net != "-55.00 INR" || !m.NetNegative {
+			t.Errorf("full refund money = %+v", m)
+		}
+		// Partial refund of 40.00: 15.00 of the fee comes back, so 40.00 is kept.
+		part := append(slices.Clone(lines), store.PaymentFee{Kind: "refund", Code: "paddle_fee_returned", Amount: -1500, Currency: "INR"})
+		m = d.paymentMoney(store.Payment{Amount: 10000, AmountReceived: 10000, AmountRefunded: 4000, Currency: "INR"}, nil, part, nil)
+		if m.Net != "20.00 INR" || m.NetNegative {
+			t.Errorf("partial refund money = %+v", m)
+		}
+	})
 }
