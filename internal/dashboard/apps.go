@@ -49,8 +49,44 @@ type eventChoice struct {
 	Selected bool
 }
 
+// eventChoices is the webhook event picker's list; Groups splits it by object
+// for the form.
+type eventChoices []eventChoice
+
+type eventGroup struct {
+	Label  string
+	Events []eventChoice
+}
+
+var eventGroupLabels = map[string]string{
+	"payment": "Payments", "refund": "Refunds", "dispute": "Disputes", "subscription": "Subscriptions",
+	"mandate": "Mandates", "invoice": "Invoices", "credit_note": "Invoices", "payment_link": "Payment links", "payout": "Payouts",
+}
+
+// Groups puts the choices under their object's heading, in first-seen order;
+// an unknown object goes under Other.
+func (c eventChoices) Groups() []eventGroup {
+	var out []eventGroup
+	at := map[string]int{}
+	for _, ch := range c {
+		obj, _, _ := strings.Cut(ch.Name, ".")
+		label := eventGroupLabels[obj]
+		if label == "" {
+			label = "Other"
+		}
+		i, ok := at[label]
+		if !ok {
+			i = len(out)
+			at[label] = i
+			out = append(out, eventGroup{Label: label})
+		}
+		out[i].Events = append(out[i].Events, ch)
+	}
+	return out
+}
+
 type endpointRow struct {
-	EventChoices          []eventChoice
+	EventChoices          eventChoices
 	AllEvents             bool
 	ID, URL, Events, Mode string
 	Enabled               bool
@@ -900,7 +936,7 @@ func endpointFormEvents(r *http.Request) []string {
 	return endpointEventTypes(strings.Join(r.PostForm["events"], ","))
 }
 
-func webhookEventChoices(selected []string) []eventChoice {
+func webhookEventChoices(selected []string) eventChoices {
 	names := []string{
 		"payment.created", "payment.requires_action", "payment.processing", "payment.succeeded", "payment.failed", "payment.canceled", "payment.expired", "payment.needs_review", "payment.duplicate_refunded",
 		"refund.created", "refund.succeeded", "refund.failed",

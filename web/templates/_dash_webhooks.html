@@ -10,9 +10,8 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input class="field" name="url" type="url" autocomplete="off" placeholder="https://example.com/webhooks" required aria-label="https://example.com/webhooks">
 <input type="hidden" name="mode" value="{{$.Mode}}"><p class="muted">Receives <strong>{{$.Mode}}</strong> events only.</p>
-<fieldset><legend>Events to send</legend>
-<label><input type="radio" name="event_scope" value="all" checked> All events</label>
-<label><input type="radio" name="event_scope" value="selected"> Selected events</label>
+<fieldset class="event-scope"><legend>Events to send</legend>
+{{template "webhook_event_scope" true}}
 {{template "webhook_event_choices" .EventChoices}}
 </fieldset>
 <input class="field" name="signing_secret" type="password" autocomplete="new-password" placeholder="Signing secret, whsec_... (blank = generate one)" aria-label="Signing secret (blank = generate one)">
@@ -23,9 +22,8 @@
 <form method="post" action="/dashboard/apps/{{$.AppID}}/endpoints/{{.ID}}" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>Endpoint URL<input class="field" name="url" type="url" autocomplete="off" value="{{.URL}}" required></label>
-<fieldset><legend>Events to send</legend>
-<label><input type="radio" name="event_scope" value="all"{{if .AllEvents}} checked{{end}}> All events</label>
-<label><input type="radio" name="event_scope" value="selected"{{if not .AllEvents}} checked{{end}}> Selected events</label>
+<fieldset class="event-scope"><legend>Events to send</legend>
+{{template "webhook_event_scope" .AllEvents}}
 {{template "webhook_event_choices" .EventChoices}}
 </fieldset>
 <label><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}> Enabled</label>
@@ -60,9 +58,12 @@
 {{end}}
 {{end}}
 
-{{define "webhook_event_choices"}}
-<details><summary>Choose individual events</summary>
-<p class="muted">Choose Selected events above to send only the checked events. All events includes future event types.</p>
-<div class="stack">{{range .}}<label><input type="checkbox" name="events" value="{{.Name}}"{{if .Selected}} checked{{end}}> {{.Name}}</label>{{end}}</div>
-</details>
-{{end}}
+{{define "webhook_event_scope"}}<div class="event-scope-options">
+<label class="event-scope-option"><input type="radio" name="event_scope" value="all"{{if .}} checked{{end}}><span><strong>All events</strong><small>Every event, including types added later.</small></span></label>
+<label class="event-scope-option"><input type="radio" name="event_scope" value="selected"{{if not .}} checked{{end}}><span><strong>Selected events</strong><small>Only the events you tick.</small></span></label>
+</div>{{end}}
+
+{{define "webhook_event_choices"}}<div class="event-picker">
+{{range .Groups}}<div class="event-group"><p class="event-group-title">{{.Label}}</p>
+<div class="event-grid">{{range .Events}}<label class="event-option"><input type="checkbox" name="events" value="{{.Name}}"{{if .Selected}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div></div>
+{{end}}</div>{{end}}

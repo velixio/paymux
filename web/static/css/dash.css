@@ -3096,3 +3096,78 @@ button.risk-close {
 .pt-hchip.card-country-warn {
   color: var(--pt-warn);
 }
+
+/* Webhook event picker: two option cards, and the grouped event list shown
+   only while "Selected events" is chosen (no script needed). */
+.event-scope .event-scope-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 6px 0 4px;
+}
+.event-scope .event-scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 8px;
+  cursor: pointer;
+}
+.event-scope .event-scope-option:has(input:checked) {
+  border-color: var(--primary, var(--color-accent, currentColor));
+  box-shadow: 0 0 0 1px var(--primary, var(--color-accent, currentColor));
+}
+.event-scope .event-scope-option input {
+  margin-top: 3px;
+  flex: none;
+}
+.event-scope .event-scope-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.event-scope .event-scope-option small {
+  color: var(--muted-foreground, inherit);
+  opacity: 0.85;
+}
+.event-scope:not(:has(input[name="event_scope"][value="selected"]:checked)) .event-picker {
+  display: none;
+}
+.event-scope .event-picker {
+  margin-top: 14px;
+  display: grid;
+  gap: 14px;
+}
+.event-scope .event-group-title {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, inherit);
+}
+.event-scope .event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 2px 16px;
+}
+.event-scope .event-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+}
+.event-scope .event-option:hover {
+  background: var(--muted, var(--color-nav));
+}
+.event-scope .event-option input {
+  margin: 0;
+  flex: none;
+}
