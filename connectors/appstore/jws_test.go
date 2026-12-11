@@ -49,27 +49,45 @@ func TestVerifyRejects(t *testing.T) {
 	noX5C := enc.EncodeToString([]byte(`{"alg":"ES256"}`)) + "." + parts[1] + "." + parts[2]
 	badB64Cert := enc.EncodeToString([]byte(`{"alg":"ES256","x5c":["!!!","!!!","!!!"]}`)) + "." + parts[1] + "." + parts[2]
 
+	noLeafMarker := appstoretest.NewChain(t, appstoretest.WithoutLeafMarker())
+	noInterMarker := appstoretest.NewChain(t, appstoretest.WithoutIntermediateMarker())
+	foreignRoot := appstoretest.NewChain(t)
+	swapped := appstoretest.NewChain(t)
+	swapped.X5C = [][]byte{swapped.Leaf.Raw, swapped.Intermediate.Raw, foreignRoot.Root.Raw}
+	critHdr := enc.EncodeToString([]byte(`{"alg":"ES256","crit":["x"],"x5c":[]}`)) + "." + parts[1] + "." + parts[2]
+	last := "B" // non-zero spare bits make this non-canonical
+	if strings.HasSuffix(parts[2], "B") {
+		last = "C"
+	}
+	strictB64 := parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-1] + last
+
 	tests := []struct {
-		name  string
-		roots *x509.CertPool
-		token string
+		name   string
+		roots  *x509.CertPool
+		token  string
+		reason string
 	}{
-		{"alg none", good.Roots(), good.SignRaw(t, "none", []byte(`{"a":1}`))},
-		{"alg HS256", good.Roots(), good.SignRaw(t, "HS256", []byte(`{"a":1}`))},
-		{"unrelated root", otherRoot.Roots(), tok},
-		{"expired leaf", expired.Roots(), expired.Sign(t, payload)},
-		{"non-CA intermediate", nonCA.Roots(), nonCA.Sign(t, payload)},
-		{"P-384 leaf", p384.Roots(), p384.Sign(t, payload)},
-		{"payload tampered", good.Roots(), tampered},
-		{"signature too short", good.Roots(), shortSig},
-		{"signature too long", good.Roots(), longSig},
-		{"missing x5c", good.Roots(), noX5C},
-		{"x5c of 2 certificates", twoCerts.Roots(), twoCerts.Sign(t, payload)},
-		{"x5c of 4 certificates", fourCerts.Roots(), fourCerts.Sign(t, payload)},
-		{"x5c not base64", good.Roots(), badB64Cert},
-		{"not base64 at all", good.Roots(), "@@@.@@@.@@@"},
-		{"two segments", good.Roots(), parts[0] + "." + parts[1]},
-		{"empty", good.Roots(), ""},
+		{"alg none", good.Roots(), good.SignRaw(t, "none", []byte(`{"a":1}`)), "is not ES256"},
+		{"alg HS256", good.Roots(), good.SignRaw(t, "HS256", []byte(`{"a":1}`)), "is not ES256"},
+		{"unrelated root", otherRoot.Roots(), tok, "chain:"},
+		{"expired leaf", expired.Roots(), expired.Sign(t, payload), "chain:"},
+		{"non-CA intermediate", nonCA.Roots(), nonCA.Sign(t, payload), "intermediate is not a CA"},
+		{"P-384 leaf", p384.Roots(), p384.Sign(t, payload), "not ECDSA P-256"},
+		{"payload tampered", good.Roots(), tampered, "does not verify"},
+		{"signature too short", good.Roots(), shortSig, "want 64"},
+		{"signature too long", good.Roots(), longSig, "want 64"},
+		{"missing x5c", good.Roots(), noX5C, "x5c has 0"},
+		{"x5c of 2 certificates", twoCerts.Roots(), twoCerts.Sign(t, payload), "x5c has 2"},
+		{"x5c of 4 certificates", fourCerts.Roots(), fourCerts.Sign(t, payload), "x5c has 4"},
+		{"x5c not base64", good.Roots(), badB64Cert, "x5c[0] encoding"},
+		{"not base64 at all", good.Roots(), "@@@.@@@.@@@", "header encoding"},
+		{"two segments", good.Roots(), parts[0] + "." + parts[1], "want 3 segments"},
+		{"leaf marker missing", noLeafMarker.Roots(), noLeafMarker.Sign(t, payload), "leaf marker"},
+		{"intermediate marker missing", noInterMarker.Roots(), noInterMarker.Sign(t, payload), "intermediate marker"},
+		{"x5c root is another self-signed cert", swapped.Roots(), swapped.Sign(t, payload), "x5c[2]"},
+		{"crit header member", good.Roots(), critHdr, "crit"},
+		{"non-canonical base64url", good.Roots(), strictB64, "signature encoding"},
+		{"empty", good.Roots(), "", "want 3 segments"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,7 +96,18 @@ func TestVerifyRejects(t *testing.T) {
 			if !errors.Is(err, errBadSignature) {
 				t.Fatalf("err = %v, want it to wrap errBadSignature", err)
 			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("err = %v, want reason containing %q", err, tc.reason)
+			}
 		})
+	}
+}
+
+func TestNewVerifierDefaultsTheClock(t *testing.T) {
+	c := appstoretest.NewChain(t)
+	var dst map[string]int
+	if err := newVerifier(c.Roots(), nil).verify(c.Sign(t, map[string]int{"a": 1}), &dst); err != nil {
+		t.Fatalf("verify: %v", err)
 	}
 }
 

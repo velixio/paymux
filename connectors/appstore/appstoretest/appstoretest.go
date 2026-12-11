@@ -1,6 +1,6 @@
 // Package appstoretest builds throwaway Apple-style certificate chains and
-// signs JWS payloads with them. It is a test helper and is never used in
-// production code.
+// signs JWS payloads with them. It is a test helper only: production code
+// must never import it.
 package appstoretest
 
 import (
@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
@@ -34,6 +35,7 @@ type Option func(*config)
 type config struct {
 	leafNotBefore, leafNotAfter time.Time
 	intermediateIsCA            bool
+	leafMarker, interMarker     bool
 	leafKey                     func() (*ecdsa.PrivateKey, error)
 }
 
@@ -50,6 +52,19 @@ func WithNonCAIntermediate() Option {
 	return func(c *config) { c.intermediateIsCA = false }
 }
 
+// WithoutLeafMarker omits Apple's leaf marker extension (1.2.840.113635.100.6.11.1).
+func WithoutLeafMarker() Option { return func(c *config) { c.leafMarker = false } }
+
+// WithoutIntermediateMarker omits Apple's intermediate marker extension
+// (1.2.840.113635.100.6.2.1).
+func WithoutIntermediateMarker() Option { return func(c *config) { c.interMarker = false } }
+
+var (
+	leafMarkerOID  = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}
+	interMarkerOID = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}
+	asn1Null       = []byte{5, 0}
+)
+
 // WithLeafCurve generates the leaf key on the given curve instead of P-256.
 func WithLeafCurve(curve elliptic.Curve) Option {
 	return func(c *config) {
@@ -64,6 +79,8 @@ func NewChain(t testing.TB, opts ...Option) *Chain {
 		leafNotBefore:    time.Now().Add(-time.Hour),
 		leafNotAfter:     time.Now().Add(24 * time.Hour),
 		intermediateIsCA: true,
+		leafMarker:       true,
+		interMarker:      true,
 		leafKey:          func() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P256(), rand.Reader) },
 	}
 	for _, o := range opts {
@@ -87,6 +104,9 @@ func NewChain(t testing.TB, opts ...Option) *Chain {
 		BasicConstraintsValid: true, IsCA: cfg.intermediateIsCA,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
+	if cfg.interMarker {
+		interTmpl.ExtraExtensions = []pkix.Extension{{Id: interMarkerOID, Value: asn1Null}}
+	}
 	if cfg.intermediateIsCA {
 		interTmpl.MaxPathLen = 0
 		interTmpl.MaxPathLenZero = true
@@ -102,6 +122,9 @@ func NewChain(t testing.TB, opts ...Option) *Chain {
 		NotBefore: cfg.leafNotBefore, NotAfter: cfg.leafNotAfter,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
+	}
+	if cfg.leafMarker {
+		leafTmpl.ExtraExtensions = []pkix.Extension{{Id: leafMarkerOID, Value: asn1Null}}
 	}
 	leaf := issue(t, leafTmpl, inter, &leafKey.PublicKey, interKey)
 	return &Chain{Root: root, Intermediate: inter, Leaf: leaf, LeafKey: leafKey}

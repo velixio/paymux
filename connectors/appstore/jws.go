@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	_ "embed"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -49,7 +50,27 @@ type verifier struct {
 }
 
 func newVerifier(roots *x509.CertPool, now func() time.Time) *verifier {
+	if now == nil {
+		now = time.Now
+	}
 	return &verifier{roots: roots, now: now}
+}
+
+// Apple marks App Store signing certificates with these extensions; without
+// them a certificate that merely chains to the Apple root (an Apple Pay
+// merchant certificate, say) could forge payloads.
+var (
+	leafMarkerOID  = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 11, 1}
+	interMarkerOID = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 6, 2, 1}
+)
+
+func hasExtension(c *x509.Certificate, oid asn1.ObjectIdentifier) bool {
+	for _, e := range c.Extensions {
+		if e.Id.Equal(oid) {
+			return true
+		}
+	}
+	return false
 }
 
 func bad(format string, args ...any) error {
@@ -63,7 +84,7 @@ func (v *verifier) verify(compact string, dst any) error {
 	if len(parts) != 3 {
 		return bad("want 3 segments, got %d", len(parts))
 	}
-	enc := base64.RawURLEncoding
+	enc := base64.RawURLEncoding.Strict()
 	headerJSON, err := enc.DecodeString(parts[0])
 	if err != nil {
 		return bad("header encoding")
@@ -84,6 +105,13 @@ func (v *verifier) verify(compact string, dst any) error {
 	if err := json.Unmarshal(headerJSON, &header); err != nil {
 		return bad("header json")
 	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(headerJSON, &members); err != nil {
+		return bad("header json")
+	}
+	if _, ok := members["crit"]; ok {
+		return bad("header has a crit member")
+	}
 	if header.Alg != "ES256" {
 		return bad("alg %q is not ES256", header.Alg)
 	}
@@ -92,7 +120,7 @@ func (v *verifier) verify(compact string, dst any) error {
 	}
 	certs := make([]*x509.Certificate, 3)
 	for i, s := range header.X5C {
-		der, err := base64.StdEncoding.DecodeString(s)
+		der, err := base64.StdEncoding.Strict().DecodeString(s)
 		if err != nil {
 			return bad("x5c[%d] encoding", i)
 		}
@@ -116,16 +144,22 @@ func (v *verifier) verify(compact string, dst any) error {
 	if err != nil {
 		return bad("chain: %v", err)
 	}
-	// The root Apple ships in x5c must be the trusted one.
-	trusted := false
+	if !hasExtension(leaf, leafMarkerOID) {
+		return bad("leaf lacks the App Store leaf marker")
+	}
+	if !hasExtension(inter, interMarkerOID) {
+		return bad("intermediate lacks the App Store intermediate marker")
+	}
+	// The chain must be exactly the one Apple sent: leaf, x5c[1], x5c[2].
+	exact := false
 	for _, chain := range chains {
-		if chain[len(chain)-1].Equal(root) {
-			trusted = true
+		if len(chain) == 3 && chain[1].Equal(inter) && chain[2].Equal(root) {
+			exact = true
 			break
 		}
 	}
-	if !trusted {
-		return bad("x5c root is not a trusted root")
+	if !exact {
+		return bad("verified chain is not leaf, x5c[1], x5c[2]")
 	}
 
 	pub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
