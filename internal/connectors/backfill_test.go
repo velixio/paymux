@@ -365,3 +365,96 @@ func TestBackfillSkipsConnectorsWithoutIt(t *testing.T) {
 		}
 	})
 }
+
+// An item that can never be verified would hold the cursor for up to 180 days.
+// After 24 failing runs in a row it is kept as evidence, announced once, and
+// the cursor moves past it.
+func TestBackfillSkipsAnItemAfterTwentyFourFailingRuns(t *testing.T) {
+	each2(t, func(t *testing.T, b *backfillEnv) {
+		start := b.clk.t
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) {
+			bad := item("evt_bad")
+			bad.Headers = nil // never verifies
+			return []connector.WebhookRequest{bad, item("evt_after")}, nil
+		}
+		for i := 1; i <= 23; i++ {
+			b.clk.t = start.Add(time.Duration(i) * time.Hour)
+			_ = b.run()
+			if got := b.cursor(); !got.Equal(start) {
+				t.Fatalf("run %d: cursor %v moved from %v before the item was given up", i, got, start)
+			}
+		}
+		if n := b.alerts.count("provider.backfill_item_skipped"); n != 0 {
+			t.Fatalf("%d skip alerts before the 24th failing run", n)
+		}
+		b.clk.t = start.Add(24 * time.Hour)
+		if err := b.run(); err != nil {
+			t.Fatalf("the run that gives the item up: %v", err)
+		}
+		if got := b.cursor(); !got.Equal(b.clk.t) {
+			t.Errorf("cursor %v, want it moved to %v", got, b.clk.t)
+		}
+		if n := b.alerts.count("provider.backfill_item_skipped"); n != 1 {
+			t.Errorf("%d skip alerts, want 1", n)
+		}
+		if n := b.count("SELECT COUNT(*) FROM provider_events WHERE verified = 0"); n < 1 {
+			t.Errorf("%d unverified events kept as evidence", n)
+		}
+		if n := b.count("SELECT COUNT(*) FROM provider_events WHERE verified = 1"); n != 1 {
+			t.Errorf("%d verified events, want evt_after", n)
+		}
+
+		// Read again (the window overlaps by an hour), it neither stalls nor alerts again.
+		for i := 25; i <= 27; i++ {
+			b.clk.t = start.Add(time.Duration(i) * time.Hour)
+			if err := b.run(); err != nil {
+				t.Fatalf("run %d: %v", i, err)
+			}
+			if got := b.cursor(); !got.Equal(b.clk.t) {
+				t.Errorf("run %d: cursor %v, want %v", i, got, b.clk.t)
+			}
+		}
+		if n := b.alerts.count("provider.backfill_item_skipped"); n != 1 {
+			t.Errorf("%d skip alerts after more runs, want 1", n)
+		}
+	})
+}
+
+// The count is of consecutive runs: an item that verifies in between starts over.
+func TestBackfillCountsConsecutiveFailuresOfAnItem(t *testing.T) {
+	each2(t, func(t *testing.T, b *backfillEnv) {
+		start := b.clk.t
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		broken := true
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) {
+			flaky := item("evt_flaky")
+			if broken {
+				flaky.Headers = nil
+			}
+			return []connector.WebhookRequest{flaky}, nil
+		}
+		hour := 0
+		runs := func(n int, isBroken bool) {
+			broken = isBroken
+			for i := 0; i < n; i++ {
+				hour++
+				b.clk.t = start.Add(time.Duration(hour) * time.Hour)
+				_ = b.run()
+			}
+		}
+		runs(20, true)
+		runs(1, false) // verifies once: the count ends
+		if got := b.cursor(); !got.Equal(b.clk.t) {
+			t.Fatalf("cursor %v, want %v after the item verified", got, b.clk.t)
+		}
+		runs(20, true)
+		if n := b.alerts.count("provider.backfill_item_skipped"); n != 0 {
+			t.Errorf("%d skip alerts for an item that never failed 24 runs in a row", n)
+		}
+	})
+}

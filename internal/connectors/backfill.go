@@ -2,6 +2,8 @@ package connectors
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,7 +26,9 @@ const (
 
 	backfillFirstWindow = 7 * 24 * time.Hour // the first run looks this far back
 	backfillOverlap     = time.Hour          // each run re-reads this much of the last one
-	backfillTimeout     = 10 * time.Minute   // for one account
+	backfillTimeout     = 4 * time.Minute    // for one account: under the job lease (5 minutes by default)
+	backfillSkipAfter   = 24                 // an item failing this many runs in a row is given up
+	backfillSkippedKeep = 48 * time.Hour     // how long a given-up item is remembered (the overlap is an hour)
 	backfillAlertAfter  = 3                  // consecutive failed runs
 
 	backfillSlice = 24 * time.Hour // the most one call to the provider covers
@@ -34,6 +38,7 @@ const (
 	kvBackfillFailures      = "hub:backfill_failures"       // consecutive failed runs
 	kvBackfillFailedAlerted = "hub:backfill_failed_alerted" // backfill_failed was raised in this outage
 	kvBackfillJWSAlerted    = "hub:backfill_jws_alerted"    // jws_failed was raised in this outage
+	kvBackfillItems         = "hub:backfill_items"          // JSON: items that failed verification, by digest of their body
 )
 
 // Ingester stores one delivery like the webhook endpoint does (*inbound.Handler).
@@ -85,6 +90,18 @@ func (s *Service) BackfillEvents(ctx context.Context, ing Ingester) error {
 	return nil
 }
 
+// backfillItem is what is remembered of an item that failed verification. Only
+// a digest of its body is kept as the key, never the body.
+type backfillItem struct {
+	Runs      int       `json:"runs"`                // consecutive runs it failed
+	SkippedAt time.Time `json:"skipped_at,omitzero"` // set once it is given up
+}
+
+func itemDigest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:8])
+}
+
 // backfillSafely turns a panic in one account's backfill into its failure.
 func (s *Service) backfillSafely(ctx context.Context, pa store.ProviderAccount, bf connector.EventBackfiller, ing Ingester) (bad int, err error) {
 	defer func() {
@@ -118,6 +135,12 @@ func (s *Service) backfillAccount(ctx context.Context, pa store.ProviderAccount,
 	if err != nil {
 		return 0, err
 	}
+	known, err := s.loadBackfillItems(ctx, kv)
+	if err != nil {
+		return 0, err
+	}
+	failed := map[string]bool{} // digests that failed in this run
+	defer func() { s.saveBackfillItems(ctx, pa, kv, known, failed, started) }()
 	for from := since; from.Before(started); {
 		to := from.Add(backfillSlice)
 		if to.After(started) {
@@ -134,10 +157,10 @@ func (s *Service) backfillAccount(ctx context.Context, pa store.ProviderAccount,
 			switch {
 			case err != nil:
 				sliceErr = err // keep going: the others are still worth storing
-			case res.Dropped:
-				sliceBad++
-			case res.VerifyErr != nil && !errors.Is(res.VerifyErr, inbound.ErrUnsigned):
-				sliceBad++
+			case res.Dropped, res.VerifyErr != nil && !errors.Is(res.VerifyErr, inbound.ErrUnsigned):
+				if !s.giveUpOn(ctx, pa, kv, known, failed, itemDigest(req.Body), started) {
+					sliceBad++
+				}
 			}
 		}
 		bad += sliceBad
@@ -153,6 +176,60 @@ func (s *Service) backfillAccount(ctx context.Context, pa store.ProviderAccount,
 		from = to
 	}
 	return bad, nil
+}
+
+// giveUpOn counts a failure of the item (once per run) and says whether it has
+// failed backfillSkipAfter runs in a row, so that the cursor may pass it. The
+// item stays in the log as the evidence it already is; provider.backfill_item_skipped
+// is raised once, when it is given up.
+func (s *Service) giveUpOn(ctx context.Context, pa store.ProviderAccount, kv connector.KV, known map[string]backfillItem, failed map[string]bool, digest string, now time.Time) bool {
+	it := known[digest]
+	if !failed[digest] {
+		failed[digest] = true
+		it.Runs++
+	}
+	if it.Runs >= backfillSkipAfter && it.SkippedAt.IsZero() {
+		it.SkippedAt = now
+		s.o.Logger.Warn("connectors: giving up on a notification that never verifies", "provider_account", pa.ID, "item", digest, "runs", it.Runs)
+		s.raise(ctx, notify.Alert{Severity: notify.SeverityWarning, Kind: "provider.backfill_item_skipped",
+			Message: fmt.Sprintf("A notification in %s's history never passes verification and was skipped", pa.Name),
+			Refs:    map[string]string{"provider_account": pa.ID, "item": digest}})
+	}
+	known[digest] = it
+	return !it.SkippedAt.IsZero()
+}
+
+func (s *Service) loadBackfillItems(ctx context.Context, kv connector.KV) (map[string]backfillItem, error) {
+	items := map[string]backfillItem{}
+	raw, ok, err := kv.Get(ctx, kvBackfillItems)
+	if err != nil || !ok {
+		return items, err
+	}
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		items = map[string]backfillItem{} // unreadable: start counting again
+	}
+	return items, nil
+}
+
+// saveBackfillItems keeps the items that failed in this run (their count is
+// consecutive) and the ones given up recently, which the overlap may read again.
+func (s *Service) saveBackfillItems(ctx context.Context, pa store.ProviderAccount, kv connector.KV, known map[string]backfillItem, failed map[string]bool, now time.Time) {
+	keep := map[string]backfillItem{}
+	for d, it := range known {
+		if failed[d] || (!it.SkippedAt.IsZero() && now.Sub(it.SkippedAt) < backfillSkippedKeep) {
+			keep[d] = it
+		}
+	}
+	var err error
+	if len(keep) == 0 {
+		err = kv.Delete(ctx, kvBackfillItems)
+	} else {
+		raw, _ := json.Marshal(keep)
+		err = kv.Set(ctx, kvBackfillItems, raw, 0)
+	}
+	if err != nil {
+		s.o.Logger.Warn("connectors: backfill state", "provider_account", pa.ID, "err", err)
+	}
 }
 
 // noteBackfill records the outcome of one account's run. Failures are counted;
