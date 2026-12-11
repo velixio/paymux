@@ -406,6 +406,9 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	hooks := inbound.New(inbound.Options{DB: db, Queue: q, Verifiers: verifiers, Logger: a.log,
 		ClientIP: func(r *http.Request) string { return clientip.From(r, a.cfg.TrustedProxies) }})
+	if err := conns.RegisterBackfill(q, hooks); err != nil {
+		return err
+	}
 
 	overlay, err := web.NewOverlay(web.Embedded(), filepath.Join(a.cfg.DataDir, "custom"))
 	if err != nil {

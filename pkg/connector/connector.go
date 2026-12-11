@@ -73,6 +73,15 @@ type WebhookEventIDer interface {
 	WebhookEventID(req WebhookRequest) (id string, ok bool)
 }
 
+// EventBackfiller is optional. It lets the host recover webhooks that were
+// never delivered: BackfillEvents returns the provider's own record of every
+// notification sent since the given time, each as a request that VerifyWebhook
+// accepts exactly like a live delivery. Overlaps with live deliveries are
+// harmless: the host deduplicates on the event id.
+type EventBackfiller interface {
+	BackfillEvents(ctx context.Context, since time.Time) ([]WebhookRequest, error)
+}
+
 // SubscriptionManager is optional, for provider_managed billing
 // (CapSubscriptionManager). Razorpay and Whop implement it.
 type SubscriptionManager interface {

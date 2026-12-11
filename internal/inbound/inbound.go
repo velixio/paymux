@@ -173,6 +173,77 @@ func bodyHash(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+// Ingested is what Ingest did with one delivery.
+type Ingested struct {
+	Row store.ProviderEventRow
+	// VerifyErr is why the delivery failed verification (nil if it verified;
+	// ErrUnsigned for an event the provider cannot sign).
+	VerifyErr error
+	// Dropped: the delivery failed verification and a failure budget was used
+	// up, so nothing was stored.
+	Dropped bool
+}
+
+// Ingest is the verify-and-store step of ServeHTTP for a delivery that did not
+// arrive over HTTP (a connector's backfill of missed events): it verifies the
+// body, stores the event (a duplicate stores nothing) and enqueues its job.
+// Events failing verification are kept as evidence only within the account's
+// failure budget.
+func (h *Handler) Ingest(ctx context.Context, account string, v Verifier, header http.Header, body []byte) (Ingested, error) {
+	return h.ingest(ctx, account, v, header, body, func() bool { return true })
+}
+
+func (h *Handler) ingest(ctx context.Context, account string, v Verifier, header http.Header, body []byte, ipAllowed func() bool) (Ingested, error) {
+	eventID, verr := v.Verify(header, body)
+	row := store.ProviderEventRow{ID: ids.New("pev"), ProviderAccountID: account,
+		Headers: allowedHeaders(header), Body: body, ReceivedAt: h.o.Now()}
+	var job string
+	switch {
+	case verr == nil:
+		row.Verified, job = true, JobProcess
+		row.ProviderEventID = eventID
+		if eventID == "" {
+			row.ProviderEventID = bodyHash(body)
+		}
+	case errors.Is(verr, ErrUnsigned):
+		job = JobFetchOnly
+		// Its own key space: the id comes from a header nobody signed, so it must
+		// not take the place of a signed event with the same id, and the body is
+		// part of the key so a replayed id with another body is another event.
+		row.ProviderEventID = "unsigned:" + bodyHash(body)
+		if eventID != "" {
+			row.ProviderEventID = "unsigned:" + eventID + ":" + bodyHash(body)
+		}
+	default:
+		// Never change state. The id is namespaced so a forged event cannot
+		// shadow the genuine one that carries the same provider event id.
+		//
+		// A forged event is evidence, not data: keep its hash, size and a short
+		// prefix, not the (up to 1 MiB) body, and only while the budgets allow.
+		sum := bodyHash(body)
+		row.ProviderEventID = "unverified:" + sum
+		row.Body = body[:min(len(body), forgedPrefix)]
+		row.Error = fmt.Sprintf("verification failed: %s; size=%d sha256=%s", verr.Error(), len(body), sum)
+		h.o.Logger.Warn("inbound: webhook failed verification", "account", account, "err", verr)
+		keepIP, keepAcct := ipAllowed(), h.failAcct.allow(account, h.o.Now())
+		if !keepIP || !keepAcct {
+			return Ingested{Row: row, VerifyErr: verr, Dropped: true}, nil
+		}
+	}
+
+	err := h.o.DB.Write(ctx, func(tx store.Tx) error {
+		inserted, err := h.o.DB.InsertProviderEvent(ctx, tx, row)
+		if err != nil || !inserted || job == "" {
+			return err // duplicates enqueue nothing: the first delivery did
+		}
+		return h.o.Queue.Enqueue(ctx, tx, jobs.Job{
+			Kind: job, Payload: JobPayload{ProviderEventID: row.ID, ProviderAccountID: account},
+			DedupeKey: job + ":" + row.ID,
+		})
+	})
+	return Ingested{Row: row, VerifyErr: verr}, err
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ip := h.o.ClientIP(r)
@@ -203,62 +274,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	eventID, verr := v.Verify(r.Header, body)
-	row := store.ProviderEventRow{ID: ids.New("pev"), ProviderAccountID: account,
-		Headers: allowedHeaders(r.Header), Body: body, ReceivedAt: h.o.Now()}
-	var job string
-	status := http.StatusOK
-	defer func() { logctx.Note(ctx, "provider_event_id", row.ID, "webhook_event_id", row.ProviderEventID) }()
-	switch {
-	case verr == nil:
-		row.Verified, job = true, JobProcess
-		row.ProviderEventID = eventID
-		if eventID == "" {
-			row.ProviderEventID = bodyHash(body)
-		}
-	case errors.Is(verr, ErrUnsigned):
-		job = JobFetchOnly
-		// Its own key space: the id comes from a header nobody signed, so it must
-		// not take the place of a signed event with the same id, and the body is
-		// part of the key so a replayed id with another body is another event.
-		row.ProviderEventID = "unsigned:" + bodyHash(body)
-		if eventID != "" {
-			row.ProviderEventID = "unsigned:" + eventID + ":" + bodyHash(body)
-		}
-	default:
-		// Never change state. The id is namespaced so a forged event cannot
-		// shadow the genuine one that carries the same provider event id.
-		//
-		// A forged event is evidence, not data: keep its hash, size and a short
-		// prefix, not the (up to 1 MiB) body, and only while the budgets allow.
-		sum := bodyHash(body)
-		row.ProviderEventID = "unverified:" + sum
-		row.Body = body[:min(len(body), forgedPrefix)]
-		row.Error = fmt.Sprintf("verification failed: %s; size=%d sha256=%s", verr.Error(), len(body), sum)
-		status = http.StatusUnauthorized
-		h.o.Logger.Warn("inbound: webhook failed verification", "account", account, "err", verr)
-		now := h.o.Now()
-		keepIP, keepAcct := h.failIP.allow(ip, now), h.failAcct.allow(account, now)
-		if !keepIP || !keepAcct {
-			http.Error(w, "invalid signature", status) // answered, not kept
-			return
-		}
-	}
-
-	err = h.o.DB.Write(ctx, func(tx store.Tx) error {
-		inserted, err := h.o.DB.InsertProviderEvent(ctx, tx, row)
-		if err != nil || !inserted || job == "" {
-			return err // duplicates enqueue nothing: the first delivery did
-		}
-		return h.o.Queue.Enqueue(ctx, tx, jobs.Job{
-			Kind: job, Payload: JobPayload{ProviderEventID: row.ID, ProviderAccountID: account},
-			DedupeKey: job + ":" + row.ID,
-		})
+	now := h.o.Now()
+	res, err := h.ingest(ctx, account, v, r.Header, body, func() bool {
+		return h.failIP.allow(ip, now)
 	})
+	logctx.Note(ctx, "provider_event_id", res.Row.ID, "webhook_event_id", res.Row.ProviderEventID)
+	if res.Dropped {
+		http.Error(w, "invalid signature", http.StatusUnauthorized) // answered, not kept
+		return
+	}
 	if err != nil {
 		h.o.Logger.Error("inbound: store event", "account", account, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
+	}
+	status := http.StatusOK
+	if res.VerifyErr != nil && !errors.Is(res.VerifyErr, ErrUnsigned) {
+		status = http.StatusUnauthorized
 	}
 	if status != http.StatusOK {
 		http.Error(w, "invalid signature", status)
