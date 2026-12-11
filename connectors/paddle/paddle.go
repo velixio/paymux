@@ -89,7 +89,7 @@ var info = connector.Info{
 	Version:     "0.1.0",
 	DisplayName: "Paddle",
 	Capabilities: []connector.Capability{connector.CapRefund, connector.CapCancel, connector.CapWebhookConfig,
-		connector.CapSubscriptionManager, connector.CapDisputeRead},
+		connector.CapSubscriptionManager, connector.CapDisputeRead, connector.CapFees},
 	WebhookEvents: paddleWebhookEvents,
 	ConfigSchema:  json.RawMessage(configSchema),
 	// There is no fixed checkout host: the customer goes to the merchant's own
