@@ -552,6 +552,13 @@ func (s *Service) applyProviderStatus(ctx context.Context, tx store.Tx, sub *sto
 	if snap.Details != nil && !maps.Equal(snap.Details, sub.ProviderInfo) {
 		sub.ProviderInfo, changed = maps.Clone(snap.Details), true
 	}
+	if snap.CurrentPeriodStart > 0 && snap.CurrentPeriodEnd > 0 {
+		// A provider-managed renewal moves the period; nothing else here does.
+		start, end := time.UnixMilli(snap.CurrentPeriodStart).UTC(), time.UnixMilli(snap.CurrentPeriodEnd).UTC()
+		if !start.Equal(sub.CurrentPeriodStart) || !end.Equal(sub.CurrentPeriodEnd) {
+			sub.CurrentPeriodStart, sub.CurrentPeriodEnd, changed = start, end, true
+		}
+	}
 	version := sub.Version
 	if err := s.applyProviderTransition(ctx, tx, sub, snap); err != nil || !changed || sub.Version != version {
 		return err // a status change already saved them

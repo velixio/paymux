@@ -7,6 +7,7 @@ import (
 	"github.com/velixio/paymux/internal/core/state"
 	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/pkg/connector"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
 
@@ -60,7 +61,10 @@ func (s *Service) CreateRenewalPayment(ctx context.Context, tx store.Tx, in Rene
 	if err := ttl.Decode(&minutes); err != nil {
 		return store.Payment{}, store.Attempt{}, err
 	}
-	if in.Kind == "renewal" { // a verification debit is never invoiced, so carries no tax
+	// A store collects the price including any tax and remits it itself, so a
+	// store-billed renewal is charged as priced.
+	_, info, _ := connector.Lookup(pa.Connector)
+	if in.Kind == "renewal" && !info.StoreBilled { // a verification debit is never invoiced, so carries no tax
 		var buyer store.Billing
 		if in.CustomerID != "" {
 			c, err := store.GetCustomer(ctx, tx, in.CustomerID)
