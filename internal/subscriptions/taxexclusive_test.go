@@ -6,6 +6,7 @@ import (
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
 	"github.com/velixio/paymux/internal/subscriptions"
+	"github.com/velixio/paymux/pkg/connector"
 )
 
 // With prices that exclude GST the plan price is the taxable value and the
@@ -102,5 +103,51 @@ func TestTaxExclusiveDunningRetryChargesTheSameAmount(t *testing.T) {
 				t.Errorf("notice %d says %d, want 118000", i, n.Amount)
 			}
 		}
+	})
+}
+
+// A renewal the provider already charged is booked at the captured amount: the
+// tax-exclusive gross-up only applies to a debit Paymux asks for. The invoice
+// splits the captured amount (tax inside), it does not add tax on top.
+func TestTaxExclusiveProviderManagedRenewalKeepsTheCapturedAmount(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, t0)
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			return store.UpsertAppTaxProfile(ctx, tx, store.AppTaxProfile{AppID: "app_1", TaxEntityID: "te_1", IssueInvoices: true,
+				SACCode: "998315", GSTRateBP: 1800, PricesIncludeTax: false}, t0)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sub := managed(t, e)
+		note := func(name string) {
+			t.Helper()
+			for _, n := range rzp(t, name) {
+				if n.Subscription != nil {
+					e.r.mu.Lock()
+					if e.r.subTruth == nil {
+						e.r.subTruth = map[string]connector.SubscriptionSnapshot{}
+					}
+					e.r.subTruth[n.Subscription.ProviderSubscriptionID] = *n.Subscription
+					e.r.mu.Unlock()
+				}
+				if err := e.notify("pa_managed", n); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+		}
+		note("event_subscription_activated")
+		note("event_subscription_charged")
+		pays := e.renewalPayments(sub.ID)
+		if len(pays) != 1 || pays[0].Status != "succeeded" || pays[0].Amount != 49900 || pays[0].AmountReceived != 49900 ||
+			pays[0].HasFlag("amount_mismatch") {
+			t.Fatalf("payments = %+v", pays)
+		}
+		_ = db.Read(ctx, func(q store.Querier) error {
+			invs, _ := store.InvoicesForPayment(ctx, q, pays[0].ID)
+			if len(invs) != 1 || invs[0].Total != 49900 || invs[0].Taxable != 42288 {
+				t.Errorf("invoices = %+v (want total 49900, taxable 42288: tax inside the captured amount)", invs)
+			}
+			return nil
+		})
 	})
 }
