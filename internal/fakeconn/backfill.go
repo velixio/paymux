@@ -18,13 +18,14 @@ func RegisterBackfill(prefix string) *State {
 }
 
 // BackfillEvents implements connector.EventBackfiller.
-func (c *BackfillConn) BackfillEvents(_ context.Context, since time.Time) ([]connector.WebhookRequest, error) {
+func (c *BackfillConn) BackfillEvents(_ context.Context, since, until time.Time) ([]connector.WebhookRequest, error) {
 	c.st.mu.Lock()
 	c.st.BackfillSince = append(c.st.BackfillSince, since)
+	c.st.BackfillUntil = append(c.st.BackfillUntil, until)
 	fn := c.st.BackfillFn
 	c.st.mu.Unlock()
 	if fn == nil {
 		return nil, nil
 	}
-	return fn(since)
+	return fn(since, until)
 }

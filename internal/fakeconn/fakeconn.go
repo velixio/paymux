@@ -95,10 +95,10 @@ type State struct {
 	hold HoldState
 
 	// BackfillFn answers BackfillEvents of RegisterBackfill's connector.
-	BackfillFn func(since time.Time) ([]connector.WebhookRequest, error)
-	// BackfillSince logs the since of every BackfillEvents call.
-	BackfillSince []time.Time
-	backfill      bool
+	BackfillFn func(since, until time.Time) ([]connector.WebhookRequest, error)
+	// BackfillSince and BackfillUntil log the window of every BackfillEvents call.
+	BackfillSince, BackfillUntil []time.Time
+	backfill                     bool
 }
 
 var seq atomic.Int64

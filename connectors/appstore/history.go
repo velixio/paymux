@@ -20,14 +20,14 @@ const (
 )
 
 // BackfillEvents implements connector.EventBackfiller with Apple's Notification
-// History: every notification sent since the given time, as the body a live
+// History: every notification sent in the window, as the body a live
 // delivery carries. Each item is verified later, exactly like a live delivery.
-func (c *Connector) BackfillEvents(ctx context.Context, since time.Time) ([]connector.WebhookRequest, error) {
+func (c *Connector) BackfillEvents(ctx context.Context, since, until time.Time) ([]connector.WebhookRequest, error) {
 	now := c.deps.Now()
 	if oldest := now.Add(-historyMaxAge); since.Before(oldest) {
 		since = oldest
 	}
-	window := map[string]int64{"startDate": since.UnixMilli(), "endDate": now.UnixMilli()}
+	window := map[string]int64{"startDate": since.UnixMilli(), "endDate": until.UnixMilli()}
 	var out []connector.WebhookRequest
 	token := ""
 	for page := 0; page < historyMaxPages; page++ {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,12 +26,14 @@ import (
 type backfillAlerts struct {
 	mu   sync.Mutex
 	kind []string
+	msg  []string
 }
 
 func (a *backfillAlerts) Raise(_ context.Context, al notify.Alert) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.kind = append(a.kind, al.Kind)
+	a.msg = append(a.msg, al.Message)
 	return nil
 }
 
@@ -90,9 +93,51 @@ func (b *backfillEnv) count(query string) (n int) {
 	return n
 }
 
-func (b *backfillEnv) lastSince() time.Time {
-	b.st.Locked(func() {})
-	return b.st.BackfillSince[len(b.st.BackfillSince)-1]
+// runSince runs a backfill and returns the start of its first window.
+func (b *backfillEnv) runSince() time.Time {
+	b.t.Helper()
+	var n int
+	b.st.Locked(func() { n = len(b.st.BackfillSince) })
+	if err := b.run(); err != nil {
+		b.t.Fatal(err)
+	}
+	var got time.Time
+	b.st.Locked(func() {
+		if len(b.st.BackfillSince) > n {
+			got = b.st.BackfillSince[n]
+		}
+	})
+	return got
+}
+
+// cursorAccounts lists the accounts that stored a cursor.
+func (b *backfillEnv) cursorAccounts() (ids []string) {
+	_ = b.db.Read(ctx, func(q store.Querier) error {
+		rows, err := q.QueryContext(ctx, "SELECT provider_account_id FROM connector_kv WHERE key = 'hub:backfill_cursor'")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
+	})
+	return ids
+}
+
+func (b *backfillEnv) cursor() time.Time {
+	b.t.Helper()
+	raw, ok, err := b.svc.KV(b.pa.ID).Get(ctx, "hub:backfill_cursor")
+	if err != nil || !ok {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339, string(raw))
+	return t
 }
 
 func TestBackfillDedupesAgainstLiveDelivery(t *testing.T) {
@@ -106,7 +151,7 @@ func TestBackfillDedupesAgainstLiveDelivery(t *testing.T) {
 		if _, err := b.hooks.Ingest(ctx, b.pa.ID, v, liveHeader, live.Body); err != nil {
 			t.Fatal(err)
 		}
-		b.st.BackfillFn = func(time.Time) ([]connector.WebhookRequest, error) {
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) {
 			return []connector.WebhookRequest{item("evt_1"), item("evt_2")}, nil
 		}
 		if err := b.run(); err != nil {
@@ -134,83 +179,172 @@ func TestBackfillDedupesAgainstLiveDelivery(t *testing.T) {
 func TestBackfillCursorAdvancesOnlyOnSuccess(t *testing.T) {
 	each2(t, func(t *testing.T, b *backfillEnv) {
 		start := b.clk.t
-		if err := b.run(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := b.lastSince(), start.Add(-7*24*time.Hour); !got.Equal(want) {
+		if got, want := b.runSince(), start.Add(-7*24*time.Hour); !got.Equal(want) {
 			t.Errorf("first run since %v, want 7 days back %v", got, want)
+		}
+		if got := b.cursor(); !got.Equal(start) {
+			t.Errorf("cursor %v, want %v", got, start)
 		}
 		// A failing run leaves the cursor alone: the next one asks from the same point.
 		b.clk.t = start.Add(time.Hour)
-		b.st.BackfillFn = func(time.Time) ([]connector.WebhookRequest, error) { return nil, errors.New("apple down") }
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) { return nil, errors.New("apple down") }
 		if err := b.run(); err != nil {
 			t.Fatalf("one account's failure is not the job's: %v", err)
 		}
+		if got := b.cursor(); !got.Equal(start) {
+			t.Errorf("cursor moved to %v by a failed run", got)
+		}
 		b.clk.t = start.Add(2 * time.Hour)
 		b.st.BackfillFn = nil
-		if err := b.run(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := b.lastSince(), start.Add(-time.Hour); !got.Equal(want) {
+		if got, want := b.runSince(), start.Add(-time.Hour); !got.Equal(want) {
 			t.Errorf("after a failure since %v, want last success minus 1h %v", got, want)
 		}
-		// A success moves it.
 		b.clk.t = start.Add(5 * time.Hour)
-		if err := b.run(); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := b.lastSince(), start.Add(2*time.Hour-time.Hour); !got.Equal(want) {
+		if got, want := b.runSince(), start.Add(time.Hour); !got.Equal(want) {
 			t.Errorf("after a success since %v, want %v", got, want)
 		}
 	})
 }
 
-func TestBackfillAlertsAfterThreeFailures(t *testing.T) {
+func TestBackfillWindowIsSlicedAndTheCursorFollowsEachSlice(t *testing.T) {
 	each2(t, func(t *testing.T, b *backfillEnv) {
-		b.st.BackfillFn = func(time.Time) ([]connector.WebhookRequest, error) { return nil, errors.New("apple down") }
-		for i := 1; i <= 3; i++ {
+		end := b.clk.t
+		since := end.Add(-72 * time.Hour) // a 3-day window: slices of 24h
+		if err := b.svc.KV(b.pa.ID).Set(ctx, "hub:backfill_cursor", []byte(since.Add(time.Hour).Format(time.RFC3339)), 0); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		b.st.BackfillFn = func(from, to time.Time) ([]connector.WebhookRequest, error) {
+			calls++
+			if to.Sub(from) > 24*time.Hour {
+				t.Errorf("window %v..%v is longer than a day", from, to)
+			}
+			if calls == 2 {
+				return nil, errors.New("too many pages")
+			}
+			return nil, nil
+		}
+		_ = b.run()
+		if want := since.Add(24 * time.Hour); !b.cursor().Equal(want) {
+			t.Errorf("cursor %v, want the end of the first slice %v", b.cursor(), want)
+		}
+		if calls != 2 {
+			t.Errorf("%d calls, want the run to stop at the failed slice", calls)
+		}
+		// The next run resumes there and goes to the end.
+		b.st.BackfillFn = nil
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		if !b.cursor().Equal(end) {
+			t.Errorf("cursor %v, want %v", b.cursor(), end)
+		}
+	})
+}
+
+func TestBackfillAlertsOncePerOutage(t *testing.T) {
+	each2(t, func(t *testing.T, b *backfillEnv) {
+		down := func(time.Time, time.Time) ([]connector.WebhookRequest, error) { return nil, errors.New("apple down") }
+		b.st.BackfillFn = down
+		for i := 1; i <= 5; i++ {
 			_ = b.run()
 			want := 0
-			if i == 3 {
+			if i >= 3 {
 				want = 1
 			}
 			if n := b.alerts.count("provider.backfill_failed"); n != want {
 				t.Fatalf("after %d failures: %d alerts, want %d", i, n, want)
 			}
 		}
-		// A success resets the count: two more failures do not alert again.
+		// A success ends the outage; three more failures raise a second alert.
 		b.st.BackfillFn = nil
 		_ = b.run()
-		b.st.BackfillFn = func(time.Time) ([]connector.WebhookRequest, error) { return nil, errors.New("apple down") }
-		_ = b.run()
-		_ = b.run()
-		if n := b.alerts.count("provider.backfill_failed"); n != 1 {
-			t.Errorf("%d alerts, want still 1", n)
+		b.st.BackfillFn = down
+		for i := 0; i < 3; i++ {
+			_ = b.run()
+		}
+		if n := b.alerts.count("provider.backfill_failed"); n != 2 {
+			t.Errorf("%d alerts, want 2", n)
+		}
+		for _, m := range b.alerts.msg {
+			if strings.ContainsAny(m, "0123456789") || strings.Contains(m, "apple down") {
+				t.Errorf("alert message %q must be stable: no counts or error text", m)
+			}
 		}
 	})
 }
 
-func TestBackfillOneBadItemDoesNotBlockTheOthers(t *testing.T) {
+func TestBackfillPanicInOneAccountDoesNotEndTheSweep(t *testing.T) {
 	each2(t, func(t *testing.T, b *backfillEnv) {
-		bad := item("evt_bad")
-		bad.Headers = nil // fails verification
-		b.st.BackfillFn = func(time.Time) ([]connector.WebhookRequest, error) {
+		if _, err := b.svc.CreateAccount(ctx, audit.System, org, connectors.CreateAccountInput{
+			Connector: b.st.Name, Name: "second", Mode: "test", Config: json.RawMessage(fakeconn.ValidConfig), AppID: "app_1"}); err != nil {
+			t.Fatal(err)
+		}
+		first := true
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) {
+			if first {
+				first = false
+				panic("boom")
+			}
+			return nil, nil
+		}
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		var accounts = map[string]bool{}
+		for _, id := range b.cursorAccounts() {
+			accounts[id] = true
+		}
+		if len(accounts) != 1 {
+			t.Errorf("%d accounts finished, want the one that did not panic", len(accounts))
+		}
+	})
+}
+
+func TestBackfillFailedVerificationKeepsTheCursorUntilItIsFixed(t *testing.T) {
+	each2(t, func(t *testing.T, b *backfillEnv) {
+		start := b.clk.t
+		if err := b.run(); err != nil { // first run: cursor at start
+			t.Fatal(err)
+		}
+		b.clk.t = start.Add(2 * time.Hour)
+		broken := true
+		b.st.BackfillFn = func(time.Time, time.Time) ([]connector.WebhookRequest, error) {
+			bad := item("evt_bad")
+			if broken {
+				bad.Headers = nil // fails verification
+			}
 			return []connector.WebhookRequest{bad, item("evt_1"), item("evt_2")}, nil
 		}
 		if err := b.run(); err != nil {
 			t.Fatal(err)
 		}
+		// The others went in; the cursor did not move past the bad one.
 		if n := b.count("SELECT COUNT(*) FROM provider_events WHERE verified = 1"); n != 2 {
-			t.Errorf("%d verified events, want 2", n)
+			t.Errorf("%d verified events, want 2: a bad item must not block the others", n)
 		}
-		if n := b.count("SELECT COUNT(*) FROM jobs WHERE kind = '" + inbound.JobProcess + "'"); n != 2 {
-			t.Errorf("%d process jobs, want 2", n)
+		if got := b.cursor(); !got.Equal(start) {
+			t.Errorf("cursor %v, want it kept at %v", got, start)
 		}
 		if n := b.alerts.count("provider.jws_failed"); n != 1 {
 			t.Errorf("%d verification alerts, want 1", n)
 		}
-		if n := b.alerts.count("provider.backfill_failed"); n != 0 {
-			t.Errorf("a bad item is not a failed run: %d alerts", n)
+		// The next run (still broken) does not alert again; once fixed it ingests the item and advances.
+		b.clk.t = start.Add(3 * time.Hour)
+		_ = b.run()
+		if n := b.alerts.count("provider.jws_failed"); n != 1 {
+			t.Errorf("%d verification alerts after a second run, want still 1", n)
+		}
+		broken = false
+		b.clk.t = start.Add(4 * time.Hour)
+		if err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		if n := b.count("SELECT COUNT(*) FROM provider_events WHERE verified = 1"); n != 3 {
+			t.Errorf("%d verified events, want 3 with the recovered item", n)
+		}
+		if got := b.cursor(); !got.Equal(b.clk.t) {
+			t.Errorf("cursor %v, want %v", got, b.clk.t)
 		}
 	})
 }

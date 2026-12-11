@@ -35,7 +35,7 @@ func TestHistoryPaginates(t *testing.T) {
 			"notificationHistory": []any{map[string]any{"signedPayload": "p3"}}})
 	}
 	since := testNow.Add(-48 * time.Hour)
-	reqs, err := f.conn.BackfillEvents(context.Background(), since)
+	reqs, err := f.conn.BackfillEvents(context.Background(), since, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestHistoryWindowIsCappedAt180Days(t *testing.T) {
 		start = b["startDate"]
 		_, _ = w.Write([]byte(`{"hasMore":false,"notificationHistory":[]}`))
 	}
-	if _, err := f.conn.BackfillEvents(context.Background(), testNow.AddDate(-1, 0, 0)); err != nil {
+	if _, err := f.conn.BackfillEvents(context.Background(), testNow.AddDate(-1, 0, 0), testNow); err != nil {
 		t.Fatal(err)
 	}
 	if age := testNow.Sub(time.UnixMilli(start)); age > 180*24*time.Hour || age < 170*24*time.Hour {
@@ -79,7 +79,7 @@ func TestHistoryWindowIsCappedAt180Days(t *testing.T) {
 func TestHistoryAppleFailure(t *testing.T) {
 	f := newFixture(t, "Sandbox")
 	f.handler = func(w http.ResponseWriter, r *http.Request) { http.Error(w, "{}", 500) }
-	if _, err := f.conn.BackfillEvents(context.Background(), testNow.Add(-time.Hour)); err == nil {
+	if _, err := f.conn.BackfillEvents(context.Background(), testNow.Add(-time.Hour), testNow); err == nil {
 		t.Error("an Apple failure must be an error, not an empty history")
 	}
 	var _ connector.EventBackfiller = f.conn

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/inbound"
 	"github.com/velixio/paymux/internal/jobs"
 	"github.com/velixio/paymux/internal/notify"
@@ -26,8 +27,13 @@ const (
 	backfillTimeout     = 10 * time.Minute   // for one account
 	backfillAlertAfter  = 3                  // consecutive failed runs
 
-	kvBackfillCursor   = "backfill_cursor"   // RFC 3339 start of the last successful run
-	kvBackfillFailures = "backfill_failures" // consecutive failed runs
+	backfillSlice = 24 * time.Hour // the most one call to the provider covers
+
+	// The "hub:" prefix keeps these apart from the keys of the connector's own KV.
+	kvBackfillCursor        = "hub:backfill_cursor"         // RFC 3339 end of the last slice that went through
+	kvBackfillFailures      = "hub:backfill_failures"       // consecutive failed runs
+	kvBackfillFailedAlerted = "hub:backfill_failed_alerted" // backfill_failed was raised in this outage
+	kvBackfillJWSAlerted    = "hub:backfill_jws_alerted"    // jws_failed was raised in this outage
 )
 
 // Ingester stores one delivery like the webhook endpoint does (*inbound.Handler).
@@ -44,8 +50,9 @@ func (s *Service) RegisterBackfill(q *jobs.Queue, ing Ingester) error {
 }
 
 // BackfillEvents runs one backfill for every active account whose connector
-// implements connector.EventBackfiller. One account's failure never stops the
-// others: it is counted, and the third in a row raises provider.backfill_failed.
+// implements connector.EventBackfiller. One account's failure (even a panic)
+// never stops the others: it is counted, and the third in a row raises
+// provider.backfill_failed once.
 func (s *Service) BackfillEvents(ctx context.Context, ing Ingester) error {
 	var accounts []store.ProviderAccount
 	if err := s.o.DB.Read(ctx, func(q store.Querier) (err error) {
@@ -57,87 +64,143 @@ func (s *Service) BackfillEvents(ctx context.Context, ing Ingester) error {
 	for _, pa := range accounts {
 		live, err := s.Get(ctx, pa.ID)
 		if err != nil {
-			continue // refused or gone: reported where it happens
+			if errors.Is(err, ErrSandboxOnLive) || errors.Is(err, core.ErrNotFound) {
+				continue // reported where it happens, or gone
+			}
+			s.noteBackfill(ctx, pa, fmt.Errorf("connector unavailable: %w", err), 0)
+			continue
 		}
 		bf, ok := live.Connector.(connector.EventBackfiller)
 		if !ok {
 			continue
 		}
 		actx, cancel := context.WithTimeout(ctx, backfillTimeout)
-		err = s.backfillAccount(actx, pa, bf, ing)
+		bad, err := s.backfillSafely(actx, pa, bf, ing)
 		cancel()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.noteBackfill(ctx, pa, err)
+		s.noteBackfill(ctx, pa, err, bad)
 	}
 	return nil
 }
 
-// backfillAccount runs one account's backfill and, when it all went through,
-// moves the cursor to the time the run started.
-func (s *Service) backfillAccount(ctx context.Context, pa store.ProviderAccount, bf connector.EventBackfiller, ing Ingester) error {
+// backfillSafely turns a panic in one account's backfill into its failure.
+func (s *Service) backfillSafely(ctx context.Context, pa store.ProviderAccount, bf connector.EventBackfiller, ing Ingester) (bad int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return s.backfillAccount(ctx, pa, bf, ing)
+}
+
+// backfillAccount reads the window since the cursor in slices of at most a day,
+// oldest first, and moves the cursor to the end of each slice that went through
+// whole. A slice with an item that failed verification (or could not be stored)
+// stops the run and keeps the cursor before it: history has no retry, and the
+// next run re-reads the slice (deduplicated on the event id). bad counts the
+// items that failed verification.
+func (s *Service) backfillAccount(ctx context.Context, pa store.ProviderAccount, bf connector.EventBackfiller, ing Ingester) (bad int, err error) {
 	kv := s.KV(pa.ID)
 	started := s.o.Now()
 	since := started.Add(-backfillFirstWindow)
 	if raw, ok, err := kv.Get(ctx, kvBackfillCursor); err != nil {
-		return err
+		return 0, err
 	} else if ok {
 		if t, err := time.Parse(time.RFC3339, string(raw)); err == nil {
 			since = t.Add(-backfillOverlap)
+		} else {
+			s.o.Logger.Warn("connectors: unreadable backfill cursor, starting over", "provider_account", pa.ID)
 		}
-	}
-	reqs, err := bf.BackfillEvents(ctx, since)
-	if err != nil {
-		return err
 	}
 	v, err := s.Verifiers()(ctx, pa.ID)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	var storeErr error
-	badSignatures := 0
-	for _, req := range reqs {
-		res, err := ing.Ingest(ctx, pa.ID, v, http.Header(req.Headers), req.Body)
-		switch {
-		case err != nil:
-			storeErr = err // keep going: the others are still worth storing
-		case res.VerifyErr != nil && !errors.Is(res.VerifyErr, inbound.ErrUnsigned):
-			badSignatures++
+	for from := since; from.Before(started); {
+		to := from.Add(backfillSlice)
+		if to.After(started) {
+			to = started
 		}
+		reqs, err := bf.BackfillEvents(ctx, from, to)
+		if err != nil {
+			return bad, err
+		}
+		var sliceErr error
+		sliceBad := 0
+		for _, req := range reqs {
+			res, err := ing.Ingest(ctx, pa.ID, v, http.Header(req.Headers), req.Body)
+			switch {
+			case err != nil:
+				sliceErr = err // keep going: the others are still worth storing
+			case res.Dropped:
+				sliceBad++
+			case res.VerifyErr != nil && !errors.Is(res.VerifyErr, inbound.ErrUnsigned):
+				sliceBad++
+			}
+		}
+		bad += sliceBad
+		if sliceErr == nil && sliceBad > 0 {
+			sliceErr = fmt.Errorf("%d notification(s) failed verification or were not kept", sliceBad)
+		}
+		if sliceErr != nil {
+			return bad, sliceErr
+		}
+		if err := kv.Set(ctx, kvBackfillCursor, []byte(to.UTC().Format(time.RFC3339)), 0); err != nil {
+			return bad, err
+		}
+		from = to
 	}
-	if badSignatures > 0 {
-		s.o.Logger.Warn("connectors: notification history items failed verification", "provider_account", pa.ID, "count", badSignatures)
-		s.raise(ctx, notify.Alert{Severity: notify.SeverityWarning, Kind: "provider.jws_failed",
-			Message: fmt.Sprintf("%d notification(s) from %s's history failed signature verification and were not applied", badSignatures, pa.Name),
-			Refs:    map[string]string{"provider_account": pa.ID}})
-	}
-	if storeErr != nil {
-		return storeErr
-	}
-	return kv.Set(ctx, kvBackfillCursor, []byte(started.UTC().Format(time.RFC3339)), 0)
+	return bad, nil
 }
 
-// noteBackfill counts consecutive failed runs and alerts from the third on.
-func (s *Service) noteBackfill(ctx context.Context, pa store.ProviderAccount, runErr error) {
+// noteBackfill records the outcome of one account's run. Failures are counted;
+// the third in a row raises provider.backfill_failed once, and items that failed
+// verification raise provider.jws_failed once, each not again until a
+// successful run ends the outage. The alerts carry no counts or error text (the
+// alert center keys on the message); the details are logged.
+func (s *Service) noteBackfill(ctx context.Context, pa store.ProviderAccount, runErr error, bad int) {
 	kv := s.KV(pa.ID)
-	n := 0
-	if runErr != nil {
-		if raw, ok, _ := kv.Get(ctx, kvBackfillFailures); ok {
-			n, _ = strconv.Atoi(string(raw))
+	if runErr == nil {
+		for _, k := range []string{kvBackfillFailures, kvBackfillFailedAlerted, kvBackfillJWSAlerted} {
+			if err := kv.Delete(ctx, k); err != nil {
+				s.o.Logger.Warn("connectors: backfill state", "provider_account", pa.ID, "err", err)
+			}
 		}
-		n++
-		s.o.Logger.Warn("connectors: event backfill failed", "provider_account", pa.ID, "consecutive", n, "err", runErr)
-	}
-	if n == 0 {
-		_ = kv.Delete(ctx, kvBackfillFailures)
 		return
 	}
-	_ = kv.Set(ctx, kvBackfillFailures, []byte(strconv.Itoa(n)), 0)
-	if n >= backfillAlertAfter {
-		s.raise(ctx, notify.Alert{Severity: notify.SeverityWarning, Kind: "provider.backfill_failed",
-			Message: fmt.Sprintf("Recovering missed events from %s failed %d runs in a row: %v", pa.Name, n, runErr),
+	n := 0
+	if raw, ok, err := kv.Get(ctx, kvBackfillFailures); err != nil {
+		s.o.Logger.Warn("connectors: backfill state", "provider_account", pa.ID, "err", err)
+	} else if ok {
+		n, _ = strconv.Atoi(string(raw))
+	}
+	n++
+	if err := kv.Set(ctx, kvBackfillFailures, []byte(strconv.Itoa(n)), 0); err != nil {
+		s.o.Logger.Warn("connectors: backfill state", "provider_account", pa.ID, "err", err)
+	}
+	s.o.Logger.Warn("connectors: event backfill failed", "provider_account", pa.ID, "consecutive", n, "failed_verification", bad, "err", runErr)
+	if bad > 0 {
+		s.alertOnce(ctx, kv, kvBackfillJWSAlerted, notify.Alert{Severity: notify.SeverityWarning, Kind: "provider.jws_failed",
+			Message: fmt.Sprintf("Notifications in %s's history fail signature verification and are not applied", pa.Name),
 			Refs:    map[string]string{"provider_account": pa.ID}})
+	}
+	if n >= backfillAlertAfter {
+		s.alertOnce(ctx, kv, kvBackfillFailedAlerted, notify.Alert{Severity: notify.SeverityWarning, Kind: "provider.backfill_failed",
+			Message: fmt.Sprintf("Recovering missed events from %s keeps failing", pa.Name),
+			Refs:    map[string]string{"provider_account": pa.ID}})
+	}
+}
+
+// alertOnce raises al unless the flag says it already was in this outage.
+func (s *Service) alertOnce(ctx context.Context, kv connector.KV, flag string, al notify.Alert) {
+	if _, ok, err := kv.Get(ctx, flag); err != nil || ok {
+		return
+	}
+	s.raise(ctx, al)
+	if err := kv.Set(ctx, flag, []byte("1"), 0); err != nil {
+		s.o.Logger.Warn("connectors: backfill state", "err", err)
 	}
 }
 
