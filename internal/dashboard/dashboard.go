@@ -395,6 +395,10 @@ type view struct {
 	EnrolCode           string // a code just issued, shown once
 	EnrolFor            string
 	TOTPSecret, TOTPURI string
+	// TOTPQRPath and TOTPQRBox draw the setup link as a QR code (empty when
+	// it could not be encoded: the key and link are still shown).
+	TOTPQRPath string
+	TOTPQRBox  int
 	// users
 	Users    []userRow
 	Managed  userRow     // the one user the manage page is about
@@ -433,8 +437,13 @@ type view struct {
 type appChoice struct{ ID, Name string }
 
 // Initial is the app's first letter, for its badge.
-func (a appChoice) Initial() string {
-	for _, r := range a.Name {
+func (a appChoice) Initial() string { return initial(a.Name) }
+
+// Initial is the first letter of the user's email, for their avatar.
+func (u userRow) Initial() string { return initial(u.Email) }
+
+func initial(s string) string {
+	for _, r := range s {
 		return strings.ToUpper(string(r))
 	}
 	return "?"

@@ -8,6 +8,7 @@ import (
 
 	"github.com/velixio/paymux/internal/auth"
 	"github.com/velixio/paymux/internal/clientip"
+	"github.com/velixio/paymux/internal/qrcode"
 	"github.com/velixio/paymux/internal/secrets"
 	"github.com/velixio/paymux/internal/store"
 )
@@ -193,6 +194,9 @@ func (d *Dashboard) totpView(w http.ResponseWriter, r *http.Request, u store.Use
 	v := view{Title: "Two-factor authentication", CSRF: d.preToken(w, r), Error: msg, Enrol: enrol, Email: u.Email}
 	if enrol {
 		v.TOTPSecret, v.TOTPURI = secret, uri
+		if code, err := qrcode.New(uri); err == nil {
+			v.TOTPQRPath, v.TOTPQRBox = code.Path(), code.ViewBox()
+		}
 	}
 	d.render(w, status, "dash_totp", v)
 }

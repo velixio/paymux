@@ -3480,3 +3480,207 @@ button.risk-close {
 .geo-credit a {
   color: var(--muted-foreground, inherit);
 }
+
+/* Two-factor setup: numbered steps with the QR code. */
+.totp-steps {
+  list-style: none;
+  counter-reset: totp;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  gap: 18px;
+}
+.totp-steps > li {
+  counter-increment: totp;
+  position: relative;
+  padding-left: 38px;
+}
+.totp-steps > li::before {
+  content: counter(totp);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  background: var(--primary, var(--color-accent, #4f46e5));
+  color: var(--primary-foreground, #fff);
+}
+.totp-steps > li > strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.totp-steps > li > span {
+  display: block;
+  font-size: 0.8125rem;
+}
+.totp-qr {
+  display: inline-block;
+  margin: 10px 0 6px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--border, var(--color-line));
+  border-radius: 10px;
+  line-height: 0;
+}
+.totp-qr svg {
+  display: block;
+  width: 200px;
+  height: 200px;
+  shape-rendering: crispEdges;
+}
+.totp-manual {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+}
+.totp-manual summary {
+  cursor: pointer;
+  color: var(--muted-foreground, inherit);
+}
+.totp-manual code {
+  overflow-wrap: anywhere;
+}
+.totp-code {
+  max-width: 220px;
+  font-size: 1.25rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+/* User page: a compact header and two columns of small cards. */
+.user-back {
+  margin: 0 0 10px;
+}
+.user-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.user-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-weight: 650;
+  font-size: 1.125rem;
+  background: color-mix(in srgb, var(--primary, var(--color-accent, #4f46e5)) 14%, transparent);
+  color: var(--primary, var(--color-accent, #4f46e5));
+}
+.user-head-text {
+  min-width: 0;
+}
+.user-head h1 {
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.user-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.user-tags .user-created {
+  font-size: 0.75rem;
+  color: var(--muted-foreground, inherit);
+  margin-left: 4px;
+}
+.user-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .user-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.user-col {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.user-grid .settings-panel {
+  margin: 0;
+  padding: 16px 18px;
+}
+.user-grid .settings-panel h2 {
+  margin: 0 0 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.user-grid .settings-panel > p.muted {
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+}
+.user-grid .role-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.user-grid .role-row .field,
+.user-grid .role-row [data-slot="native-select-wrapper"] {
+  flex: 1 1 160px;
+  width: auto;
+  margin: 0;
+}
+.user-grid .sessions-head {
+  margin-bottom: 10px;
+}
+.user-grid .sessions-head h2 {
+  margin: 0;
+}
+.user-grid .session-list {
+  margin: 0 0 10px;
+}
+.user-grid .access-scope .app-picker {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+}
+.action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border, var(--color-line));
+}
+.action-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.action-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.action-row small {
+  color: var(--muted-foreground, inherit);
+  font-size: 0.75rem;
+}
+.action-row form {
+  flex: none;
+  margin: 0;
+}
+.action-row.danger-row strong {
+  color: var(--color-bad);
+}
+@media (max-width: 520px) {
+  .action-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+.user-grid .role-row [data-slot="native-select-wrapper"] select,
+.user-grid .role-row [data-slot="native-select"] {
+  width: 100%;
+}

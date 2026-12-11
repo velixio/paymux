@@ -1,12 +1,14 @@
 package dashboard
 
 import (
+	"html"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/velixio/paymux/internal/qrcode"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
 )
@@ -32,6 +34,9 @@ func TestEnrolmentNeedsTheAdminIssuedCode(t *testing.T) {
 		if enrolSecretRE.MatchString(page) || strings.Contains(page, "otpauth://") {
 			t.Fatal("the secret is shown to someone who only knows the password")
 		}
+		if strings.Contains(page, "<svg") || !strings.Contains(page, "Step 1 of 2") {
+			t.Fatal("the first step shows a QR code or is not labelled")
+		}
 		// A code guessed at the first step: nothing is revealed, nobody is signed in.
 		r, body := e.post(e.c, "/dashboard/login/totp", url.Values{"enrol_code": {"aaaaaa-bbbbbb-cccccc-dddddd"}, "csrf": {csrfOf(t, page)}})
 		if sessionCookie(r) != nil || enrolSecretRE.MatchString(body) {
@@ -47,6 +52,15 @@ func TestEnrolmentNeedsTheAdminIssuedCode(t *testing.T) {
 		m := enrolSecretRE.FindStringSubmatch(body)
 		if m == nil {
 			t.Fatalf("the secret is not shown after the right code:\n%s", body)
+		}
+		// The QR code carries the same setup link as the key shown below it.
+		uri := regexp.MustCompile(`id="totp-uri">([^<]+)<`).FindStringSubmatch(body)
+		if uri == nil || !strings.Contains(html.UnescapeString(uri[1]), "secret="+m[1]) {
+			t.Fatalf("setup link missing or for another key: %v", uri)
+		}
+		code, err := qrcode.New(html.UnescapeString(uri[1]))
+		if err != nil || !strings.Contains(body, `<path d="`+code.Path()+`"`) || !strings.Contains(body, "Scan this QR code") {
+			t.Fatalf("the QR code of the setup link is not on the page (%v)", err)
 		}
 		r, _ = e.post(e.c, "/dashboard/login/totp", url.Values{"code": {totpFor(m[1], e.clk.Now(), 0)}, "csrf": {csrfOf(t, body)}})
 		if r.StatusCode != 303 || sessionCookie(r) == nil {
