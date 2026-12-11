@@ -93,6 +93,11 @@ type Info struct {
 	// ReportsPaymentRisk says FetchPayment fills PaymentSnapshot.Risk, so Paymux
 	// fetches each settled payment once to collect it.
 	ReportsPaymentRisk bool `json:"reports_payment_risk,omitempty"`
+	// StoreBilled says the connector collects in an app store (App Store, Google
+	// Play): the store, not Paymux, starts every purchase. Paymux never starts a
+	// checkout with it, so routing leaves its accounts out of payments and
+	// subscriptions.
+	StoreBilled bool `json:"store_billed,omitempty"`
 	// WebhookEvents is the exact provider event set the connector consumes.
 	// The dashboard shows it for manual setup, and a WebhookConfigurator should
 	// subscribe to the same set.
