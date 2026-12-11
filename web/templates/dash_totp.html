@@ -1,7 +1,11 @@
 {{define "title"}}{{.Title}} - Paymux{{end}}
 {{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
 {{define "content"}}{{template "dash_open" .}}
-{{if .Enrol}}
+{{if .SetupClosed}}
+<h3>Two-factor setup has expired</h3>
+<p class="muted">{{.Email}} has no two-factor sign-in, and the 72 hours to set it up have passed. Ask an admin to open your user under <em>Users</em> and click <em>Reopen setup</em>, then sign in again.</p>
+<p><a href="/dashboard/login">Back to sign in</a></p>
+{{else if .Enrol}}
 <h3>Set up two-factor sign-in</h3>
 <p class="muted">For {{.Email}}. Every sign-in asks for a code from your authenticator app as well as your password.</p>
 <ol class="totp-steps">

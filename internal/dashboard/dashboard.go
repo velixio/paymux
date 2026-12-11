@@ -369,6 +369,12 @@ type view struct {
 	HasSigninPIN bool
 	// TOTPOn: the signed-in user has two-factor sign-in set up (account pages).
 	TOTPOn bool
+	// SetupClosed: the user has no second factor and the window to set one up
+	// has passed; an admin has to reset it.
+	SetupClosed bool
+	// TOTPInfo and TOTPAction: a user's second factor on their page, and the
+	// admin's button for it ("" when only the CLI may reset it).
+	TOTPInfo, TOTPAction string
 
 	AppName, LogoURL, Accent string
 

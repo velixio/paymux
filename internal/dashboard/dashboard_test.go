@@ -217,6 +217,8 @@ func (e *env) seedUser(email, role string, enrolled bool) (id, secret string) {
 		if _, err := e.db.AdvanceTOTPStep(ctx, id, 0); err != nil { // confirmed long ago
 			e.t.Fatal(err)
 		}
+	} else if err := e.users().OpenTOTPSetup(ctx, id); err != nil { // as creating the user does
+		e.t.Fatal(err)
 	}
 	return id, secret
 }

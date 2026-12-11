@@ -36,7 +36,18 @@ type Users struct {
 	Now func() time.Time
 }
 
-// Create adds a user with a password. The user enrols TOTP at first login.
+// TOTPSetupWindow is how long after an admin creates or resets a user that
+// user may set up two-factor sign-in. A password found later, on an account
+// nobody finished setting up, is not enough to attach an authenticator.
+const TOTPSetupWindow = 72 * time.Hour
+
+// OpenTOTPSetup starts the user's setup window now.
+func (u Users) OpenTOTPSetup(ctx context.Context, userID string) error {
+	return u.DB.OpenTOTPSetup(ctx, userID, u.now().Add(TOTPSetupWindow))
+}
+
+// Create adds a user with a password. The user sets up two-factor sign-in at
+// first login, within TOTPSetupWindow.
 func (u Users) Create(ctx context.Context, email, role, password string) (store.UserRow, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
@@ -64,6 +75,9 @@ func (u Users) Create(ctx context.Context, email, role, password string) (store.
 	} else if err != nil {
 		return store.UserRow{}, err
 	}
+	if err := u.OpenTOTPSetup(ctx, row.ID); err != nil {
+		return store.UserRow{}, err
+	}
 	return row, nil
 }
 
@@ -74,14 +88,17 @@ func (u Users) now() time.Time {
 	return time.Now()
 }
 
-// ResetTOTP clears a user's second factor and signs them out everywhere, so
-// they enrol a new authenticator at next login.
+// ResetTOTP clears a user's second factor, signs them out everywhere and opens
+// a new setup window, so they enrol a new authenticator at next login.
 func (u Users) ResetTOTP(ctx context.Context, email string) error {
 	row, err := u.DB.UserByEmail(ctx, email)
 	if err != nil {
 		return err
 	}
 	if err := u.DB.ResetUserTOTP(ctx, row.ID); err != nil {
+		return err
+	}
+	if err := u.OpenTOTPSetup(ctx, row.ID); err != nil {
 		return err
 	}
 	return u.DB.DeleteUserSessions(ctx, row.ID)

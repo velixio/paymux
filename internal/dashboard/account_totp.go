@@ -1,13 +1,17 @@
 package dashboard
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/auth"
+	"github.com/velixio/paymux/internal/notify"
 	"github.com/velixio/paymux/internal/qrcode"
+	"github.com/velixio/paymux/internal/store"
 )
 
 // newTOTPTTL is how long a new authenticator secret waits, unconfirmed, for its
@@ -125,9 +129,40 @@ func (d *Dashboard) accountTOTPSubmit(w http.ResponseWriter, r *http.Request, s 
 		d.fail(w, err)
 		return
 	}
-	if err := d.record(r.Context(), r, s, "user.totp_change", s.User.ID, nil, nil); err != nil {
+	if err := d.noteTOTPSet(r, s.User, "user.totp_change"); err != nil {
 		d.fail(w, err)
 		return
 	}
 	http.Redirect(w, r, prefix+"/account?n=totp", http.StatusSeeOther)
+}
+
+// noteTOTPSet records that the user attached an authenticator (first setup or
+// a change): in the audit log with where it came from, and as an alert, so an
+// admin notices one nobody expected.
+func (d *Dashboard) noteTOTPSet(r *http.Request, u store.UserRow, action string) error {
+	ip := d.clientIP(r)
+	where := d.o.Geo.Locate(ip)
+	after := map[string]string{"email": u.Email, "network": ipHint(ip)}
+	if where != "" {
+		after["location"] = where
+	} else {
+		where = "an unknown location"
+	}
+	org, err := d.orgID(r.Context())
+	if err != nil {
+		return err
+	}
+	if err := d.o.DB.Write(r.Context(), func(tx store.Tx) error {
+		return audit.Record(r.Context(), tx, audit.Entry{OrgID: org, Actor: audit.Actor{Type: audit.ActorUser, ID: u.ID}, Action: action, Target: u.ID,
+			After: after, IP: ip})
+	}); err != nil {
+		return err
+	}
+	verb := "set up two-factor sign-in"
+	if action == "user.totp_change" {
+		verb = "changed their authenticator"
+	}
+	return d.o.Alerts.Record(r.Context(), notify.Alert{Severity: notify.SeverityInfo, Kind: "user.totp_set",
+		Message: fmt.Sprintf("%s %s from %s (%s). If that was not them, reset their two-factor sign-in.", u.Email, verb, where, ipHint(ip)),
+		Refs:    map[string]string{"user": u.ID, "at": d.o.Now().UTC().Format(time.RFC3339)}}, d.o.Now())
 }

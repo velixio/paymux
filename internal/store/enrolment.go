@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -60,4 +62,37 @@ func (db *DB) ClearEnrolmentToken(ctx context.Context, userID string) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM user_enrolment_tokens WHERE user_id = ?`, userID)
 		return err
 	})
+}
+
+// setupWindowMarker stands in the token column of a setup window: there is no
+// code to enter, the row only says until when setting up is allowed.
+const setupWindowMarker = "setup-window"
+
+// OpenTOTPSetup lets the user set up two-factor sign-in until the given time,
+// replacing any earlier window or code.
+func (db *DB) OpenTOTPSetup(ctx context.Context, userID string, until time.Time) error {
+	return db.Write(ctx, func(tx Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM user_enrolment_tokens WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO user_enrolment_tokens (user_id, token_hash, expires_at, unlocked_until) VALUES (?, ?, ?, ?)`,
+			userID, setupWindowMarker, ms(until), ms(until))
+		return err
+	})
+}
+
+// TOTPSetupUntil is the end of the user's setup window; ok is false when none
+// was ever opened (or it was used).
+func (db *DB) TOTPSetupUntil(ctx context.Context, userID string) (until time.Time, ok bool, err error) {
+	var v int64
+	err = db.Read(ctx, func(q Querier) error {
+		return q.QueryRowContext(ctx, `SELECT unlocked_until FROM user_enrolment_tokens WHERE user_id = ?`, userID).Scan(&v)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return fromMS(v), true, nil
 }

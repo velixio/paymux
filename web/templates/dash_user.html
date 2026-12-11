@@ -92,8 +92,8 @@
 <section class="settings-panel" id="account">
 <h2>Account</h2>
 <div class="action-row">
-<div><strong>Two-factor sign-in</strong><small>{{if eq .Role "admin"}}An admin's two-factor sign-in can only be reset from the command line: <code>paymux user reset-2fa</code>.{{else if .Enrolled}}For a lost or replaced phone: signs the user out; they scan a new QR code at their next sign-in.{{else}}Not set up yet. They scan a QR code at their first sign-in.{{end}}</small></div>
-{{if and .Enrolled (ne .Role "admin")}}<form method="post" action="/dashboard/users/{{.ID}}/reset-2fa"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">Reset 2FA</button></form>{{end}}
+<div><strong>Two-factor sign-in</strong><small>{{$.TOTPInfo}} {{if eq .Role "admin"}}An admin's two-factor sign-in can only be reset from the command line: <code>paymux user reset-2fa</code>.{{else if .Enrolled}}Reset it for a lost or replaced phone: signs the user out; they scan a new QR code at their next sign-in.{{end}}</small></div>
+{{with $.TOTPAction}}<form method="post" action="/dashboard/users/{{$.Managed.ID}}/reset-2fa"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn secondary" type="submit">{{.}}</button></form>{{end}}
 </div>
 {{if $.SSO}}<div class="action-row">
 <div><strong>Single sign-on</strong><small>Lets this account sign in through the identity provider, once.</small></div>

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/velixio/paymux/internal/alertcenter"
 	"github.com/velixio/paymux/internal/qrcode"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
@@ -65,6 +66,80 @@ func TestFirstSignInShowsTheQRCodeAtOnce(t *testing.T) {
 		if u, _ := db.UserByID(ctx, id); u.TOTPLastStep < 0 {
 			t.Error("still not enrolled")
 		}
+		// It is on the record, with where it came from, and raised as an alert.
+		if auditCount(t, db, "user.totp_enrolled") != 1 {
+			t.Error("the setup is not audited")
+		}
+		alerts, err := e.d.o.Alerts.List(ctx, store.DefaultOrgID, alertcenter.Filter{Kind: "user.totp_set"})
+		if err != nil || len(alerts) != 1 || !strings.Contains(alerts[0].Message, "newbie@example.com set up two-factor sign-in") {
+			t.Errorf("alert: %v %+v", err, alerts)
+		}
+		if until, open, _ := db.TOTPSetupUntil(ctx, id); open {
+			t.Errorf("the setup window is still open after use (until %v)", until)
+		}
+		admin := e.roleClient("admin")
+		if p := e.pageOK(admin, "/dashboard/users/"+id); !strings.Contains(p, "Set up ") || !strings.Contains(p, ">Reset 2FA<") {
+			t.Error("the user page does not say when 2FA was set up or offer a reset")
+		}
+	})
+}
+
+// Setting up is allowed for 72 hours after the user is created or reset; after
+// that a password alone opens nothing until an admin reopens it.
+func TestTwoFactorSetupClosesAfter72Hours(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		u, err := e.users().Create(ctx, "late@example.com", "viewer", goodPW)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if until, open, _ := db.TOTPSetupUntil(ctx, u.ID); !open || !until.Equal(e.clk.Now().Add(72*time.Hour)) {
+			t.Fatalf("window: %v %v", until, open)
+		}
+		e.clk.Add(73 * time.Hour)
+		e.passwordStep(e.c, "late@example.com", goodPW)
+		_, page := e.get(e.c, "/dashboard/login/totp")
+		if enrolSecretRE.MatchString(page) || strings.Contains(page, "<svg") || !strings.Contains(page, "setup has expired") {
+			t.Fatalf("a closed window shows the secret or no explanation:\n%s", page)
+		}
+		_, lp := e.get(e.c, "/dashboard/login") // the closed page has no form; any pre-login token will do
+		if r, body := e.post(e.c, "/dashboard/login/totp", url.Values{"code": {"123456"}, "csrf": {csrfOf(t, lp)}}); sessionCookie(r) != nil || enrolSecretRE.MatchString(body) || !strings.Contains(body, "setup has expired") {
+			t.Fatal("a closed window let someone in or showed the secret")
+		}
+		if u2, _ := db.UserByID(ctx, u.ID); u2.TOTPSecretEnc != nil {
+			t.Error("a secret was made while the window was closed")
+		}
+		admin := e.roleClient("admin")
+		p := e.pageOK(admin, "/dashboard/users/"+u.ID)
+		if !strings.Contains(p, ">Reopen setup<") {
+			t.Fatal("no way to reopen the setup")
+		}
+		r, _ := e.post(admin, "/dashboard/users/"+u.ID+"/reset-2fa", url.Values{"csrf": {csrfOf(t, p)}})
+		if r.StatusCode != 303 || r.Header.Get("Location") != "/dashboard/users/"+u.ID+"?n=setupopen" {
+			t.Fatalf("reopen: %d %s", r.StatusCode, r.Header.Get("Location"))
+		}
+		c := e.client()
+		e.passwordStep(c, "late@example.com", goodPW)
+		_, page = e.get(c, "/dashboard/login/totp")
+		checkQR(t, page)
+		// An admin's window is reopened only from the command line.
+		boss, err := e.users().Create(ctx, "boss@example.com", "admin", goodPW)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.clk.Add(73 * time.Hour)
+		admin = e.client()
+		_, rootSecret := e.seedUser("root@example.com", "admin", true)
+		e.login(admin, "root@example.com", rootSecret)
+		if p := e.pageOK(admin, "/dashboard/users/"+boss.ID); strings.Contains(p, "/reset-2fa") {
+			t.Error("an admin's setup can be reopened in the UI")
+		}
+		if err := e.users().ResetTOTP(ctx, "boss@example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if _, open, _ := db.TOTPSetupUntil(ctx, boss.ID); !open {
+			t.Error("the CLI reset does not reopen the setup")
+		}
 	})
 }
 
@@ -82,8 +157,8 @@ func TestCreatingAUserIssuesNoCode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if has, _ := db.HasEnrolmentToken(ctx, u.ID); has {
-			t.Error("an enrolment code was issued")
+		if until, open, _ := db.TOTPSetupUntil(ctx, u.ID); !open || until.Before(e.clk.Now().Add(71*time.Hour)) {
+			t.Errorf("no 72-hour setup window: %v %v", until, open)
 		}
 		page := e.pageOK(admin, "/dashboard/users/"+u.ID)
 		if strings.Contains(page, "Enrolment code") || strings.Contains(page, "/reset-2fa") {
@@ -183,6 +258,9 @@ func TestUsersChangeTheirOwnAuthenticator(t *testing.T) {
 		}
 		if auditCount(t, db, "user.totp_change") != 1 {
 			t.Error("the change is not audited")
+		}
+		if alerts, _ := e.d.o.Alerts.List(ctx, store.DefaultOrgID, alertcenter.Filter{Kind: "user.totp_set"}); len(alerts) != 1 || !strings.Contains(alerts[0].Message, "changed their authenticator") {
+			t.Errorf("no alert for the change: %+v", alerts)
 		}
 		// From now on the new app signs in and the old one does not.
 		e.clk.Add(time.Minute)

@@ -170,7 +170,23 @@ func (d *Dashboard) pendingUser(w http.ResponseWriter, r *http.Request) (store.U
 	return store.UserRow{}, false
 }
 
+// setupOpen reports whether a user without a second factor may set one up
+// now: only within the window an admin's create or reset opened.
+func (d *Dashboard) setupOpen(r *http.Request, u store.UserRow) (bool, error) {
+	if u.TOTPLastStep >= 0 {
+		return true, nil
+	}
+	return d.o.DB.EnrolmentUnlocked(r.Context(), u.ID, d.o.Now())
+}
+
 func (d *Dashboard) totpView(w http.ResponseWriter, r *http.Request, u store.UserRow, status int, msg string) {
+	if open, err := d.setupOpen(r, u); err != nil {
+		d.fail(w, err)
+		return
+	} else if !open {
+		d.render(w, status, "dash_totp", view{Title: "Two-factor authentication", CSRF: d.preToken(w, r), Email: u.Email, SetupClosed: true})
+		return
+	}
 	secret, uri, enrol, err := d.totpSecret(r, u)
 	if err != nil {
 		d.fail(w, err)
@@ -219,6 +235,11 @@ func (d *Dashboard) totpSubmit(w http.ResponseWriter, r *http.Request) {
 		d.totpView(w, r, u, http.StatusTooManyRequests, msgLockedOut)
 		return
 	}
+	if open, err := d.setupOpen(r, u); err != nil || !open {
+		d.totpView(w, r, u, http.StatusOK, "") // the closed-window page, or the error
+		return
+	}
+	enrolling := u.TOTPLastStep < 0
 	secret, _, _, err := d.totpSecret(r, u)
 	if err != nil {
 		d.fail(w, err)
@@ -248,6 +269,16 @@ func (d *Dashboard) totpSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	d.lim.reset(key)
 	d.budgets.kill(ticket, now)
+	if enrolling {
+		if err := d.o.DB.ClearEnrolmentToken(r.Context(), u.ID); err != nil { // the window is used up
+			d.fail(w, err)
+			return
+		}
+		if err := d.noteTOTPSet(r, u, "user.totp_enrolled"); err != nil {
+			d.fail(w, err)
+			return
+		}
+	}
 	d.finishSignIn(w, r, u, remember)
 }
 

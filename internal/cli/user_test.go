@@ -160,7 +160,7 @@ func TestUserCreateIssuesNoEnrolmentCode(t *testing.T) {
 	db := openDB(t, lookup)
 	defer db.Close()
 	u, _ := db.UserByEmail(context.Background(), "n@example.com")
-	if ok, _ := db.HasEnrolmentToken(context.Background(), u.ID); ok {
-		t.Error("a code was stored")
+	if _, open, _ := db.TOTPSetupUntil(context.Background(), u.ID); !open {
+		t.Error("no setup window opened")
 	}
 }

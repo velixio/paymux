@@ -12,7 +12,7 @@ import (
 )
 
 var notices = map[string]string{
-	"created":      "User created. They will set up two-factor authentication at first login.",
+	"created":      "User created. They will set up two-factor authentication at first login, within 72 hours. Share the password privately.",
 	"role":         "Role updated.",
 	"apps":         "App access updated.",
 	"disabled":     "User disabled and signed out.",
@@ -20,7 +20,8 @@ var notices = map[string]string{
 	"signedout":    "Signed out everywhere.",
 	"sessionended": "Session signed out.",
 	"sessiongone":  "That session had already ended.",
-	"totpreset":    "Two-factor sign-in reset and the user signed out. They set up a new authenticator at their next sign-in.",
+	"totpreset":    "Two-factor sign-in reset and the user signed out. They set up a new authenticator at their next sign-in, within 72 hours.",
+	"setupopen":    "They can set up two-factor sign-in at their next sign-in, within 72 hours.",
 	"sso":          "Single sign-on allowed. Their next sign-in through the identity provider with this e-mail is linked to the account.",
 }
 
@@ -171,8 +172,52 @@ func (d *Dashboard) renderUser(w http.ResponseWriter, r *http.Request, s *sessio
 			return
 		}
 		v.GeoCredit, v.GeoLink = d.o.Geo.Attribution()
+		if v.TOTPInfo, v.TOTPAction, err = d.totpStatus(r, org, u); err != nil {
+			d.fail(w, err)
+			return
+		}
 	}
 	d.render(w, status, "dash_user", v)
+}
+
+// totpStatus describes a user's second factor for the user page, and names the
+// button an admin may press ("" for none: admins are reset from the CLI).
+func (d *Dashboard) totpStatus(r *http.Request, org string, u store.UserRow) (info, action string, err error) {
+	if u.TOTPLastStep >= 0 {
+		var last store.AuditRow
+		var ok bool
+		err = d.o.DB.Read(r.Context(), func(q store.Querier) error {
+			last, ok, err = store.LatestAuditFor(r.Context(), q, org, u.ID, "user.totp_enrolled", "user.totp_change")
+			return err
+		})
+		if err != nil {
+			return "", "", err
+		}
+		info = "On."
+		if ok {
+			info = "Set up " + d.fmtTimeHuman(last.At)
+			if loc := d.o.Geo.Locate(last.IP); loc != "" {
+				info += " from " + loc
+			}
+			info += "."
+		}
+		action = "Reset 2FA"
+	} else {
+		until, ok, err := d.o.DB.TOTPSetupUntil(r.Context(), u.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if ok && until.After(d.o.Now()) {
+			info = "Not set up yet. They can set it up at sign-in until " + d.fmtTimeHuman(until) + "."
+		} else {
+			info = "Not set up, and the time to set it up has passed."
+			action = "Reopen setup"
+		}
+	}
+	if u.Role == RoleAdmin {
+		action = ""
+	}
+	return info, action, nil
 }
 
 func (d *Dashboard) userCreate(w http.ResponseWriter, r *http.Request, s *session) {
@@ -332,11 +377,12 @@ func (d *Dashboard) userReset2FA(w http.ResponseWriter, r *http.Request, s *sess
 	case u.Role == RoleAdmin:
 		d.renderUser(w, r, s, u, http.StatusForbidden, "An admin's two-factor sign-in can only be reset from the command line: paymux user reset-2fa.")
 		return
-	case u.TOTPLastStep < 0 && u.TOTPSecretEnc == nil:
-		d.renderUser(w, r, s, u, http.StatusBadRequest, "This user has not set up two-factor sign-in yet.")
-		return
 	}
 	if err := d.o.DB.ResetUserTOTP(r.Context(), u.ID); err != nil {
+		d.fail(w, err)
+		return
+	}
+	if err := d.users.OpenTOTPSetup(r.Context(), u.ID); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -348,7 +394,11 @@ func (d *Dashboard) userReset2FA(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n=totpreset", http.StatusSeeOther)
+	n := "totpreset"
+	if u.TOTPLastStep < 0 {
+		n = "setupopen"
+	}
+	http.Redirect(w, r, prefix+"/users/"+u.ID+"?n="+n, http.StatusSeeOther)
 }
 
 // userSSOLink lets an account that has a password be reached by single sign-on:
