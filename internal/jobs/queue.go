@@ -52,6 +52,9 @@ type Queue struct {
 	running   atomic.Bool
 }
 
+// DefaultLease is how long a worker holds a job before another may take it.
+const DefaultLease = 5 * time.Minute
+
 // New builds a Queue.
 func New(db *store.DB, opts Options) *Queue {
 	if opts.Workers <= 0 {
@@ -61,7 +64,7 @@ func New(db *store.DB, opts Options) *Queue {
 		opts.PollInterval = time.Second
 	}
 	if opts.Lease <= 0 {
-		opts.Lease = 5 * time.Minute
+		opts.Lease = DefaultLease
 	}
 	if opts.Clock == nil {
 		opts.Clock = time.Now
