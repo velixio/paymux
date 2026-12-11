@@ -25,6 +25,13 @@ const (
 	// because the store is asked one subscription per job, the queue serves
 	// other connectors' jobs in between.
 	StatusSweepTimeout = time.Minute
+	// StatusSweepSpacing is the gap between two queued checks, and
+	// StatusSweepWindow the most the checks are spread over (the spacing shrinks
+	// to fit a long list). Jobs are claimed oldest run_at first, so spread run_at
+	// values let the webhook jobs queued meanwhile interleave: a newer job waits
+	// behind at most the checks already due, which is about one claim's worth.
+	StatusSweepSpacing = 2 * time.Second
+	StatusSweepWindow  = time.Hour
 	// statusSweepGrace is how long after its period a subscription is left to
 	// the store's own notifications before the sweep asks.
 	statusSweepGrace = time.Hour
@@ -81,10 +88,15 @@ func (s *Service) queueSweep(ctx context.Context, pa store.ProviderAccount, day 
 	if len(lapsed) == 0 {
 		return nil
 	}
+	spacing := StatusSweepSpacing
+	if max := StatusSweepWindow / time.Duration(len(lapsed)); max < spacing {
+		spacing = max
+	}
+	start := s.nowUTC()
 	return s.db.Write(ctx, func(tx store.Tx) error {
-		for _, sub := range lapsed {
+		for i, sub := range lapsed {
 			if err := s.jobs.Enqueue(ctx, tx, jobs.Job{Kind: JobStatusSweepOne, Payload: map[string]string{"subscription_id": sub.ID},
-				DedupeKey: "sweep:" + sub.ID + ":" + day}); err != nil {
+				RunAt: start.Add(time.Duration(i) * spacing), DedupeKey: "sweep:" + sub.ID + ":" + day}); err != nil {
 				return err
 			}
 		}

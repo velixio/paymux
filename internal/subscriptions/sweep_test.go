@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -158,6 +159,7 @@ func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
 		if len(asked) != 0 {
 			t.Fatalf("the sweep asked the store itself: %v", asked)
 		}
+		e.setNow(t0.Add(time.Minute)) // the checks are spread over time; let them all fall due
 		for i := 0; i < 20; i++ { // a panicking job fails alone; the others complete
 			if n, err := e.q.RunOnce(ctx); err != nil {
 				t.Fatal(err)
@@ -205,6 +207,87 @@ func TestStatusSweepIsScheduledDaily(t *testing.T) {
 		}
 		if subscriptions.StatusSweepEvery != 24*time.Hour {
 			t.Errorf("every %v", subscriptions.StatusSweepEvery)
+		}
+	})
+}
+
+// The checks get spread run_at values, so a webhook job queued just after the
+// sweep is claimed before nearly all of them.
+func TestStatusSweepJobsInterleaveWithOtherJobs(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, t0)
+		const name = "sweep-test"
+		if _, _, ok := connector.Lookup(name); !ok {
+			connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
+				return nil, errors.New("not built")
+			},
+				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
+		}
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_sw1", OrgID: store.DefaultOrgID, Mode: e.scope.Mode,
+				Connector: name, Name: "pa_sw1", Status: "active", CreatedAt: t0})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const n = 40
+		for i := 0; i < n; i++ {
+			end := t0.Add(-3 * time.Hour)
+			sub := store.Subscription{ID: ids.New("sub"), OrgID: store.DefaultOrgID, Mode: e.scope.Mode, AppID: e.scope.AppID, Status: "active",
+				BillingMode: "provider_managed", ProviderRef: ids.ProviderRef(), ProviderAccountID: "pa_sw1", ProviderSubscriptionID: fmt.Sprintf("ps_%d", i),
+				Amount: 999, Currency: "USD", Interval: "month", IntervalCount: 1, AnchorAt: end, CurrentPeriodStart: end.AddDate(0, -1, 0),
+				CurrentPeriodEnd: end, Version: 1, CreatedAt: t0, UpdatedAt: t0, ExpiresAt: t0.AddDate(1, 0, 0)}
+			if err := db.Write(ctx, func(tx store.Tx) error {
+				cid, err := store.UpsertCustomer(ctx, tx, store.Customer{ID: ids.New("cus"), OrgID: store.DefaultOrgID, AppID: e.scope.AppID,
+					Mode: e.scope.Mode, ExternalRef: fmt.Sprintf("u_%d", i), Email: "a@example.com"}, t0)
+				if err != nil {
+					return err
+				}
+				sub.CustomerID = cid
+				return store.InsertSubscription(ctx, tx, sub)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := e.subs.RegisterStatusSweep(e.q); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.subs.StatusSweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// A webhook job queued just after the sweep (the clock has not moved).
+		var hooks int
+		e.q.Register("test.webhook", func(context.Context, json.RawMessage) error { hooks++; return nil })
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			return e.q.Enqueue(ctx, tx, jobs.Job{Kind: "test.webhook", Payload: map[string]string{}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var due, last int
+		if err := db.Read(ctx, func(q store.Querier) error {
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND run_at <= ?`, subscriptions.JobStatusSweepOne, t0.UnixMilli()).Scan(&due); err != nil {
+				return err
+			}
+			return q.QueryRowContext(ctx, `SELECT COUNT(DISTINCT run_at) FROM jobs WHERE kind = ?`, subscriptions.JobStatusSweepOne).Scan(&last)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if due > 1 || last != n {
+			t.Fatalf("%d of the %d checks are due now, %d distinct run_at values; want at most 1 due and %d distinct", due, n, last, n)
+		}
+		if _, err := e.q.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if hooks != 1 {
+			t.Errorf("the webhook job did not run in the first claim")
+		}
+		var maxRun int64
+		if err := db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, `SELECT MAX(run_at) FROM jobs WHERE kind = ?`, subscriptions.JobStatusSweepOne).Scan(&maxRun)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := time.UnixMilli(maxRun).Sub(t0); got > subscriptions.StatusSweepWindow {
+			t.Errorf("the checks are spread over %v, more than %v", got, subscriptions.StatusSweepWindow)
 		}
 	})
 }
