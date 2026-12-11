@@ -491,3 +491,40 @@ func TestProviderPageTogglesMerchantOfRecord(t *testing.T) {
 		}
 	})
 }
+
+// An app store invoices the buyer itself, so the "not merchant of record" switch
+// is not offered for its accounts and a posted request is refused.
+func TestProviderPageDoesNotOfferNotMerchantOfRecordForAStore(t *testing.T) {
+	const name = "dashstore"
+	if _, _, ok := connector.Lookup(name); !ok {
+		connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
+			return nil, errors.New("not built")
+		}, connector.Info{Name: name, DisplayName: "Dash store", MerchantOfRecord: true, StoreBilled: true})
+	}
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		err := db.Write(ctx, func(tx store.Tx) error {
+			return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_dashstore", OrgID: store.DefaultOrgID, Mode: "live", Connector: name,
+				Name: "Store", Status: "active", MerchantOfRecord: true, CreatedAt: e.clk.Now()})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := "/dashboard/providers/pa_dashstore"
+		owner := e.roleClient("admin")
+		body := e.pageOK(owner, page)
+		if strings.Contains(body, `action="`+page+`/mor"`) {
+			t.Error("the not-merchant-of-record switch is offered for a store")
+		}
+		if r, _ := e.post(owner, page+"/mor", url.Values{"csrf": {csrfOf(t, body)}, "not_mor": {"1"}}); r.StatusCode != 400 {
+			t.Errorf("posting the override: %d, want 400", r.StatusCode)
+		}
+		var got store.ProviderAccount
+		if err := db.Read(ctx, func(q store.Querier) (err error) { got, err = store.GetProviderAccount(ctx, q, "pa_dashstore"); return }); err != nil {
+			t.Fatal(err)
+		}
+		if got.NotMerchantOfRecord {
+			t.Error("the override was set")
+		}
+	})
+}

@@ -27,7 +27,9 @@
 {{if .Dunning}}<dt>Dunning</dt><dd>retry {{.Dunning}}{{if .NextRetry}}, next at {{.NextRetry}}{{end}}</dd>{{end}}
 {{if .RequiresReauth}}<dt>Re-authorization</dt><dd><span class="flag">required</span> the customer must authorise a new mandate</dd>{{end}}
 <dt>Created</dt><dd>{{.Created}}</dd>
+{{if .Store}}<dt>Store</dt><dd>{{.Store}}</dd>{{range .Info}}<dt><code>{{.Key}}</code></dt><dd>{{.Value}}</dd>{{end}}{{end}}
 </dl>
+{{if .ManagedNote}}<div class="stack"><h4>Cancel and change the amount</h4><p class="muted" id="managed-note">{{.ManagedNote}}</p></div>{{end}}
 
 <h3>Mandates</h3>
 <div class="table-scroll"><table class="grid">

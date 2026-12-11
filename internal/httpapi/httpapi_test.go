@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	_ "github.com/velixio/paymux/connectors/appstore"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -374,6 +375,30 @@ func (f *fixture) succeed(paymentID string, amount int64) {
 	if _, err := f.svc.ApplyAttemptSnapshot(ctx, a.ID, core.Snapshot{Status: state.AttemptCaptured, Amount: amount, Currency: "INR"}); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func TestRefundOfStorePaymentIsRefused(t *testing.T) {
+	each(t, func(t *testing.T, f *fixture) {
+		_, m := f.createPayment(createBody)
+		id := m["id"].(string)
+		f.succeed(id, 49900)
+		if err := f.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE provider_accounts SET connector = 'appstore' WHERE id = ?", f.pa)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r := f.do("POST", "/v1/payments/"+id+"/refunds", f.testKey, `{"amount":100}`)
+		if r.status != 422 || !strings.Contains(string(r.raw), "Refunds for App Store purchases are made by Apple") {
+			t.Fatalf("refund of an App Store payment: %d %s", r.status, r.raw)
+		}
+		var n int
+		if err := f.db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, "SELECT COUNT(*) FROM refunds").Scan(&n)
+		}); err != nil || n != 0 {
+			t.Fatalf("%d refunds, err %v", n, err)
+		}
+	})
 }
 
 func TestRefundEndpoints(t *testing.T) {

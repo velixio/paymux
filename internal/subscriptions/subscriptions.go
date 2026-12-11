@@ -41,6 +41,13 @@ var (
 	ErrAmountExceedsMandateLimit = errors.New("amount exceeds mandate limit")
 	ErrNoRoute                   = errors.New("no route")
 	ErrUnsupported               = errors.New("unsupported")
+	// Import errors (Service.Import).
+	ErrAccountMismatch     = errors.New("account mismatch")
+	ErrAlreadyAttached     = errors.New("already attached")
+	ErrInvalidTransaction  = errors.New("invalid transaction")
+	ErrEnvironmentMismatch = errors.New("environment mismatch")
+	// ErrProviderUnavailable is a store that could not answer; retry later.
+	ErrProviderUnavailable = errors.New("provider unavailable")
 )
 
 // Error is a typed domain error: Kind for errors.Is, Message for humans and the API.
@@ -320,6 +327,7 @@ type View struct {
 	RequiresReauthorization bool              `json:"requires_reauthorization"`
 	Description             string            `json:"description,omitempty"`
 	Metadata                map[string]string `json:"metadata"`
+	ProviderInfo            map[string]string `json:"provider_info,omitempty"`
 	AllowedConnectors       []string          `json:"allowed_connectors,omitempty"`
 	Country                 string            `json:"country,omitempty"`
 	ReturnURL               string            `json:"return_url,omitempty"`
@@ -346,7 +354,7 @@ func ViewSubscription(sub store.Subscription) View {
 		CurrentPeriodStart: sub.CurrentPeriodStart, CurrentPeriodEnd: sub.CurrentPeriodEnd, TrialEnd: tp(sub.TrialEnd),
 		TotalCount: sub.TotalCount, RenewalsDone: sub.RenewalsDone, CancelAtPeriodEnd: sub.CancelAtPeriodEnd,
 		CanceledAt: tp(sub.CanceledAt), EndedAt: tp(sub.EndedAt), PendingAmount: sub.PendingAmount, ProrationAdjust: sub.ProrationAdjust,
-		RequiresReauthorization: sub.RequiresReauthorization, Description: sub.Description, Metadata: meta,
+		RequiresReauthorization: sub.RequiresReauthorization, Description: sub.Description, Metadata: meta, ProviderInfo: sub.ProviderInfo,
 		AllowedConnectors: sub.AllowedConnectors, Country: sub.Country,
 		ReturnURL: sub.ReturnURL, MandateID: sub.MandateID, CreatedAt: sub.CreatedAt, Version: sub.Version}
 }

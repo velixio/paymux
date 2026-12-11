@@ -48,8 +48,9 @@
 </section>
 {{end}}
 <section class="webhook-config" aria-labelledby="provider-webhook-title">
-<h3 id="provider-webhook-title">Webhook</h3>
+<h3 id="provider-webhook-title">{{if .StoreBilled}}App Store Server Notifications URL (Version 2){{else}}Webhook{{end}}</h3>
 <div class="webhook-url"><code class="wrap">{{.Webhook}}</code><button type="button" class="btn small" data-copy="{{.Webhook}}">Copy</button></div>
+{{if .StoreBilled}}<p class="muted">Use the Production URL from the live account and the Sandbox URL from the test account.</p>{{end}}
 {{if .HasWebhookSecret}}<p class="notice">Secret saved.</p>{{else}}<p class="muted">No secret.</p>{{end}}
 {{if .WebhookPerCheckout}}<p class="notice">Sent with each checkout; no setup needed.</p>{{end}}
 {{if and .CanManage (not .Unavailable)}}

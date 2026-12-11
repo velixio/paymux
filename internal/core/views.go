@@ -12,24 +12,29 @@ import (
 // PaymentView is the public JSON shape of a payment, used by the API and as
 // the snapshot inside events. The client secret hash is never included.
 type PaymentView struct {
-	ID             string            `json:"id"`
-	Object         string            `json:"object"`
-	Livemode       bool              `json:"livemode"` // false for a test-mode object
-	Status         string            `json:"status"`
-	Kind           string            `json:"kind"`
-	Amount         int64             `json:"amount"`
-	Currency       string            `json:"currency"`
-	AmountReceived int64             `json:"amount_received"`
-	AmountRefunded int64             `json:"amount_refunded"`
-	OrderRef       string            `json:"order_ref,omitempty"`
-	Description    string            `json:"description,omitempty"`
-	CustomerID     string            `json:"customer_id,omitempty"`
-	Metadata       map[string]string `json:"metadata"`
-	ReturnURL      string            `json:"return_url,omitempty"`
-	ExpiresAt      time.Time         `json:"expires_at"`
-	CreatedAt      time.Time         `json:"created_at"`
-	Version        int64             `json:"version"`
-	Flags          []string          `json:"flags"`
+	ID       string `json:"id"`
+	Object   string `json:"object"`
+	Livemode bool   `json:"livemode"` // false for a test-mode object
+	Status   string `json:"status"`
+	Kind     string `json:"kind"`
+	// SubscriptionID is the subscription a renewal or first charge belongs to;
+	// ProviderPaymentID the provider's id for the succeeded (else latest)
+	// attempt (the Apple transactionId for the App Store). Both omitted when none.
+	SubscriptionID    string            `json:"subscription_id,omitempty"`
+	ProviderPaymentID string            `json:"provider_payment_id,omitempty"`
+	Amount            int64             `json:"amount"`
+	Currency          string            `json:"currency"`
+	AmountReceived    int64             `json:"amount_received"`
+	AmountRefunded    int64             `json:"amount_refunded"`
+	OrderRef          string            `json:"order_ref,omitempty"`
+	Description       string            `json:"description,omitempty"`
+	CustomerID        string            `json:"customer_id,omitempty"`
+	Metadata          map[string]string `json:"metadata"`
+	ReturnURL         string            `json:"return_url,omitempty"`
+	ExpiresAt         time.Time         `json:"expires_at"`
+	CreatedAt         time.Time         `json:"created_at"`
+	Version           int64             `json:"version"`
+	Flags             []string          `json:"flags"`
 	// The routing restrictions the payment was created with.
 	AllowedConnectors []string `json:"allowed_connectors,omitempty"`
 	Country           string   `json:"country,omitempty"`
@@ -44,7 +49,7 @@ func ViewPayment(p store.Payment) PaymentView {
 	if flags == nil {
 		flags = []string{}
 	}
-	return PaymentView{ID: p.ID, Object: "payment", Livemode: p.Mode == "live", Status: p.Status, Kind: p.Kind, Amount: p.Amount, Currency: p.Currency,
+	return PaymentView{ID: p.ID, Object: "payment", Livemode: p.Mode == "live", Status: p.Status, Kind: p.Kind, SubscriptionID: p.SubscriptionID, ProviderPaymentID: p.ProviderPaymentID, Amount: p.Amount, Currency: p.Currency,
 		AmountReceived: p.AmountReceived, AmountRefunded: p.AmountRefunded, OrderRef: p.OrderRef,
 		Description: p.Description, CustomerID: p.CustomerID, Metadata: meta, ReturnURL: p.ReturnURL,
 		ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, Version: p.Version, Flags: flags,

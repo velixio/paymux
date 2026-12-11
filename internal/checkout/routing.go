@@ -139,6 +139,9 @@ func RoutingAccounts(pas []store.ProviderAccount) []routing.Account {
 			Purposes: pa.EnabledPurposes, Disabled: pa.Status != "active"}
 		if _, info, ok := connector.Lookup(pa.Connector); ok {
 			a.SubscriptionCurrencies = info.SubscriptionCurrencies // a connector may bill subscriptions in fewer currencies
+			if info.StoreBilled {
+				a.Disabled = true // the store starts those purchases, never a Paymux checkout
+			}
 		}
 		accounts = append(accounts, a)
 	}
@@ -282,7 +285,7 @@ func testOnlyFallback(req core.RouteRequest, purpose string, pas []store.Provide
 	var out []store.ProviderAccount
 	for _, pa := range pas {
 		_, info, ok := connector.Lookup(pa.Connector)
-		if !ok || !info.TestOnly || pa.Status != "active" || pa.Mode != "test" {
+		if !ok || !info.TestOnly || info.StoreBilled || pa.Status != "active" || pa.Mode != "test" {
 			continue
 		}
 		if len(req.AllowedConnectors) > 0 && !slices.Contains(req.AllowedConnectors, pa.Connector) {

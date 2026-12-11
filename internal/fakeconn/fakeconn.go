@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/velixio/paymux/pkg/connector"
 )
@@ -92,6 +93,12 @@ type State struct {
 	NoHosts bool
 
 	hold HoldState
+
+	// BackfillFn answers BackfillEvents of RegisterBackfill's connector.
+	BackfillFn func(since, until time.Time) ([]connector.WebhookRequest, error)
+	// BackfillSince and BackfillUntil log the window of every BackfillEvents call.
+	BackfillSince, BackfillUntil []time.Time
+	backfill                     bool
 }
 
 var seq atomic.Int64
@@ -112,9 +119,20 @@ func RegisterRisk(prefix string) *State {
 }
 
 func register(prefix, configSchema string, extra connector.Info, hold bool) *State {
+	return registerWith2(prefix, configSchema, extra, hold, nil)
+}
+
+func registerWith(prefix string, set func(*State)) *State {
+	return registerWith2(prefix, schema, connector.Info{}, false, set)
+}
+
+func registerWith2(prefix, configSchema string, extra connector.Info, hold bool, set func(*State)) *State {
 	st := &State{Name: fmt.Sprintf("%s%d", prefix, seq.Add(1)), Payments: map[string]connector.PaymentSnapshot{},
 		Refunds: map[string]connector.RefundSnapshot{}, Disputes: map[string]connector.DisputeSnapshot{},
 		Payouts: map[string]connector.PayoutSnapshot{}, Mandates: map[string]connector.MandateSnapshot{}, Subs: map[string]connector.SubscriptionSnapshot{}}
+	if set != nil {
+		set(st)
+	}
 	info := connector.Info{
 		Version: "test", DisplayName: "Fake", ConfigSchema: json.RawMessage(configSchema),
 		Currencies: []string{"INR", "USD", "BDT"},
@@ -144,6 +162,9 @@ func register(prefix, configSchema string, extra connector.Info, hold bool) *Sta
 		st.Deps = append(st.Deps, deps)
 		if hold {
 			return &HoldConn{&Conn{st: st}}, nil
+		}
+		if st.backfill {
+			return &BackfillConn{&Conn{st: st}}, nil
 		}
 		return &Conn{st: st}, nil
 	}, info)

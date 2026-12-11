@@ -525,7 +525,7 @@ func (s *Service) uninvoicedPayments(ctx context.Context, q store.Querier, ent s
 	profiles := map[string]store.AppTaxProfile{}
 	for _, u := range all {
 		// A merchant-of-record account's payments are invoiced by the provider.
-		if !u.NotMerchantOfRecord && (u.MerchantOfRecord || s.isMoR(u.Connector)) {
+		if storeBilled(u.Connector) || (!u.NotMerchantOfRecord && (u.MerchantOfRecord || s.isMoR(u.Connector))) {
 			continue
 		}
 		if u.NoCountry {

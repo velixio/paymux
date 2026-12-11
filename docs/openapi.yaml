@@ -360,6 +360,11 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/RefundConflict"
+        "422":
+          description: "`refund_made_by_store`: the payment was taken by an app store (the App Store), which makes its refunds; Paymux books them from the store's notifications."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/refunds/{id}:
     get:
       operationId: getRefund
@@ -674,6 +679,65 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/InsufficientScope"
+  /v1/subscriptions/import:
+    post:
+      operationId: importSubscription
+      x-required-scope: subscriptions:write
+      summary: Attach a store purchase (App Store) to a customer
+      description: |
+        The purchase starts on the buyer's device, so your backend hands Paymux the signed transaction
+        (`Transaction.jwsRepresentation` of StoreKit 2). Paymux verifies it, reads the subscription's state from the
+        store and creates a provider-managed subscription for `customer`. Later renewals, expiry and refunds arrive from
+        the store's notifications. The key's mode picks the provider account: a test key uses the Sandbox account, a
+        live key the Production one.
+
+        `store_account_token` must be the account token the purchase carries (the App Store's `appAccountToken`,
+        compared without regard to case), so one account cannot claim another's purchase. Send the token your backend holds for its own logged-in user, never one from the client or from the transaction (it is readable in the JWS). Importing a purchase that is
+        already attached to the same customer returns it again (200); one attached to another customer is 409
+        `already_attached`. Use a stable `Idempotency-Key` per transaction.
+
+        422 errors: `account_mismatch`, `invalid_transaction` (not genuine, for another app, not a subscription, or a
+        product missing from the account's products), `environment_mismatch` (a Sandbox transaction with a live key, or
+        the reverse), `no_route` (no active account of the connector is linked to the app in this mode). A store that cannot confirm the purchase answers 502 `provider_unavailable`; retry.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportSubscriptionRequest"
+      responses:
+        "200":
+          description: The purchase was attached to this customer already; the subscription, refreshed from the store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "201":
+          description: The subscription that was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "409":
+          description: "`already_attached` (the purchase belongs to another customer), or an idempotency conflict."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          $ref: "#/components/responses/SubscriptionUnprocessable"
+        "502":
+          description: "`provider_unavailable`: the store could not confirm the purchase. Retry with the same `Idempotency-Key`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /v1/subscriptions/{id}:
     get:
       operationId: getSubscription
@@ -1022,7 +1086,8 @@ components:
       description: |
         `amount_exceeds_mandate_limit` (no e-NACH or provider-managed account can bill the amount),
         `no_route` (no subscription-capable provider account for the currency), `unsupported`, or
-        `provider_rejected` (the provider refused the request; the message is the provider's).
+        `provider_rejected` (the provider refused the request; the message is the provider's). Importing a store
+        purchase adds `account_mismatch`, `invalid_transaction` and `environment_mismatch`.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1100,7 +1165,13 @@ components:
                 - amount_exceeds_mandate_limit
                 - unsupported
                 - provider_rejected
-                - provider_rejected
+                - account_mismatch
+                - already_attached
+                - environment_mismatch
+                - invalid_transaction
+                - refund_made_by_store
+                - not_crypto
+                - coin_refused
                 - internal
             message: { type: string }
             request_id:
@@ -1176,6 +1247,8 @@ components:
         livemode: { type: boolean, description: "false for an object of test mode, true for a live one" }
         status: { $ref: "#/components/schemas/PaymentStatus" }
         kind: { type: string, enum: [one_time, renewal, mandate_setup] }
+        subscription_id: { type: string, description: The subscription this payment belongs to. Absent when it is not a subscription payment. }
+        provider_payment_id: { type: string, description: "The provider's id for the payment's succeeded (or latest) attempt. For the App Store it is the Apple transactionId. Absent until the provider reports one." }
         amount: { type: integer }
         currency: { type: string }
         amount_received: { type: integer }
@@ -1402,6 +1475,19 @@ components:
           description: Restricts routing to these connectors, as for a payment; a subscription no listed connector can bill (in this currency) is refused with 422 `no_route`. Kept on the subscription.
         country: { type: string, description: "Buyer country (ISO 3166 alpha-2), matched by routing rules. Kept on the subscription." }
       additionalProperties: false
+    ImportSubscriptionRequest:
+      type: object
+      required: [connector, signed_transaction, store_account_token, customer]
+      properties:
+        connector: { type: string, enum: [appstore], description: The store connector. }
+        signed_transaction: { type: string, maxLength: 65536, description: "The store's signed transaction (StoreKit 2 `Transaction.jwsRepresentation`). Never logged." }
+        store_account_token: { type: string, maxLength: 128, description: "The account token your backend holds for its own authenticated user: the UUID it set as the App Store `appAccountToken` for that user. It must equal the one the purchase carries. Never take it from the client request or read it out of the signed transaction: `appAccountToken` is readable in plain text in the JWS, so a token copied from it would make the check pass for a stolen transaction." }
+        customer:
+          allOf:
+            - $ref: "#/components/schemas/Customer"
+            - type: object
+              required: [external_ref]
+      additionalProperties: false
     Subscription:
       type: object
       required: [id, object, status, billing_mode, customer_id, amount, currency, interval, interval_count, current_period_start, current_period_end, renewals_done, cancel_at_period_end, requires_reauthorization, metadata, created_at, version]
@@ -1434,6 +1520,7 @@ components:
           items: { type: string }
           description: The connectors the subscription was restricted to when it was created. Absent when unrestricted.
         country: { type: string, description: The buyer country given when the subscription was created. Absent when none was given. }
+        provider_info: { type: object, additionalProperties: { type: string }, description: "Facts the provider reports about a provider-managed subscription (for example auto-renew or grace period). The keys depend on the connector. Absent when none." }
         return_url: { type: string }
         mandate_id: { type: string }
         created_at: { type: string, format: date-time }

@@ -176,6 +176,9 @@ func (s *Service) CreateAccount(ctx context.Context, actor audit.Actor, sc core.
 	if err != nil {
 		return store.ProviderAccount{}, invalid("config: %v", err)
 	}
+	if err := checkMode(live, in.Mode); err != nil {
+		return store.ProviderAccount{}, err
+	}
 	sealed, err := s.o.Box.Seal(in.Config, configAAD(id))
 	if err != nil {
 		return store.ProviderAccount{}, err
@@ -295,8 +298,12 @@ func (s *Service) UpdateAccount(ctx context.Context, actor audit.Actor, sc core.
 		if err := s.checkEndpointChange(pa, info, in.Config); err != nil {
 			return err
 		}
-		if _, err := factory(in.Config, s.deps(pa, info, in.Config)); err != nil {
+		built, err := factory(in.Config, s.deps(pa, info, in.Config))
+		if err != nil {
 			return invalid("config: %v", err)
+		}
+		if err := checkMode(built, pa.Mode); err != nil {
+			return err
 		}
 		if pa.ConfigEnc, err = s.o.Box.Seal(in.Config, configAAD(id)); err != nil {
 			return err
@@ -444,6 +451,9 @@ func (s *Service) SetNotMerchantOfRecord(ctx context.Context, actor audit.Actor,
 	pa, err := s.Account(ctx, sc, accountID)
 	if err != nil {
 		return err
+	}
+	if _, info, ok := connector.Lookup(pa.Connector); on && ok && info.StoreBilled {
+		return invalid("%s payments are billed and invoiced by the store: Paymux never invoices them", info.DisplayName)
 	}
 	return s.o.DB.Write(ctx, func(tx store.Tx) error {
 		if err := store.SetProviderAccountNotMoR(ctx, tx, accountID, on, s.o.Now().UTC()); err != nil {
@@ -703,6 +713,17 @@ func checkCredentialMode(mode string, cfg json.RawMessage) error {
 	case "test":
 		if hasPrefix(c.SecretKey, "sk_live_", "rk_live_") || hasPrefix(c.KeyID, "rzp_live_") {
 			return invalid("config: these are live credentials; a test account needs the provider's test credentials")
+		}
+	}
+	return nil
+}
+
+// checkMode asks a connector that can tell (connector.ModeChecker) whether its
+// config belongs to the account's mode.
+func checkMode(c connector.Connector, mode string) error {
+	if mc, ok := c.(connector.ModeChecker); ok {
+		if err := mc.CheckMode(mode); err != nil {
+			return invalid("config: %v", err)
 		}
 	}
 	return nil

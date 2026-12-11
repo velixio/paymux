@@ -86,6 +86,7 @@ var RouteScopes = map[string]string{
 	"POST /v1/payments/{id}/refunds":             authz.ScopeRefundsWrite,
 	"GET /v1/refunds/{id}":                       authz.ScopeRefundsRead,
 	"POST /v1/subscriptions":                     authz.ScopeSubscriptionsWrite,
+	"POST /v1/subscriptions/import":              authz.ScopeSubscriptionsWrite,
 	"GET /v1/subscriptions/{id}":                 authz.ScopeSubscriptionsRead,
 	"GET /v1/subscriptions":                      authz.ScopeSubscriptionsRead,
 	"POST /v1/subscriptions/{id}/cancel":         authz.ScopeSubscriptionsWrite,
@@ -174,6 +175,7 @@ func (a *API) Register(m Mux) {
 	route("POST /v1/payments/{id}/refunds", a.createRefund, true)
 	route("GET /v1/refunds/{id}", a.getRefund, false)
 	route("POST /v1/subscriptions", a.createSubscription, true)
+	route("POST /v1/subscriptions/import", a.importSubscription, true)
 	route("GET /v1/subscriptions/{id}", a.getSubscription, false)
 	route("GET /v1/subscriptions", a.listSubscriptions, false)
 	route("POST /v1/subscriptions/{id}/cancel", a.cancelSubscription, true)
@@ -385,6 +387,8 @@ func (a *API) failCore(w http.ResponseWriter, r *http.Request, err error) {
 		status, typ = http.StatusForbidden, "payment_blocked"
 	case errors.Is(err, core.ErrNotRefundable):
 		status, typ = http.StatusConflict, "not_refundable"
+	case errors.Is(err, core.ErrStoreRefund):
+		status, typ = http.StatusUnprocessableEntity, "refund_made_by_store"
 	case errors.Is(err, core.ErrRefundExceeds):
 		status, typ = http.StatusConflict, "refund_amount_exceeds_balance"
 	case errors.Is(err, core.ErrNoRoute):

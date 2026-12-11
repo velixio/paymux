@@ -73,6 +73,16 @@ type WebhookEventIDer interface {
 	WebhookEventID(req WebhookRequest) (id string, ok bool)
 }
 
+// EventBackfiller is optional. It lets the host recover webhooks that were
+// never delivered: BackfillEvents returns the provider's own record of every
+// notification sent in the window since..until, each as a request that
+// VerifyWebhook accepts exactly like a live delivery. The host asks for small
+// windows (a day at most) one after the other. Overlaps with live deliveries
+// are harmless: the host deduplicates on the event id.
+type EventBackfiller interface {
+	BackfillEvents(ctx context.Context, since, until time.Time) ([]WebhookRequest, error)
+}
+
 // SubscriptionManager is optional, for provider_managed billing
 // (CapSubscriptionManager). Razorpay and Whop implement it.
 type SubscriptionManager interface {
@@ -121,6 +131,39 @@ type Payouter interface {
 // sandbox, not for the live host".
 type ConnectionTester interface {
 	TestConnection(ctx context.Context) error
+}
+
+// ModeChecker is optional. A connector whose account config says which system
+// it talks to (the App Store's Production or Sandbox) implements it so Paymux
+// can refuse an account whose mode ("test" or "live") does not match. It is
+// asked when an account is created or its config changes; the error text is
+// shown to the operator.
+type ModeChecker interface {
+	CheckMode(mode string) error
+}
+
+// TransactionImporter is optional. A store connector (the App Store) whose
+// purchases start on the buyer's device implements it so the app's backend can
+// hand Paymux a signed transaction to attach. ImportTransaction verifies the
+// signed transaction, reads the provider's current state of its subscription
+// and returns both. A transaction that is not genuine, or is for another app,
+// wraps ErrInvalidSignature or ErrRejected; one for another environment (a
+// Sandbox purchase on a Production account) wraps ErrEnvironmentMismatch.
+// The signed transaction must never appear in an error.
+type TransactionImporter interface {
+	ImportTransaction(ctx context.Context, signed string) (ImportedTransaction, error)
+}
+
+// ImportedTransaction is what ImportTransaction learned. Payment is the
+// purchase charge (zero value when nothing was charged, a free trial).
+type ImportedTransaction struct {
+	Subscription SubscriptionSnapshot
+	Payment      PaymentSnapshot
+	// AccountToken is the buyer's account token the app put on the purchase.
+	AccountToken  string
+	Interval      string // day | week | month | year
+	IntervalCount int
+	ProductID     string
 }
 
 // ProviderWebhookConfig describes the inbound endpoint Paymux wants a

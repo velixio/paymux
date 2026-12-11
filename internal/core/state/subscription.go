@@ -88,6 +88,19 @@ func SubscriptionNext(from SubscriptionStatus, ev SubscriptionEvent) Subscriptio
 	return ignore
 }
 
+// SubscriptionReactivate is the one way out of a terminal state: a
+// subscription of a store (the App Store keeps the original transaction across
+// a resubscribe, and a refund can be reversed) that ended comes back as active.
+// It is not an event of SubscriptionNext, which keeps terminal states closed;
+// the caller decides that the subscription is store-billed and that the
+// provider says it is live again.
+func SubscriptionReactivate(from SubscriptionStatus) (SubscriptionStatus, bool) {
+	if from == SubEnded {
+		return SubActive, true
+	}
+	return from, false
+}
+
 // MandateStatus is the lifecycle state of a Mandate.
 type MandateStatus string
 

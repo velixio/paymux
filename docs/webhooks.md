@@ -84,6 +84,10 @@ Payment success and delivery success are independent. Fixing delivery does not r
 
 Expect events for payments, refunds, disputes, subscriptions, mandates, invoices, credit notes, payment links, and payouts where those features apply. Important examples include `payment.created`, `payment.succeeded`, `payment.failed`, `refund.succeeded`, `invoice.issued`, and `credit_note.issued`. Subscribe only to the events your consumer handles; do not infer a provider's capabilities from the existence of an event family.
 
+### Subscription events and `provider_info`
+
+For a subscription the provider manages, the subscription object in an event (and in the API) can carry `provider_info`, an object of strings the provider reports. The keys depend on the connector and the object is absent when there are none. For the App Store they are `original_transaction_id`, `transaction_id`, `product_id`, `environment`, `auto_renew` (`true` or `false`), `grace_until` (Unix milliseconds, set while Apple retries a failed renewal), `end_reason`, `offer` and `app_account_token` (the account the purchase is bound to). A change to `provider_info` alone, such as `auto_renew` flipping, produces a `subscription.updated` event (a change of `transaction_id` alone does not).
+
 ## Diagnose a receiver failure
 
 - Signature mismatch: check the exact raw bytes, endpoint secret, and three signed headers.

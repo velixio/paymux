@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"errors"
+	_ "github.com/velixio/paymux/connectors/appstore"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -413,6 +414,25 @@ func TestPaymentDetailHidesRefundFormWhenFullyRefunded(t *testing.T) {
 		}
 		body := e.pageOK(e.roleClient("operator"), "/dashboard/payments/"+f.pay.ID)
 		lacks(t, body, `action="/dashboard/payments/pay_d1/refund"`, "All remaining refundable funds", "refundable via")
+	})
+}
+
+func TestPaymentDetailHidesRefundFormForStorePayments(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		f := e.detailFixture()
+		op := e.roleClient("operator")
+		if body := e.pageOK(op, "/dashboard/payments/"+f.pay.ID); !strings.Contains(body, `action="/dashboard/payments/pay_d1/refund"`) {
+			t.Fatal("control: the Refund form is missing for a Razorpay payment")
+		}
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE provider_accounts SET connector = 'appstore' WHERE id = 'pa_rzp'")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		body := e.pageOK(op, "/dashboard/payments/"+f.pay.ID)
+		lacks(t, body, `action="/dashboard/payments/pay_d1/refund"`, "refundable via")
 	})
 }
 

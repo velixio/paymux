@@ -93,6 +93,11 @@ type Info struct {
 	// ReportsPaymentRisk says FetchPayment fills PaymentSnapshot.Risk, so Paymux
 	// fetches each settled payment once to collect it.
 	ReportsPaymentRisk bool `json:"reports_payment_risk,omitempty"`
+	// StoreBilled says the connector collects in an app store (App Store, Google
+	// Play): the store, not Paymux, starts every purchase. Paymux never starts a
+	// checkout with it, so routing leaves its accounts out of payments and
+	// subscriptions.
+	StoreBilled bool `json:"store_billed,omitempty"`
 	// WebhookEvents is the exact provider event set the connector consumes.
 	// The dashboard shows it for manual setup, and a WebhookConfigurator should
 	// subscribe to the same set.
@@ -650,6 +655,12 @@ type SubscriptionSnapshot struct {
 	Currency           string `json:"currency"`
 	CurrentPeriodStart int64  `json:"current_period_start,omitempty"`
 	CurrentPeriodEnd   int64  `json:"current_period_end,omitempty"`
+	// CancelAtPeriodEnd is whether the subscription will stop at the end of
+	// the period (auto-renew switched off). Nil means unknown: left unchanged.
+	CancelAtPeriodEnd *bool `json:"cancel_at_period_end,omitempty"`
+	// Details are provider facts shown to apps; the keys are the connector's.
+	// When non-nil they replace what was stored.
+	Details map[string]string `json:"details,omitempty"`
 }
 
 // MandateRequest creates a merchant-triggered mandate checkout.
