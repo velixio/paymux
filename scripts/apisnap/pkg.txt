@@ -47,15 +47,16 @@ var (
 )
 
 var (
-	ErrNotFound           = errors.New("connector: not found")
-	ErrInvalidCredentials = errors.New("connector: invalid credentials")
-	ErrTemporary          = errors.New("connector: temporary failure")
-	ErrUnsupported        = errors.New("connector: unsupported")
-	ErrRejected           = errors.New("connector: rejected by the provider")
-	ErrInvalidSignature   = errors.New("connector: webhook signature missing, wrong or stale")
-	ErrUnsigned           = errors.New("connector: webhook event type is not signed by the provider")
-	ErrInvalidReturn      = errors.New("connector: return signature invalid")
-	ErrMandateLimit       = errors.New("connector: amount exceeds mandate limit")
+	ErrNotFound            = errors.New("connector: not found")
+	ErrInvalidCredentials  = errors.New("connector: invalid credentials")
+	ErrTemporary           = errors.New("connector: temporary failure")
+	ErrUnsupported         = errors.New("connector: unsupported")
+	ErrRejected            = errors.New("connector: rejected by the provider")
+	ErrInvalidSignature    = errors.New("connector: webhook signature missing, wrong or stale")
+	ErrUnsigned            = errors.New("connector: webhook event type is not signed by the provider")
+	ErrInvalidReturn       = errors.New("connector: return signature invalid")
+	ErrMandateLimit        = errors.New("connector: amount exceeds mandate limit")
+	ErrEnvironmentMismatch = errors.New("connector: transaction is for another environment")
 )
 
 var ErrPrivateAddress = errors.New("connector: target is a private or special-use address")
@@ -320,6 +321,10 @@ type ErrRateLimited struct{ RetryAfter time.Duration }
 
 func (e ErrRateLimited) Error() string
 
+type EventBackfiller interface {
+	BackfillEvents(ctx context.Context, since, until time.Time) ([]WebhookRequest, error)
+}
+
 type Evidence struct {
 	Text  string            `json:"text,omitempty"`
 	Files map[string][]byte `json:"files,omitempty"`
@@ -374,6 +379,15 @@ type HoldManager interface {
 type HoldState struct {
 	On     bool   `json:"on"`
 	Detail string `json:"detail,omitempty"`
+}
+
+type ImportedTransaction struct {
+	Subscription  SubscriptionSnapshot
+	Payment       PaymentSnapshot
+	AccountToken  string
+	Interval      string
+	IntervalCount int
+	ProductID     string
 }
 
 type Info struct {
@@ -806,6 +820,10 @@ type SubscriptionSnapshot struct {
 type TimeRange struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
+}
+
+type TransactionImporter interface {
+	ImportTransaction(ctx context.Context, signed string) (ImportedTransaction, error)
 }
 
 type UPIDetails struct {
