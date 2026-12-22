@@ -12,7 +12,7 @@ import (
 
 func signedQR() string {
 	b := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	return b(`{"alg":"RS256","typ":"JWT"}`) + "." + b(`{"data":"{\"Irn\":\"`+strings.Repeat("ab", 32)+`\",\"DocNo\":\"VS/2627/000042\"}","iss":"NIC"}`+strings.Repeat(" ", 900)) + "." + b(strings.Repeat("sig", 120))
+	return b(`{"alg":"RS256","typ":"JWT"}`) + "." + b(`{"data":"{\"Irn\":\"`+strings.Repeat("ab", 32)+`\",\"DocNo\":\"AN/2627/000042\"}","iss":"NIC"}`+strings.Repeat(" ", 900)) + "." + b(strings.Repeat("sig", 120))
 }
 
 func withEInvoice(t *testing.T) Document {

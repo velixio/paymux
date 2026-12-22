@@ -4,7 +4,7 @@
 
 This spec covers two delivery paths for one codebase:
 
-- **Path 1 — internal hub.** Runs payments, subscriptions and GST invoicing for our own three products (voicestudio, supermetry, yupcha).
+- **Path 1 — internal hub.** Runs payments, subscriptions and GST invoicing for our own three products (acme-notes, acme-metrics, acme-desk).
 - **Path 2 — self-hostable product.** Lets other companies download, extend and theme it.
 
 **Path 2 is built on top of Path 1. It is not a rewrite.** Section 14 lists the seams Path 1 must build in so that Path 2 only adds to it.
@@ -34,11 +34,11 @@ We sell through several small products. Each needs to take one-time and **recurr
 Paymux is one small service between our apps and the providers:
 
 ```
-voicestudio ─┐                              ┌─ Razorpay
-supermetry  ─┼─ HTTPS API ─► Paymux ◄─ IPN ─┼─ PayU India
-yupcha      ─┘ ◄─ signed webhooks ─┘        ├─ Zoho Payments
-                 customers ─► pay pages,    └─ Whop
-                 invoices (hub or app domain)
+acme-notes   ─┐                              ┌─ Razorpay
+acme-metrics ─┼─ HTTPS API ─► Paymux ◄─ IPN ─┼─ PayU India
+acme-desk    ─┘ ◄─ signed webhooks ─┘        ├─ Zoho Payments
+                  customers ─► pay pages,    └─ Whop
+                  invoices (hub or app domain)
 ```
 
 Apps ask Paymux for a checkout or a subscription. Paymux picks a provider, sends the customer to that provider's hosted page, tracks the truth, issues GST invoices, and tells the app what happened.
@@ -246,7 +246,7 @@ Transition tables live in `internal/core/state`. They are pure functions with ex
 **Domains (both options are supported):**
 
 - **Hub domain (default).** Everything is served at `PAYMUX_BASE_URL`.
-- **Per-app custom domain.** An admin adds e.g. `pay.voicestudio.com` as an AppDomain.
+- **Per-app custom domain.** An admin adds e.g. `pay.acme-notes.example` as an AppDomain.
   - **Customer-facing routes only:** custom hosts serve `/pay`, `/return`, `/i` (invoices), `/s` (subscription checkout) and `/assets`. Dashboard, `/v1` API and `/hooks` stay on the base host only. Any other route on a custom host returns 404.
   - **Unknown hosts:** requests with an unknown `Host` get 421.
   - **TLS:** Caddy on-demand TLS calls `GET /internal/tls-allow?domain=<host>` on the **internal listener** (`PAYMUX_INTERNAL_LISTEN`, default `127.0.0.1:9100`, shared with metrics). It answers 200 only for AppDomains in `pending` or `active`.
@@ -654,7 +654,7 @@ The design is behind the public interface `pkg/tax.Regime`. India GST is the onl
 - **Format:** `{PREFIX}/{FY}/{seq:06}`, for example `INV/2627/000123` (15 chars) and `CN/2627/000045`.
   - Allowed characters are `[A-Z0-9/-]`, upper case only, since the invoice portal treats numbers as case-insensitive.
   - Setup rejects any prefix that could push a number past 16 characters.
-- **Per-app prefixes:** an app may set its own prefix (e.g. `VS`), which gives it its own series. Rule 46 allows several series.
+- **Per-app prefixes:** an app may set its own prefix (e.g. `AN`), which gives it its own series. Rule 46 allows several series.
 - **Gapless:** numbers are consecutive within a series, taken from `DocumentSeries` inside the issuing transaction, and reset at 1 April 00:00 IST.
 
 ### Buyer details captured (defaults)
@@ -702,7 +702,7 @@ The design is behind the public interface `pkg/tax.Regime`. India GST is the onl
   - "Tax Invoice", the number and date;
   - recipient name and address, GSTIN if registered, and State name and code;
   - place of supply (State name, or "Outside India" plus the country);
-  - SAC, description (app-provided, e.g. "Voicestudio Pro — Nov 2026"), and quantity 1 with unit "service";
+  - SAC, description (app-provided, e.g. "Acme Notes Pro — Nov 2026"), and quantity 1 with unit "service";
   - taxable value, then rate and amount for each of CGST, SGST and IGST, then the total in figures and in words;
   - "Whether tax is payable on reverse charge: No";
   - the payment method and provider reference;

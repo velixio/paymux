@@ -28,10 +28,10 @@ const cliGSTIN = "27AAPFU0939F1ZV"
 
 func TestTaxEntityAndAppTaxCommands(t *testing.T) {
 	dir := t.TempDir()
-	if code, _, errs := runIn(dir, "app", "create", "--name", "Voice Studio", "--slug", "vs"); code != 0 {
+	if code, _, errs := runIn(dir, "app", "create", "--name", "Acme Notes", "--slug", "an"); code != 0 {
 		t.Fatalf("app create: %d %s", code, errs)
 	}
-	code, out, errs := runIn(dir, "tax-entity", "add", "--gstin", cliGSTIN, "--legal-name", "Voice Studio Pvt Ltd", "--state", "27",
+	code, out, errs := runIn(dir, "tax-entity", "add", "--gstin", cliGSTIN, "--legal-name", "Acme Notes Pvt Ltd", "--state", "27",
 		"--lut", "AD270226000001A", "--lut-from", "2026-04-01", "--lut-to", "2027-03-31", "--signatory", "A. Signatory")
 	if code != 0 || !strings.Contains(out, "created tax entity te_") || !strings.Contains(out, cliGSTIN) {
 		t.Fatalf("tax-entity add: %d out=%q err=%q", code, out, errs)
@@ -41,7 +41,7 @@ func TestTaxEntityAndAppTaxCommands(t *testing.T) {
 		t.Errorf("duplicate: %d %q", code, errs)
 	}
 
-	code, out, errs = runIn(dir, "app", "tax", "--app", "vs", "--tax-entity", cliGSTIN, "--sac", "998315", "--rate", "1800", "--inclusive")
+	code, out, errs = runIn(dir, "app", "tax", "--app", "an", "--tax-entity", cliGSTIN, "--sac", "998315", "--rate", "1800", "--inclusive")
 	if code != 0 || !strings.Contains(out, "SAC 998315") || !strings.Contains(out, "inclusive=true") {
 		t.Fatalf("app tax: %d out=%q err=%q", code, out, errs)
 	}
@@ -53,7 +53,7 @@ func TestTaxEntityAndAppTaxCommands(t *testing.T) {
 			e.InvoicePrefix != "INV" || e.SignatoryName != "A. Signatory" {
 			t.Errorf("entity = %+v err=%v", e, err)
 		}
-		app, _ := store.GetAppBySlug(ctx, q, store.DefaultOrgID, "vs")
+		app, _ := store.GetAppBySlug(ctx, q, store.DefaultOrgID, "an")
 		p, err := store.GetAppTaxProfile(ctx, q, app.ID)
 		if err != nil || p.TaxEntityID != e.ID || !p.IssueInvoices || p.SACCode != "998315" || p.GSTRateBP != 1800 || !p.PricesIncludeTax {
 			t.Errorf("profile = %+v err=%v", p, err)
@@ -61,11 +61,11 @@ func TestTaxEntityAndAppTaxCommands(t *testing.T) {
 	})
 
 	// Exclusive pricing and a re-run replaces the profile.
-	if code, _, errs := runIn(dir, "app", "tax", "--app", "vs", "--tax-entity", cliGSTIN, "--rate", "500", "--inclusive=false"); code != 0 {
+	if code, _, errs := runIn(dir, "app", "tax", "--app", "an", "--tax-entity", cliGSTIN, "--rate", "500", "--inclusive=false"); code != 0 {
 		t.Fatalf("app tax again: %d %s", code, errs)
 	}
 	readDB(t, dir, func(q store.Querier) {
-		app, _ := store.GetAppBySlug(ctx, q, store.DefaultOrgID, "vs")
+		app, _ := store.GetAppBySlug(ctx, q, store.DefaultOrgID, "an")
 		if p, _ := store.GetAppTaxProfile(ctx, q, app.ID); p.PricesIncludeTax || p.GSTRateBP != 500 {
 			t.Errorf("profile = %+v", p)
 		}

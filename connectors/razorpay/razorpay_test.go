@@ -82,7 +82,7 @@ func TestCreateCheckoutRequestAndOptions(t *testing.T) {
 	}
 	o := na.Options
 	if o["key"] != testKeyID || o["order_id"] != "order_Nx0" || o["amount"] != float64(49900) || o["currency"] != "INR" ||
-		o["name"] != "Voice Studio" || o["callback_url"] != "https://pay.example.com/return/acc/pay_ref_01" {
+		o["name"] != "Acme Notes" || o["callback_url"] != "https://pay.example.com/return/acc/pay_ref_01" {
 		t.Errorf("options = %+v", o)
 	}
 	if pf, _ := o["prefill"].(map[string]any); pf["email"] != "a@example.com" || pf["contact"] != "+919999999999" || pf["name"] != "A B" {

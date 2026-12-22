@@ -140,7 +140,7 @@
 - Modify: `docs/tax.md` (or the existing invoicing doc: find it with `git grep -l "fx_pending" docs`), `docs/runbook.md`
 
 - [ ] **Step 1:** Document the override, backfill, rate job, import and register.
-- [ ] **Step 2:** Write the runbook. Take a pg_dump first. Then, in order: create the tax entity (operator: GSTIN, legal name, address, state, LUT number and validity, invoice prefix); give the voicestudio live app a tax profile with `issue_invoices` off; set the override on whop-live; run `paymux tax fx import` for October and November; run `paymux tax backfill-invoices --from 2026-10-01` as a dry run and review it; run it again with `--apply`; turn `issue_invoices` on; download November's report zip.
+- [ ] **Step 2:** Write the runbook. Take a pg_dump first. Then, in order: create the tax entity (operator: GSTIN, legal name, address, state, LUT number and validity, invoice prefix); give the acme-notes live app a tax profile with `issue_invoices` off; set the override on whop-live; run `paymux tax fx import` for October and November; run `paymux tax backfill-invoices --from 2026-10-01` as a dry run and review it; run it again with `--apply`; turn `issue_invoices` on; download November's report zip.
 - [ ] **Step 3:** Run `go vet ./... && go test ./...` and `go run ./scripts/apisnap` (no diff expected). They pass.
 - [ ] **Step 4: Commit.** `docs: tax records, the backfill and switching invoicing on`
 

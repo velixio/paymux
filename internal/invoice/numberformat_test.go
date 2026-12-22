@@ -89,7 +89,7 @@ func TestNumberFormatValidation(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		// The app's own prefix fits {prefix}-{seq:4} but not the default format.
 		e := newEnv(t, db, func(_ *store.TaxEntity, p *store.AppTaxProfile) { p.InvoicePrefix = "LONGP" })
-		base := invoice.TaxEntityInput{LegalName: "Voice Studio Pvt Ltd", GSTIN: supplierGSTIN}
+		base := invoice.TaxEntityInput{LegalName: "Acme Notes Pvt Ltd", GSTIN: supplierGSTIN}
 		for name, c := range map[string]struct{ format, reset, want string }{
 			"unknown token":       {"{prefix}-{year}-{seq}", "", "unknown token"},
 			"no sequence":         {"{prefix}-0001", "", "exactly one"},

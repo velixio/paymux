@@ -524,7 +524,7 @@ INSERT INTO public.api_keys (id, org_id, app_id, mode, prefix, sha256_hash, last
 -- Data for Name: app_domains; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.app_domains (id, org_id, app_id, host, is_primary, status, token, last_check_at, last_error, created_at) VALUES ('dom_01up', 'org_default', 'app_01up', 'pay.voicestudio.example.com', 1, 'active', 'tok01up', 1760000006000, NULL, 1760000005500);
+INSERT INTO public.app_domains (id, org_id, app_id, host, is_primary, status, token, last_check_at, last_error, created_at) VALUES ('dom_01up', 'org_default', 'app_01up', 'pay.acme-notes.example.com', 1, 'active', 'tok01up', 1760000006000, NULL, 1760000005500);
 
 
 --
@@ -545,7 +545,7 @@ INSERT INTO public.app_settings (app_id, key, value, updated_at) VALUES ('app_01
 -- Data for Name: apps; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.apps (id, org_id, name, slug, default_return_url, branding, created_at, updated_at) VALUES ('app_01up', 'org_default', 'Voice Studio', 'voicestudio', 'https://shop.example.com/thanks', '{"accent":"#0a7"}', 1760000001000, 1760000001000);
+INSERT INTO public.apps (id, org_id, name, slug, default_return_url, branding, created_at, updated_at) VALUES ('app_01up', 'org_default', 'Acme Notes', 'acme-notes', 'https://shop.example.com/thanks', '{"accent":"#0a7"}', 1760000001000, 1760000001000);
 
 
 --
@@ -638,7 +638,7 @@ INSERT INTO public.payments (id, org_id, app_id, mode, kind, subscription_id, am
 -- Data for Name: provider_accounts; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.provider_accounts (id, org_id, mode, connector, name, config_enc, status, statement_descriptor, provider_gstin, accepted_currencies, enabled_purposes, created_at, updated_at) VALUES ('pa_01up', 'org_default', 'test', 'razorpay', 'main', '\x00deadbeef01ff7f', 'active', 'VOICESTUDIO', '29AAAAA0000A1Z5', '["INR"]', '["one_time"]', 1760000001500, 1760000001500);
+INSERT INTO public.provider_accounts (id, org_id, mode, connector, name, config_enc, status, statement_descriptor, provider_gstin, accepted_currencies, enabled_purposes, created_at, updated_at) VALUES ('pa_01up', 'org_default', 'test', 'razorpay', 'main', '\x00deadbeef01ff7f', 'active', 'ACMENOTES', '29AAAAA0000A1Z5', '["INR"]', '["one_time"]', 1760000001500, 1760000001500);
 
 
 --

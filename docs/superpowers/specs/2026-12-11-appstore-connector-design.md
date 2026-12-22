@@ -4,9 +4,9 @@ Status: proposed, 2026-12-11. Google Play follows the same shape later (section 
 
 ## 1. Why
 
-VoiceStudio sells Pro on iOS through the App Store (bundle `sh.voicestudio.pro.mobile`, app 6829326272). On the web it already sells through Paymux (Paddle, Whop, Razorpay). Today the plan was for the VoiceStudio backend to talk to Apple directly. That would leave Apple's keys, signature checks and notification recovery in the app backend, and VoiceStudio would need a second billing integration, and a third once Google Play arrives.
+Acme Notes sells Pro on iOS through the App Store (bundle `com.example.notes`, app 1234567890). On the web it already sells through Paymux (Paddle, Whop, Razorpay). Today the plan was for the Acme Notes backend to talk to Apple directly. That would leave Apple's keys, signature checks and notification recovery in the app backend, and Acme Notes would need a second billing integration, and a third once Google Play arrives.
 
-Paymux already does that job for the web: provider secrets, verified inbound webhooks, deduplicated events, reconciliation, signed outbound webhooks, audit. Putting the App Store behind Paymux gives VoiceStudio one billing contract for every channel.
+Paymux already does that job for the web: provider secrets, verified inbound webhooks, deduplicated events, reconciliation, signed outbound webhooks, audit. Putting the App Store behind Paymux gives Acme Notes one billing contract for every channel.
 
 **Split of responsibility.**
 
@@ -55,8 +55,8 @@ New connector `appstore`, two provider accounts:
 
 | Account | Mode | Apple environment | Linked app |
 |---|---|---|---|
-| `appstore-live` | live | Production | `voicestudio` |
-| `appstore-sandbox` | test | Sandbox | `voicestudio-test` |
+| `appstore-live` | live | Production | `acme-notes` |
+| `appstore-sandbox` | test | Sandbox | `acme-notes-test` |
 
 Notification URLs, entered in App Store Connect (App Information → App Store Server Notifications, Version 2):
 
@@ -69,12 +69,12 @@ These go through the existing `internal/inbound` handler. No new public route.
 
 | Field | Example | Secret |
 |---|---|---|
-| `bundle_id` | `sh.voicestudio.pro.mobile` | no |
-| `app_apple_id` | `6829326272` | no |
+| `bundle_id` | `com.example.notes` | no |
+| `app_apple_id` | `1234567890` | no |
 | `issuer_id` | `d5a51171-cff9-4ec7-8092-d7fa1372feeb` | no |
 | `key_id` | `P7FDW658LQ` | no |
 | `private_key` | the `.p8` contents | **yes** |
-| `products` | `{"sh.voicestudio.pro.monthly": {"interval": "month", "interval_count": 1}}` | no |
+| `products` | `{"com.example.notes.pro.monthly": {"interval": "month", "interval_count": 1}}` | no |
 
 The environment is fixed by the account's mode: test means Sandbox, live means Production. It is not a config field, so one cannot be pointed at the other.
 
@@ -188,7 +188,7 @@ The response is the normal subscription object, plus `store`: `{ "original_trans
 
 ## 9. Test mode, sandbox and App Review
 
-Sandbox events land on the test account and reach the app backend through `voicestudio-test`'s webhook endpoint with `livemode: false`. App Review buys with sandbox Apple IDs against the production build, which means against real VoiceStudio accounts. The backend therefore applies `livemode: false` events only to accounts it has marked as review or test accounts, and ignores and logs them for everyone else. That rule lives in the app backend. Paymux only guarantees that a sandbox event is never live.
+Sandbox events land on the test account and reach the app backend through `acme-notes-test`'s webhook endpoint with `livemode: false`. App Review buys with sandbox Apple IDs against the production build, which means against real Acme Notes accounts. The backend therefore applies `livemode: false` events only to accounts it has marked as review or test accounts, and ignores and logs them for everyone else. That rule lives in the app backend. Paymux only guarantees that a sandbox event is never live.
 
 ## 10. Dashboard
 
@@ -238,9 +238,9 @@ No app-backend change beyond turning on the offer.
 ## 15. Rollout
 
 1. Ship the connector, import endpoint, routing guard, history job and dashboard, with tests on SQLite and PostgreSQL.
-2. Create `appstore-sandbox`, link it to `voicestudio-test`, set the sandbox URL in App Store Connect, send a test notification, and run the sandbox end-to-end run.
+2. Create `appstore-sandbox`, link it to `acme-notes-test`, set the sandbox URL in App Store Connect, send a test notification, and run the sandbox end-to-end run.
 3. The app backend switches the sandbox flow to Paymux.
-4. Create `appstore-live`, link it to `voicestudio`, set the production URL, then backfill: import existing live subscribers from the app backend's stored transactions, and let a 30-day Notification History run catch up.
+4. Create `appstore-live`, link it to `acme-notes`, set the production URL, then backfill: import existing live subscribers from the app backend's stored transactions, and let a 30-day Notification History run catch up.
 5. Remove direct Apple code from the app backend.
 
 ## 16. Decisions left to the builder

@@ -63,7 +63,7 @@ func TestDocumentNumberRollbackReturnsTheNumber(t *testing.T) {
 		}
 		// Another series (kind, prefix or fiscal year) counts independently.
 		_ = db.Write(ctx, func(tx store.Tx) error {
-			for _, c := range []struct{ kind, prefix, fy string }{{"credit_note", "INV", "2627"}, {"invoice", "VS", "2627"}, {"invoice", "INV", "2728"}} {
+			for _, c := range []struct{ kind, prefix, fy string }{{"credit_note", "INV", "2627"}, {"invoice", "AN", "2627"}, {"invoice", "INV", "2728"}} {
 				if v, err := store.NextDocumentNumber(ctx, tx, "te_1", c.kind, c.prefix, c.fy); err != nil || v != 1 {
 					t.Errorf("%+v: v=%d err=%v", c, v, err)
 				}
@@ -89,7 +89,7 @@ func TestTaxEntityProfileFXRoundTrip(t *testing.T) {
 				return err
 			}
 			if err := store.UpsertAppTaxProfile(ctx, tx, store.AppTaxProfile{AppID: "app_1", TaxEntityID: "te_1", IssueInvoices: false,
-				SACCode: "997331", GSTRateBP: 1800, InvoicePrefix: "VS"}, now); err != nil {
+				SACCode: "997331", GSTRateBP: 1800, InvoicePrefix: "AN"}, now); err != nil {
 				return err
 			}
 			return store.UpsertFXRate(ctx, tx, store.FXRate{OrgID: "org", Currency: "USD", Date: "2026-10-17", Rate: "83.2500", Source: "manual"}, now)
@@ -106,7 +106,7 @@ func TestTaxEntityProfileFXRoundTrip(t *testing.T) {
 				t.Errorf("by gstin: %+v %v", by, err)
 			}
 			p, err := store.GetAppTaxProfile(ctx, q, "app_1")
-			if err != nil || p.IssueInvoices || p.SACCode != "997331" || p.InvoicePrefix != "VS" || p.PricesIncludeTax {
+			if err != nil || p.IssueInvoices || p.SACCode != "997331" || p.InvoicePrefix != "AN" || p.PricesIncludeTax {
 				t.Errorf("profile = %+v err=%v", p, err)
 			}
 			r, err := store.GetFXRate(ctx, q, "org", "USD", "2026-10-17")

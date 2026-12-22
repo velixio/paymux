@@ -87,12 +87,12 @@ func TestAppListAndCreate(t *testing.T) {
 		body = e.pageOK(admin, "/dashboard/apps")
 		has(t, body, `action="/dashboard/apps"`)
 		tok := csrfOf(t, body)
-		r, _ := e.post(admin, "/dashboard/apps", url.Values{"name": {"Voicestudio"}, "slug": {"voicestudio"}, "return_url": {"https://vs.example.com/done"}, "csrf": {tok}})
+		r, _ := e.post(admin, "/dashboard/apps", url.Values{"name": {"Acme Notes"}, "slug": {"acme-notes"}, "return_url": {"https://notes.example.com/done"}, "csrf": {tok}})
 		if r.StatusCode != 303 || !strings.HasPrefix(r.Header.Get("Location"), "/dashboard/apps/app_") {
 			t.Fatalf("create: %d %s", r.StatusCode, r.Header.Get("Location"))
 		}
-		app, err := e.core.AppBySlug(ctx, core.OrgScope{OrgID: "org_default"}, "voicestudio")
-		if err != nil || app.DefaultReturnURL != "https://vs.example.com/done" {
+		app, err := e.core.AppBySlug(ctx, core.OrgScope{OrgID: "org_default"}, "acme-notes")
+		if err != nil || app.DefaultReturnURL != "https://notes.example.com/done" {
 			t.Fatalf("%+v %v", app, err)
 		}
 		if r.Header.Get("Location") != "/dashboard/apps/"+app.ID {
@@ -114,7 +114,7 @@ func TestAppListAndCreate(t *testing.T) {
 			form url.Values
 			code int
 		}{
-			"duplicate slug": {url.Values{"name": {"Again"}, "slug": {"voicestudio"}}, 409},
+			"duplicate slug": {url.Values{"name": {"Again"}, "slug": {"acme-notes"}}, 409},
 			"bad slug":       {url.Values{"name": {"Again"}, "slug": {"Bad Slug"}}, 400},
 			"no name":        {url.Values{"name": {" "}, "slug": {"ok"}}, 400},
 			"bad return url": {url.Values{"name": {"N"}, "slug": {"n"}, "return_url": {"javascript:alert(1)"}}, 400},

@@ -123,7 +123,7 @@ func TestLinkPageShowsPriceAndCollectsWhoIsPaying(t *testing.T) {
 		if r.status != 200 {
 			t.Fatalf("%d %s", r.status, r.body)
 		}
-		for _, want := range []string{"Voice Studio", "Course fee", "INR 499.00", `name="name"`, `name="email"`, `name="phone"`, `name="csrf"`,
+		for _, want := range []string{"Acme Notes", "Course fee", "INR 499.00", `name="name"`, `name="email"`, `name="phone"`, `name="csrf"`,
 			`lang="en"`, `/theme/default/theme.css`, "Continue to payment"} {
 			if !strings.Contains(r.body, want) {
 				t.Errorf("page lacks %q", want)

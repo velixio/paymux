@@ -56,7 +56,7 @@ func newInvoiceFixture(t *testing.T, db *store.DB) *invoiceFixture {
 			Connector: "fake", Name: "Fake", Status: "active", CreatedAt: now}); err != nil {
 			return err
 		}
-		if err := store.InsertTaxEntity(ctx, tx, store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Voice Studio",
+		if err := store.InsertTaxEntity(ctx, tx, store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Acme Notes",
 			GSTIN: "27AAPFU0939F1ZV", StateCode: "27", InvoicePrefix: "INV", CreditNotePrefix: "CN", CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
 		}

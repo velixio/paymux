@@ -174,13 +174,13 @@ func TestMembershipAndRenewalWebhooks(t *testing.T) {
 func TestRenewalVariantCarriesBoundedTitle(t *testing.T) {
 	f := newFake("")
 	if _, err := subMgr(t, f).CreateSubscriptionCheckout(context.Background(), connector.SubscriptionRequest{SubscriptionID: "sub_x", ProviderRef: "SUBREF01",
-		Amount: 49900, Currency: "BDT", Interval: "month", IntervalCount: 2, Description: "Voicestudio Pro"}); err != nil {
+		Amount: 49900, Currency: "BDT", Interval: "month", IntervalCount: 2, Description: "Acme Notes Pro"}); err != nil {
 		t.Fatal(err)
 	}
 	var generic map[string]map[string]any
 	_ = json.Unmarshal(f.bodies["POST /api/v1/checkout_configurations"], &generic)
 	variant := generic["variant"]
-	if variant["title"] != "Voicestudio Pro" {
+	if variant["title"] != "Acme Notes Pro" {
 		t.Fatalf("variant = %v", variant)
 	}
 	f2 := newFake("")
@@ -198,13 +198,13 @@ func TestOneTimeVariantCarriesBoundedTitle(t *testing.T) {
 	f := newFake("")
 	c := newConn(t, f)
 	if _, err := c.CreateCheckout(context.Background(), connector.CheckoutRequest{PaymentID: "p", AttemptID: "a", AppID: "app_1", ProviderRef: "R1",
-		Amount: 1000, Currency: "USD", Description: "Supermetry Pro"}); err != nil {
+		Amount: 1000, Currency: "USD", Description: "Acme Metrics Pro"}); err != nil {
 		t.Fatal(err)
 	}
 	var generic map[string]map[string]any
 	_ = json.Unmarshal(f.bodies["POST /api/v1/checkout_configurations"], &generic)
 	variant := generic["variant"]
-	if variant["title"] != "Supermetry Pro" || variant["billing_type"] != "one_time" {
+	if variant["title"] != "Acme Metrics Pro" || variant["billing_type"] != "one_time" {
 		t.Fatalf("variant = %v", variant)
 	}
 	f2 := newFake("")

@@ -364,15 +364,15 @@ func (c created) checkoutURL2(base string) string {
 // loadInvoice is a realistic GST invoice: five lines, a logo, inter-state tax.
 func loadInvoice() render.Document {
 	issued := time.Date(2026, 11, 3, 10, 30, 0, 0, tax.IST)
-	d := render.Document{Kind: render.KindInvoice, Number: "VS/2627/000042", IssueDate: issued,
-		Supplier: render.Party{LegalName: "Yupcha Technologies Private Limited", TradeName: "Voicestudio",
+	d := render.Document{Kind: render.KindInvoice, Number: "AN/2627/000042", IssueDate: issued,
+		Supplier: render.Party{LegalName: "Acme Desk Technologies Private Limited", TradeName: "Acme Notes",
 			Address: "12 MG Road, Indiranagar, Bengaluru 560038", GSTIN: "29ABCDE1234F1Z5", StateName: "Karnataka", StateCode: "29"},
 		Recipient:     render.Party{Name: "Priya Sharma", Address: "5 Park Street, Kolkata", StateName: "West Bengal", StateCode: "19", Country: "IN"},
 		PlaceOfSupply: "West Bengal (19)", SupplyType: tax.B2C, TemplateVersion: render.Version1,
 		PaymentMethod: "UPI", PaymentRef: "pay_9X2KQ7", SignatoryName: "A. Rao", FooterNote: "Thank you for your business."}
 	var taxable, igst int64
 	for i := 0; i < 5; i++ {
-		l := render.Line{Description: fmt.Sprintf("Voicestudio Pro seat %d, Nov 2026", i+1), SAC: "998314", Qty: 1, Unit: "service",
+		l := render.Line{Description: fmt.Sprintf("Acme Notes Pro seat %d, Nov 2026", i+1), SAC: "998314", Qty: 1, Unit: "service",
 			Taxable: 100000, IGSTRateBP: 1800, IGST: 18000}
 		d.Lines = append(d.Lines, l)
 		taxable += l.Taxable

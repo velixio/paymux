@@ -313,7 +313,7 @@ func newEnv(t *testing.T, db *store.DB, start time.Time) *env {
 		if err := store.SeedOrg(ctx, tx, "Paymux", start); err != nil {
 			return err
 		}
-		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Voicestudio", Slug: "vs",
+		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Acme Notes", Slug: "an",
 			DefaultReturnURL: "https://app.example.com/done", CreatedAt: start}); err != nil {
 			return err
 		}
@@ -330,7 +330,7 @@ func newEnv(t *testing.T, db *store.DB, start time.Time) *env {
 				return err
 			}
 		}
-		if err := store.InsertTaxEntity(ctx, tx, store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Voice Studio Pvt Ltd",
+		if err := store.InsertTaxEntity(ctx, tx, store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Acme Notes Pvt Ltd",
 			GSTIN: supplierGSTIN, StateCode: "27", InvoicePrefix: "INV", CreditNotePrefix: "CN", CreatedAt: start, UpdatedAt: start}); err != nil {
 			return err
 		}

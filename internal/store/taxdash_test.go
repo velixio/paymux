@@ -48,7 +48,7 @@ func TestTaxEntityListAndUpdate(t *testing.T) {
 		e := list[0]
 		e.TradeName, e.Address, e.LUTNumber = "Trade", "new address", "AD270226000001A"
 		e.LUTValidFrom, e.LUTValidTo = time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC)
-		e.InvoicePrefix, e.CreditNotePrefix, e.LogoBlobID = "VS", "VSC", "blob_x"
+		e.InvoicePrefix, e.CreditNotePrefix, e.LogoBlobID = "AN", "ANC", "blob_x"
 		e.SignatoryName, e.FooterNote, e.SupportEmail, e.TurnoverBand = "Sig", "foot", "h@example.com", "5cr"
 		if err := db.Write(ctx, func(tx store.Tx) error { return store.UpdateTaxEntity(ctx, tx, e, t0.Add(time.Hour)) }); err != nil {
 			t.Fatal(err)
