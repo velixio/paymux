@@ -199,6 +199,19 @@ func (s *Service) OpenCheckout(ctx context.Context, id, token string) (Checkout,
 		if err != nil {
 			return err
 		}
+		if terminal(cur.Status) && cur.BillingMode == string(connector.ProviderManaged) {
+			// It ended while the provider was making the checkout, so its cancel had
+			// nothing to cancel there: close the checkout now, and do not show it.
+			co.Kind, co.Subscription = CheckoutClosed, cur
+			if res.ProviderOrderID == "" || cur.ProviderSubscriptionID != "" {
+				return nil
+			}
+			cur.ProviderSubscriptionID = res.ProviderOrderID
+			if err := s.enqueueProviderCancel(ctx, tx, &cur, false); err != nil {
+				return err
+			}
+			return s.saveSub(ctx, tx, &cur)
+		}
 		if cur.CheckoutAction != "" || cur.CheckoutTokenHash != sub.CheckoutTokenHash {
 			return nil // another load won, or the token was replaced meanwhile
 		}
@@ -214,7 +227,9 @@ func (s *Service) OpenCheckout(ctx context.Context, id, token string) (Checkout,
 		}
 		return s.saveSub(ctx, tx, &cur)
 	})
-	co.Action = res.NextAction
+	if co.Kind != CheckoutClosed {
+		co.Action = res.NextAction
+	}
 	return co, err
 }
 
