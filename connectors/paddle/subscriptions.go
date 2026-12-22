@@ -189,17 +189,43 @@ func (p *paddle) FetchSubscription(ctx context.Context, ref connector.Subscripti
 	return s.snapshot()
 }
 
-// CancelSubscription cancels now or at the end of the billing period.
+// CancelSubscription cancels now or at the end of the billing period. Until the
+// customer pays, the only id is the checkout transaction's: that is canceled, so
+// it cannot be paid later. If it was paid already, the subscription it created
+// is canceled; while Paddle has not created it yet the error is temporary.
 func (p *paddle) CancelSubscription(ctx context.Context, ref connector.SubscriptionRef, atPeriodEnd bool) error {
-	if !strings.HasPrefix(ref.ProviderSubscriptionID, "sub_") {
+	id := ref.ProviderSubscriptionID
+	if strings.HasPrefix(id, "txn_") {
+		t, err := p.getTransaction(ctx, id)
+		if err != nil {
+			return err
+		}
+		if t, err = p.cancelUnpaid(ctx, t); err != nil {
+			return err
+		}
+		if !t.paid() {
+			return nil
+		}
+		if id = t.SubscriptionID; id == "" {
+			return fmt.Errorf("%w: paddle: checkout %s is paid, but its subscription does not exist yet", connector.ErrTemporary, t.ID)
+		}
+	}
+	if !strings.HasPrefix(id, "sub_") {
 		return connector.ErrNotFound
 	}
 	when := "immediately"
 	if atPeriodEnd {
 		when = "next_billing_period"
 	}
-	return p.do(ctx, "POST", "/subscriptions/"+url.PathEscape(ref.ProviderSubscriptionID)+"/cancel", nil,
-		map[string]string{"effective_from": when}, nil)
+	refused := p.do(ctx, "POST", "/subscriptions/"+url.PathEscape(id)+"/cancel", nil, map[string]string{"effective_from": when}, nil)
+	if !errors.Is(refused, connector.ErrRejected) {
+		return refused // nil when it was canceled
+	}
+	// Paddle refuses to cancel a canceled subscription, which is no error here.
+	if s, err := p.getSubscription(ctx, id); err == nil && s.Status == "canceled" {
+		return nil
+	}
+	return refused
 }
 
 // UpdateSubscriptionAmount replaces the subscription's item with a non-catalog
