@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -324,7 +325,11 @@ func TestCreateCheckoutRequestShape(t *testing.T) {
 				Description string `json:"description"`
 				Name        string `json:"name"`
 				TaxMode     string `json:"tax_mode"`
-				UnitPrice   struct {
+				Quantity    struct {
+					Minimum int `json:"minimum"`
+					Maximum int `json:"maximum"`
+				} `json:"quantity"`
+				UnitPrice struct {
 					Amount       string `json:"amount"`
 					CurrencyCode string `json:"currency_code"`
 				} `json:"unit_price"`
@@ -351,6 +356,10 @@ func TestCreateCheckoutRequestShape(t *testing.T) {
 	if p.UnitPrice.Amount != "499" || p.UnitPrice.CurrencyCode != "USD" || p.Name != "Pro plan" || p.Product.Name != "Pro plan" ||
 		p.Product.TaxCategory != "standard" || p.TaxMode != "internal" || len(p.Description) < 2 {
 		t.Errorf("price = %+v", p)
+	}
+	// Without a range Paddle lets the buyer pick 1 to 100 in the overlay.
+	if p.Quantity.Minimum != 1 || p.Quantity.Maximum != 1 {
+		t.Errorf("price.quantity = %+v, want exactly 1", p.Quantity)
 	}
 	if in.CurrencyCode != "USD" || in.CollectionMode != "automatic" || in.Checkout.URL != "https://pay.example.com/checkout" {
 		t.Errorf("body = %+v", in)
@@ -828,6 +837,9 @@ func TestRefund(t *testing.T) {
 	t.Run("not refundable", func(t *testing.T) {
 		for name, mod := range map[string]func(f *fake, r *connector.RefundRequest){
 			"not completed":    func(f *fake, r *connector.RefundRequest) { f.status = "ready" },
+			"billed":           func(f *fake, r *connector.RefundRequest) { f.status = "billed" },
+			"past due":         func(f *fake, r *connector.RefundRequest) { f.status = "past_due" },
+			"canceled":         func(f *fake, r *connector.RefundRequest) { f.status = "canceled" },
 			"over the total":   func(f *fake, r *connector.RefundRequest) { r.Amount = 500 },
 			"wrong currency":   func(f *fake, r *connector.RefundRequest) { r.Currency = "EUR" },
 			"two line items":   func(f *fake, r *connector.RefundRequest) { f.lineItems = 2; r.Amount = 100 },
@@ -848,6 +860,41 @@ func TestRefund(t *testing.T) {
 					}
 				}
 			}
+		}
+	})
+	t.Run("paid is waited out", func(t *testing.T) {
+		at := func(ago time.Duration) string { return time.Unix(nowUnix, 0).Add(-ago).UTC().Format(time.RFC3339) }
+		captured := func(ago time.Duration) []map[string]any {
+			return []map[string]any{{"payment_attempt_id": "a1", "status": "captured", "created_at": at(ago), "captured_at": at(ago)}}
+		}
+		var nr connector.ErrNotRefundable
+
+		f := newFake("paid")
+		f.payments = captured(time.Minute)
+		c := newConn(t, f)
+		for range 2 {
+			if _, err := c.Refund(ctx, req); !errors.Is(err, connector.ErrTemporary) || errors.As(err, &nr) {
+				t.Fatalf("a transaction paid a minute ago: %v, want a temporary error", err)
+			}
+		}
+		if slices.Contains(f.calls, "POST /adjustments") {
+			t.Error("the refund was sent before the transaction completed")
+		}
+		f.status = "completed" // the retry goes through
+		if s, err := c.Refund(ctx, req); err != nil || s.ProviderRefundID != "adj_new" {
+			t.Errorf("after completion: %+v %v", s, err)
+		}
+
+		// One that stays paid is refused with a reason, so the refund does not
+		// stay pending after the last retry.
+		f = newFake("paid")
+		f.payments = captured(31 * time.Minute)
+		if _, err := newConn(t, f).Refund(ctx, req); !errors.As(err, &nr) || !strings.Contains(nr.Reason, "paid") {
+			t.Errorf("paid for 31 minutes: %v", err)
+		}
+		// A transaction that does not say when it was paid is not waited for.
+		if _, err := newConn(t, newFake("paid")).Refund(ctx, req); !errors.As(err, &nr) {
+			t.Errorf("paid at an unknown time: %v", err)
 		}
 	})
 	t.Run("bad requests", func(t *testing.T) {

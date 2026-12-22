@@ -185,9 +185,13 @@ func (s *Service) enqueueProviderCancel(ctx context.Context, tx store.Tx, sub *s
 	if sub.ProviderSubscriptionID == "" {
 		return nil
 	}
-	key := fmt.Sprintf("sub:%s:provider-cancel:%t", sub.ID, atPeriodEnd)
-	return s.jobs.Enqueue(ctx, tx, jobs.Job{Kind: JobCancelAtProvider, DedupeKey: key,
+	return s.jobs.Enqueue(ctx, tx, jobs.Job{Kind: JobCancelAtProvider, DedupeKey: providerCancelKey(sub.ID, atPeriodEnd),
 		Payload: map[string]any{"subscription_id": sub.ID, "at_period_end": atPeriodEnd}})
+}
+
+// providerCancelKey is the dedupe key of a subscription's JobCancelAtProvider.
+func providerCancelKey(subID string, atPeriodEnd bool) string {
+	return fmt.Sprintf("sub:%s:provider-cancel:%t", subID, atPeriodEnd)
 }
 
 // ---- update amount -----------------------------------------------------

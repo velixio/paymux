@@ -119,6 +119,13 @@ func HasUnclaimedJob(ctx context.Context, q Queryer, dedupeKeys []string) (bool,
 	return false, nil
 }
 
+// HasActiveJob reports whether a job with this dedupe key is waiting or running.
+func HasActiveJob(ctx context.Context, q Queryer, dedupeKey string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE dedupe_key = ? AND state IN ('pending','running')`, dedupeKey).Scan(&n)
+	return n > 0, err
+}
+
 // CompleteJob marks the job done, but only if it is still the claim identified
 // by attempts (the claim token). It reports whether a row was updated; false
 // means a newer claim superseded this worker.

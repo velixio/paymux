@@ -65,6 +65,8 @@ Some providers keep the plan of a subscription paid by a given method: Razorpay 
 
 `POST /v1/subscriptions/{id}/payment_method` starts payment-method replacement where supported. Cancellation has its own operation and state rules. Read each response instead of assuming every connector can update an active agreement in place.
 
+**After a subscription has ended.** Canceling, or letting the 24-hour setup window pass, also cancels a provider-managed subscription at the provider; at Paddle that closes a checkout nobody has paid yet. If the provider still reports the subscription live or charges for it, Paymux cancels it there again and raises the alert `subscription.charged_after_end` for each such charge ([what to do](runbook.md#a-charge-after-a-subscription-ended)). The subscription does not come back, the charge is not booked and nothing is refunded automatically. App Store subscriptions are the exception: the store runs them, and one can return.
+
 The mandate amount limits in the current implementation are described in OpenAPI and connector declarations. This guide describes product behavior; verify current provider and regulatory requirements before configuring a live billing program.
 
 ## GST invoice setup

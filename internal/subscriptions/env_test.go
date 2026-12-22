@@ -39,6 +39,8 @@ type rec struct {
 	mandateReqs  []connector.MandateRequest
 	subReqs      []connector.SubscriptionRequest
 	canceled     []string
+	cancelErrs   []error // what the next CancelSubscription calls answer, in order
+	onSubCreate  func()  // runs while the provider creates a subscription checkout
 	updated      []int64
 	mandates     map[string]connector.MandateSnapshot
 	chargeFn     func(connector.ChargeRequest) (connector.PaymentSnapshot, error)
@@ -167,6 +169,9 @@ func (c mandateConn) RevokeMandate(_ context.Context, ref connector.MandateRef) 
 type managedConn struct{ base }
 
 func (c managedConn) CreateSubscriptionCheckout(_ context.Context, req connector.SubscriptionRequest) (connector.CheckoutResult, error) {
+	if c.r.onSubCreate != nil {
+		c.r.onSubCreate()
+	}
 	c.r.mu.Lock()
 	defer c.r.mu.Unlock()
 	c.r.subReqs = append(c.r.subReqs, req)
@@ -191,6 +196,11 @@ func (c managedConn) CancelSubscription(_ context.Context, ref connector.Subscri
 	c.r.mu.Lock()
 	defer c.r.mu.Unlock()
 	c.r.canceled = append(c.r.canceled, fmt.Sprintf("%s:%t", ref.ProviderSubscriptionID, atEnd))
+	if len(c.r.cancelErrs) > 0 {
+		err := c.r.cancelErrs[0]
+		c.r.cancelErrs = c.r.cancelErrs[1:]
+		return err
+	}
 	return nil
 }
 func (c managedConn) UpdateSubscriptionAmount(_ context.Context, _ connector.SubscriptionRef, amount int64) error {

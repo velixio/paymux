@@ -494,14 +494,22 @@ adjustment and notification-setting permissions.
 - [ ] **Checkout** (`paddle.go`): a transaction with a non-catalog price and
   product, `tax_mode: internal`, and `checkout.url` set to the account's payment
   link page. Check that Paddle returns `<url>?_ptxn=<id>`, that the page opens the
-  overlay, and which tax categories a new account has enabled.
+  overlay, and which tax categories a new account has enabled. Every price is sent
+  with `quantity` minimum 1 and maximum 1: check that the overlay offers no quantity.
+- [ ] **Closing a checkout** (`close.go`): `PATCH /transactions/{id}` to
+  `canceled` on a `ready` transaction; that the payment link and an overlay already
+  open then refuse the payment; and what Paddle answers while a payment is being
+  taken (the connector reads the status again and reports the refusal unless the
+  transaction is paid or canceled).
 - [ ] **Failed attempts**: the shape of `payments[]` after a declined card, and
   that the transaction stays `ready` (the connector reports it as
   requires_action with the error code, and `past_due` as failed).
 - [ ] **Refunds**: a full and a partial refund of a taxed sale (the connector
   sends the line item and the amount tax-inclusive), the `pending_approval` to
   `approved` step (the sandbox approves every ten minutes), and that the
-  `paymux:<ref>` marker in the adjustment's reason survives.
+  `paymux:<ref>` marker in the adjustment's reason survives. Also how long a
+  transaction stays `paid` before `completed`, and that `captured_at` is set
+  meanwhile: a refund waits for 30 minutes after it, then fails.
 - [ ] **Amounts** in currencies whose minor unit Paddle may not share with
   ISO 4217 (HUF, TWD, COP): Paymux sends the ISO minor unit.
 - [ ] **Webhooks**: `Paddle-Signature` on a real delivery, and whether a retry
@@ -519,7 +527,11 @@ adjustment and notification-setting permissions.
   is the first event carrying `subscription_id`; a trial through
   `trial_period`; cancel now and at period end; an amount change through
   `PATCH /subscriptions/{id}` with a non-catalog price on the same product and
-  `proration_billing_mode: do_not_bill`.
+  `proration_billing_mode: do_not_bill`. Also canceling before the first
+  payment (the checkout transaction is canceled), canceling between `paid` and the
+  subscription's creation (tried again until `subscription_id` is set), and what
+  Paddle answers to canceling a canceled subscription, and to canceling now one
+  that is already set to cancel at the period end.
 - [ ] **Disputes** (`disputes.go`): the action and status of
   `chargeback_warning`, `chargeback` and `chargeback_reverse` adjustments (the
   webhook simulator sends a chargeback), and the `order_by=id[DESC]` listing.

@@ -88,12 +88,22 @@ conformance kit fails when the two disagree.
 | `Lister`              | `list`                 | `ListPayments`, `ListRefunds` (reconciliation) |
 | `Settler`             | `settle`               | `ListSettlements` |
 | `Canceler`            | `cancel`               | `CancelCheckout` |
-| `SubscriptionManager` | `subscription_manager` | provider-managed recurring billing |
+| `CheckoutCloser`      | (none)                 | `CloseCheckout`: a one-time checkout that takes no more payments cannot be paid later. A paid, canceled or unknown checkout is no error; report every other refusal |
+| `SubscriptionManager` | `subscription_manager` | provider-managed recurring billing; see below |
 | `MandateManager`      | `mandate_manager`      | merchant-triggered debits on a mandate |
 | `Payouter`            | `payout`               | `CreatePayout`, `FetchPayout`: money out to a bank account or UPI id |
 | `OAuthConnector`      | `oauth`                | `OAuthDefaultScopes`, `OAuthAuthorizeURL`, `OAuthCallbackConfig`, `OAuthExchange`: the dashboard's **Connect** button |
 | `WebhookConfigurator` | `webhook_config`       | `ConfigureWebhook`: the provider page's **Configure webhook** button |
 | `ConnectionTester`    | (none)                 | `TestConnection`: the dashboard's **Test** button; see below |
+
+### Canceling a subscription (`SubscriptionManager`)
+
+Paymux calls `CancelSubscription` with the id it has. Where that is still the
+checkout's (`CheckoutResult.ProviderOrderID`), close the checkout, or the customer
+can pay it after the cancel. If it was paid already, cancel the subscription it
+created, or return `ErrTemporary` until that exists: the job tries again.
+`ErrNotFound` means there is nothing to cancel, and ends the job. Canceling a
+canceled subscription is no error.
 
 ### Provider webhook setup (`WebhookConfigurator`)
 
@@ -314,7 +324,7 @@ Return the typed errors from `pkg/connector/errors.go` (wrap with `%w`):
 | `ErrRateLimited{RetryAfter}` | retry after the delay. |
 | `ErrUnsupported` | this provider cannot do it (for example amount updates). The API answers 422 `unsupported` with the message. |
 | `ErrRejected` | the provider says the request is invalid or not allowed: its 400, 409 and 422-style answers ("currency not supported", "only offers can be updated"). Classify them after the specific errors above (not found, invalid credentials, rate limited, not refundable, unsupported) and before the 5xx case. The API answers 422 `provider_rejected` with the provider's message, scrubbed by the log redactor (known secrets, key shapes, personal data) and cut to 300 characters, so keep the provider's text in the error. Not retried. |
-| `ErrNotRefundable{Reason}` | the provider refuses this refund; not retried. |
+| `ErrNotRefundable{Reason}` | the provider refuses this refund; not retried. A payment that cannot be refunded *yet* is `ErrTemporary`, but only for less than the refund job's ten tries take (34 minutes at the least): after the last one the refund would stay pending, so answer `ErrNotRefundable` before that. |
 | `ErrMandateLimit` | the debit exceeds the mandate limit. |
 | `ErrInvalidReturn` | `HandleReturn` signature check failed. |
 | `ErrInvalidSignature` | see below. |
