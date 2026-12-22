@@ -187,8 +187,95 @@ func TestCancelSubscription(t *testing.T) {
 			t.Errorf("atPeriodEnd=%v: effective_from = %v", atEnd, got)
 		}
 	}
-	if err := c.CancelSubscription(ctx, connector.SubscriptionRef{ProviderSubscriptionID: testTxn}, true); !errors.Is(err, connector.ErrNotFound) {
-		t.Errorf("before purchase: %v", err)
+}
+
+// Until the customer pays, the subscription's only id is its checkout
+// transaction: canceling must close that, or the customer can still pay it and
+// Paddle bills them every period.
+func TestCancelSubscriptionBeforeItExists(t *testing.T) {
+	ctx := context.Background()
+	ref := connector.SubscriptionRef{ProviderSubscriptionID: testTxn}
+	api := func(status string) *txnAPI {
+		a := newTxnAPI(status)
+		a.txn["custom_data"] = map[string]any{"ref": "sub_ref_01", "sub": "subs_01"}
+		a.h[cancelSub] = func(map[string][]string, map[string]any) (int, any) { return 200, dataOf(subEntity("canceled")) }
+		return a
+	}
+
+	t.Run("an unpaid checkout is canceled, once", func(t *testing.T) {
+		for _, atEnd := range []bool{false, true} {
+			a := api("ready")
+			c := connWith(t, a)
+			for range 2 {
+				if err := c.CancelSubscription(ctx, ref, atEnd); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if a.txn["status"] != "canceled" || a.count(patchTxn) != 1 || a.count(cancelSub) != 0 {
+				t.Errorf("status %v, calls %v", a.txn["status"], a.calls)
+			}
+		}
+	})
+	t.Run("a paid checkout: its subscription is canceled", func(t *testing.T) {
+		for atEnd, want := range map[bool]string{true: "next_billing_period", false: "immediately"} {
+			a := api("completed")
+			a.txn["subscription_id"] = testSub
+			if err := connWith(t, a).CancelSubscription(ctx, ref, atEnd); err != nil {
+				t.Fatal(err)
+			}
+			if a.bodies[cancelSub]["effective_from"] != want || a.count(patchTxn) != 0 {
+				t.Errorf("atPeriodEnd=%v: body %v, calls %v", atEnd, a.bodies[cancelSub], a.calls)
+			}
+		}
+	})
+	t.Run("paid, but Paddle has not made the subscription yet", func(t *testing.T) {
+		a := api("ready")
+		a.beforePatch = func() { a.txn["status"] = "paid" } // the customer pays as we cancel
+		c := connWith(t, a)
+		for range 2 {
+			if err := c.CancelSubscription(ctx, ref, false); !errors.Is(err, connector.ErrTemporary) {
+				t.Fatalf("err = %v, want a temporary error so the job tries again", err)
+			}
+		}
+		a.txn["status"], a.txn["subscription_id"] = "completed", testSub
+		if err := c.CancelSubscription(ctx, ref, false); err != nil || a.count(cancelSub) != 1 {
+			t.Errorf("the retry: %v, calls %v", err, a.calls)
+		}
+	})
+	t.Run("a refusal of an open checkout is reported", func(t *testing.T) {
+		a := api("ready")
+		a.patchFails = 400
+		if err := connWith(t, a).CancelSubscription(ctx, ref, false); !errors.Is(err, connector.ErrRejected) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a transaction Paddle does not know", func(t *testing.T) {
+		if err := connWith(t, newRoutes()).CancelSubscription(ctx, ref, false); !errors.Is(err, connector.ErrNotFound) {
+			t.Errorf("err = %v", err)
+		}
+		if err := connWith(t, newRoutes()).CancelSubscription(ctx, connector.SubscriptionRef{ProviderSubscriptionID: "x"}, false); !errors.Is(err, connector.ErrNotFound) {
+			t.Errorf("a foreign id: %v", err)
+		}
+	})
+}
+
+// Paddle refuses to cancel a canceled subscription. That is what was asked for;
+// any other refusal is an error.
+func TestCancelSubscriptionAgain(t *testing.T) {
+	status := "canceled"
+	rt := newRoutes()
+	rt.h[cancelSub] = func(map[string][]string, map[string]any) (int, any) {
+		return 400, errBody("subscription_is_canceled_action_invalid", "the subscription is canceled")
+	}
+	rt.h[getSub] = func(map[string][]string, map[string]any) (int, any) { return 200, dataOf(subEntity(status)) }
+	c := connWith(t, rt)
+	ref := connector.SubscriptionRef{ProviderSubscriptionID: testSub}
+	if err := c.CancelSubscription(context.Background(), ref, false); err != nil {
+		t.Errorf("already canceled: %v", err)
+	}
+	status = "active"
+	if err := c.CancelSubscription(context.Background(), ref, false); !errors.Is(err, connector.ErrRejected) {
+		t.Errorf("a live subscription: %v", err)
 	}
 }
 
