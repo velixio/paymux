@@ -49,6 +49,12 @@ const (
 	// refund reference. Paddle has no idempotency key and no custom data on an
 	// adjustment, so the reference is how a repeated Refund finds its own.
 	refundReasonPrefix = "paymux:"
+	// paidWait is how long after its capture a transaction may stay "paid" (it
+	// becomes "completed" once Paddle has processed it) before a refund stops
+	// waiting for it. It must be shorter than the time the hub retries a refund
+	// (ten tries over 34 to 51 minutes): the last try then gets a final answer,
+	// and the refund fails with a reason instead of staying pending.
+	paidWait = 30 * time.Minute
 )
 
 const configSchema = `{
@@ -565,6 +571,7 @@ type transaction struct {
 	CustomData     map[string]any `json:"custom_data"`
 	SubscriptionID string         `json:"subscription_id"`
 	CreatedAt      string         `json:"created_at"`
+	BilledAt       string         `json:"billed_at"`
 	Details        struct {
 		Totals struct {
 			Total      string `json:"total"`
@@ -589,6 +596,7 @@ type payment struct {
 	Status        string  `json:"status"`
 	ErrorCode     *string `json:"error_code"`
 	CreatedAt     string  `json:"created_at"`
+	CapturedAt    string  `json:"captured_at"`
 	MethodDetails struct {
 		Type string `json:"type"`
 		Card *struct {
@@ -627,6 +635,20 @@ func (t transaction) latestAttempt() *payment {
 		}
 	}
 	return best
+}
+
+// capturedAt is when the transaction was paid (unix ms), or 0 when Paddle does
+// not say.
+func (t transaction) capturedAt() int64 {
+	for _, p := range t.Payments {
+		if p.Status != "captured" {
+			continue
+		}
+		if at := parseTime(firstNonEmpty(p.CapturedAt, p.CreatedAt)); at > 0 {
+			return at
+		}
+	}
+	return parseTime(t.BilledAt)
 }
 
 // mapStatus maps a transaction (with its latest payment attempt) to the SDK
@@ -897,7 +919,9 @@ func (p *paddle) FetchPayment(ctx context.Context, ref connector.PaymentRef) (co
 // type full for the whole amount of a transaction not refunded before, else a
 // partial adjustment of its line item. Paddle approves most live refunds by
 // hand, so the answer is usually pending. A repeated call finds the adjustment
-// it made before (the refund reference is in its reason) and answers with it.
+// it made before (the refund reference is in its reason) and answers with it. A
+// transaction that was just paid cannot be refunded until Paddle completes it:
+// that is a temporary error for paidWait after the capture, and a refusal then.
 func (p *paddle) Refund(ctx context.Context, req connector.RefundRequest) (connector.RefundSnapshot, error) {
 	if req.ProviderPaymentID == "" || req.Amount <= 0 {
 		return connector.RefundSnapshot{}, errors.New("paddle: refund needs a transaction id and a positive amount")
@@ -929,6 +953,9 @@ func (p *paddle) Refund(ctx context.Context, req connector.RefundRequest) (conne
 			}
 			held += v
 		}
+	}
+	if t.Status == "paid" && p.deps.Now().UnixMilli()-t.capturedAt() < paidWait.Milliseconds() {
+		return connector.RefundSnapshot{}, fmt.Errorf("%w: paddle: transaction %s is paid but not completed yet; it can be refunded once it is", connector.ErrTemporary, t.ID)
 	}
 	if t.Status != "completed" {
 		return connector.RefundSnapshot{}, connector.ErrNotRefundable{Reason: fmt.Sprintf("transaction is %s; only a completed transaction can be refunded", t.Status)}
