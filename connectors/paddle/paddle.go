@@ -775,7 +775,7 @@ func (p *paddle) ParseWebhook(_ context.Context, req connector.WebhookRequest) (
 		if err := json.Unmarshal(ev.Data, &t); err != nil {
 			return nil, fmt.Errorf("paddle: %s data: %w", ev.EventType, err)
 		}
-		if t.SubscriptionID != "" || t.CustomData["sub"] != nil {
+		if t.ofSubscription() {
 			if t.SubscriptionID == "" {
 				// The first payment of a subscription checkout before Paddle has
 				// made the subscription: transaction.completed names it.
