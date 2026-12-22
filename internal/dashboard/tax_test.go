@@ -87,8 +87,8 @@ func TestReportsPageDownloadsAndZip(t *testing.T) {
 }
 
 func (e *env) createEntityForm(tok string, over map[string]string) map[string]string {
-	f := map[string]string{"legal_name": "Voice Studio Pvt Ltd", "trade_name": "Voicestudio", "gstin": supplierGSTIN, "address": "1 MG Road, Mumbai 400001",
-		"invoice_prefix": "VS", "credit_note_prefix": "VSC", "signatory_name": "A. Signatory", "footer_note": "Thank you", "support_email": "help@example.com",
+	f := map[string]string{"legal_name": "Acme Notes Pvt Ltd", "trade_name": "Acme Notes", "gstin": supplierGSTIN, "address": "1 MG Road, Mumbai 400001",
+		"invoice_prefix": "AN", "credit_note_prefix": "ANC", "signatory_name": "A. Signatory", "footer_note": "Thank you", "support_email": "help@example.com",
 		"turnover_band": "up to 5 crore", "csrf": tok}
 	for k, v := range over {
 		f[k] = v
@@ -120,7 +120,7 @@ func TestTaxEntityCreateEditAndLogo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ent.StateCode != "27" || ent.InvoicePrefix != "VS" || ent.LUTNumber != "AD270226000001A" || ent.LogoBlobID == "" ||
+		if ent.StateCode != "27" || ent.InvoicePrefix != "AN" || ent.LUTNumber != "AD270226000001A" || ent.LogoBlobID == "" ||
 			ent.LUTValidFrom.In(taxIST).Format("2006-01-02") != "2026-04-01" || ent.LUTValidTo.In(taxIST).Format("2006-01-02") != "2027-03-31" {
 			t.Fatalf("entity %+v", ent)
 		}
@@ -132,7 +132,7 @@ func TestTaxEntityCreateEditAndLogo(t *testing.T) {
 		if blob.ContentType != "image/png" || !bytes.Equal(blob.Data, logo) {
 			t.Fatalf("logo blob %+v", blob.ContentType)
 		}
-		has(t, e.pageOK(admin, "/dashboard/tax-entities"), "Voice Studio Pvt Ltd", supplierGSTIN, "2027-03-31")
+		has(t, e.pageOK(admin, "/dashboard/tax-entities"), "Acme Notes Pvt Ltd", supplierGSTIN, "2027-03-31")
 
 		// validation
 		for name, o := range map[string]map[string]string{
@@ -158,15 +158,15 @@ func TestTaxEntityCreateEditAndLogo(t *testing.T) {
 		// edit
 		page := "/dashboard/tax-entities/" + ent.ID
 		body = e.pageOK(admin, page)
-		has(t, body, `action="`+page+`"`, `value="Voicestudio"`, `value="AD270226000001A"`, `value="2027-03-31"`, `value="VS"`, supplierGSTIN, "logo")
+		has(t, body, `action="`+page+`"`, `value="Acme Notes"`, `value="AD270226000001A"`, `value="2027-03-31"`, `value="AN"`, supplierGSTIN, "logo")
 		tok = csrfOf(t, body)
-		edit := e.createEntityForm(tok, map[string]string{"trade_name": "VS Pay", "address": "New HQ", "lut_number": "", "lut_from": "", "lut_to": "", "invoice_prefix": "VSI",
+		edit := e.createEntityForm(tok, map[string]string{"trade_name": "AN Pay", "address": "New HQ", "lut_number": "", "lut_from": "", "lut_to": "", "invoice_prefix": "ANI",
 			"number_format": "{prefix}-{seq:4}", "series_reset": "never"})
 		if r, b := e.postMultipart(admin, page, edit, "", "", nil); r.StatusCode != 303 {
 			t.Fatalf("edit: %d\n%s", r.StatusCode, b)
 		}
 		got, _ := e.inv.FindTaxEntity(ctx, ent.ID)
-		if got.TradeName != "VS Pay" || got.Address != "New HQ" || got.InvoicePrefix != "VSI" || got.LUTNumber != "" || !got.LUTValidTo.IsZero() || got.LogoBlobID != ent.LogoBlobID ||
+		if got.TradeName != "AN Pay" || got.Address != "New HQ" || got.InvoicePrefix != "ANI" || got.LUTNumber != "" || !got.LUTValidTo.IsZero() || got.LogoBlobID != ent.LogoBlobID ||
 			got.NumberFormat != "{prefix}-{seq:4}" || got.SeriesReset != store.SeriesResetNever {
 			t.Fatalf("after edit %+v", got)
 		}
@@ -247,7 +247,7 @@ func TestAppTaxProfileTab(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		app := e.seedApp("alpha")
-		ent, err := e.inv.AddTaxEntity(ctx, audit.System, invoice.TaxEntityInput{LegalName: "Voice Studio", GSTIN: supplierGSTIN})
+		ent, err := e.inv.AddTaxEntity(ctx, audit.System, invoice.TaxEntityInput{LegalName: "Acme Notes", GSTIN: supplierGSTIN})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -257,14 +257,14 @@ func TestAppTaxProfileTab(t *testing.T) {
 		has(t, body, `name="tax_entity_id"`, ent.ID, `name="sac_code"`, `name="gst_rate"`, `name="issue_invoices"`, `name="prices_include_tax"`)
 		tok := csrfOf(t, body)
 		form := url.Values{"tax_entity_id": {ent.ID}, "issue_invoices": {"1"}, "sac_code": {"998314"}, "gst_rate": {"5"}, "prices_include_tax": {"1"},
-			"invoice_prefix": {"VS"}, "credit_note_prefix": {"VSC"}, "csrf": {tok}}
+			"invoice_prefix": {"AN"}, "credit_note_prefix": {"ANC"}, "csrf": {tok}}
 		if r, b := e.post(admin, page+"/tax", form); r.StatusCode != 303 {
 			t.Fatalf("save: %d\n%s", r.StatusCode, b)
 		}
 		var prof store.AppTaxProfile
 		_ = db.Read(ctx, func(q store.Querier) (err error) { prof, err = store.GetAppTaxProfile(ctx, q, app.ID); return })
 		if prof.TaxEntityID != ent.ID || !prof.IssueInvoices || prof.SACCode != "998314" || prof.GSTRateBP != 500 || !prof.PricesIncludeTax ||
-			prof.InvoicePrefix != "VS" || prof.CreditNotePrefix != "VSC" {
+			prof.InvoicePrefix != "AN" || prof.CreditNotePrefix != "ANC" {
 			t.Fatalf("profile %+v", prof)
 		}
 		body = e.pageOK(admin, page+"?tab=tax")

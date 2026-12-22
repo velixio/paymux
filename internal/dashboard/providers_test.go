@@ -80,7 +80,7 @@ func TestProviderCreateRendersTheSchemaForm(t *testing.T) {
 		tok := csrfOf(t, body)
 		form := url.Values{"connector": {st.Name}, "name": {"Main account"}, "mode": {"test"}, "cfg_key_id": {"key_123"}, "cfg_key_secret": {"s3cr3t-value"},
 			"cfg_region": {"sg"}, "cfg_test_mode": {"1"}, "cfg_retries": {"3"}, "currency": {"INR", "USD"}, "purpose": {"one_time", "subscription"},
-			"statement_descriptor": {"VOICESTUDIO"}, "provider_gstin": {"27AAPFU0939F1ZV"}, "app_id": {app.ID}, "csrf": {tok}}
+			"statement_descriptor": {"ACMENOTES"}, "provider_gstin": {"27AAPFU0939F1ZV"}, "app_id": {app.ID}, "csrf": {tok}}
 		r, b := e.post(admin, "/dashboard/providers", form)
 		if r.StatusCode != 303 || !strings.HasPrefix(r.Header.Get("Location"), "/dashboard/providers/pa_") {
 			t.Fatalf("create: %d %s\n%s", r.StatusCode, r.Header.Get("Location"), b)
@@ -101,7 +101,7 @@ func TestProviderCreateRendersTheSchemaForm(t *testing.T) {
 			return
 		})
 		if pa.Mode != "test" || pa.Name != "Main account" || strings.Join(pa.AcceptedCurrencies, ",") != "INR,USD" || strings.Join(pa.EnabledPurposes, ",") != "one_time,subscription" ||
-			pa.StatementDescriptor != "VOICESTUDIO" || len(linked) != 1 || linked[0] != id {
+			pa.StatementDescriptor != "ACMENOTES" || len(linked) != 1 || linked[0] != id {
 			t.Fatalf("account %+v linked %v", pa, linked)
 		}
 		var aud []store.AuditRow

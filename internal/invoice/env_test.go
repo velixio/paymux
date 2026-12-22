@@ -147,7 +147,7 @@ func newEnv(t *testing.T, db *store.DB, tw ...tweak) *env {
 	e.core = core.NewService(core.Options{DB: db, Settings: e.set, Jobs: e.q, Emitter: emitter, Now: e.clock,
 		OnPaymentSucceeded: e.inv.OnPaymentSucceeded, OnRefundSucceeded: e.inv.OnRefundSucceeded})
 
-	ent := store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Voice Studio Pvt Ltd", TradeName: "Voicestudio",
+	ent := store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Acme Notes Pvt Ltd", TradeName: "Acme Notes",
 		GSTIN: supplierGSTIN, PAN: "AAPFU0939F", Address: "1 MG Road, Mumbai 400001", StateCode: "27",
 		LUTNumber: "AD270226000001A", LUTValidFrom: time.Date(2026, 4, 1, 0, 0, 0, 0, tax.IST), LUTValidTo: time.Date(2027, 3, 31, 0, 0, 0, 0, tax.IST),
 		InvoicePrefix: "INV", CreditNotePrefix: "CN", SignatoryName: "A. Signatory", FooterNote: "Thank you", SupportEmail: "help@example.com",
@@ -160,7 +160,7 @@ func newEnv(t *testing.T, db *store.DB, tw ...tweak) *env {
 		if err := store.SeedOrg(ctx, tx, "Paymux", e.now); err != nil {
 			return err
 		}
-		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Voicestudio", Slug: "vs",
+		if err := store.InsertApp(ctx, tx, store.App{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Acme Notes", Slug: "an",
 			DefaultReturnURL: "https://app.example.com/return", CreatedAt: e.now}); err != nil {
 			return err
 		}
@@ -206,7 +206,7 @@ var (
 func (e *env) pay(amount int64, currency string, cust *core.CustomerInput, providerAccount string) (store.Payment, store.Attempt) {
 	e.t.Helper()
 	res, err := e.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: e.scope, Amount: amount, Currency: currency,
-		OrderRef: "ord", Description: "Voicestudio Pro - Oct 2026", Customer: cust})
+		OrderRef: "ord", Description: "Acme Notes Pro - Oct 2026", Customer: cust})
 	if err != nil {
 		e.t.Fatal(err)
 	}

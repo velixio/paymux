@@ -78,7 +78,7 @@ func newEnv(t *testing.T, db *store.DB) *env {
 	}
 	err := db.Write(ctx, func(tx store.Tx) error {
 		for _, a := range []store.App{
-			{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Voice Studio", Slug: "vs", DefaultReturnURL: "https://app.example.com/back", CreatedAt: e.now},
+			{ID: "app_1", OrgID: store.DefaultOrgID, Name: "Acme Notes", Slug: "an", DefaultReturnURL: "https://app.example.com/back", CreatedAt: e.now},
 			{ID: "app_2", OrgID: store.DefaultOrgID, Name: "Other", Slug: "other", CreatedAt: e.now},
 		} {
 			if err := store.InsertApp(ctx, tx, a); err != nil {

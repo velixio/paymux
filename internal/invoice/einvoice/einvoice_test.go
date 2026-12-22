@@ -18,7 +18,7 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 
 var ist = time.FixedZone("IST", 5*3600+1800)
 
-var seller = einvoice.Party{GSTIN: "27AAPFU0939F1ZV", LegalName: "Voice Studio Pvt Ltd", TradeName: "Voicestudio", StateCode: "27",
+var seller = einvoice.Party{GSTIN: "27AAPFU0939F1ZV", LegalName: "Acme Notes Pvt Ltd", TradeName: "Acme Notes", StateCode: "27",
 	Address: "1 Marine Drive, Churchgate, Mumbai, Maharashtra 400020", Email: "help@example.com", Phone: "+91 98200 12345"}
 
 func intraB2B() einvoice.Source {
@@ -127,7 +127,7 @@ func TestMappingOfTheFieldsThatMatter(t *testing.T) {
 	for path, want := range map[string]any{
 		"Version": "1.1", "TranDtls.TaxSch": "GST", "TranDtls.SupTyp": "B2B", "TranDtls.RegRev": "N", "TranDtls.IgstOnIntra": "N",
 		"DocDtls.Typ": "INV", "DocDtls.No": "INV/2627/000001", "DocDtls.Dt": "17/10/2026",
-		"SellerDtls.Gstin": "27AAPFU0939F1ZV", "SellerDtls.LglNm": "Voice Studio Pvt Ltd", "SellerDtls.TrdNm": "Voicestudio",
+		"SellerDtls.Gstin": "27AAPFU0939F1ZV", "SellerDtls.LglNm": "Acme Notes Pvt Ltd", "SellerDtls.TrdNm": "Acme Notes",
 		"SellerDtls.Pin": float64(400020), "SellerDtls.Stcd": "27", "SellerDtls.Loc": "Mumbai", "SellerDtls.Ph": "919820012345", "SellerDtls.Em": "help@example.com",
 		"BuyerDtls.Gstin": "27AABCU9603R1ZX", "BuyerDtls.Pos": "27", "BuyerDtls.Stcd": "27", "BuyerDtls.Pin": float64(400050), "BuyerDtls.Loc": "Mumbai",
 		"ValDtls.AssVal": json.Number("1000.00"), "ValDtls.CgstVal": json.Number("90.00"), "ValDtls.SgstVal": json.Number("90.00"), "ValDtls.IgstVal": json.Number("0.00"),

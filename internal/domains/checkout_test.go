@@ -54,7 +54,7 @@ func TestBaseHostRedirectsCustomerRoutesToTheCheckoutHost(t *testing.T) {
 		}
 	}
 	// Custom domains keep working.
-	if w := do(r, "pay.voicestudio.example", "/pay/pay_1"); w.Body.String() != "cust:app_vs" {
+	if w := do(r, "pay.acme-notes.example", "/pay/pay_1"); w.Body.String() != "cust:app_an" {
 		t.Errorf("custom domain: %q", w.Body.String())
 	}
 }

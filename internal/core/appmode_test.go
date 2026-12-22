@@ -49,7 +49,7 @@ func TestSplitAppModesMovesOnlyTestRowsToANewTestApp(t *testing.T) {
 				{ID: "key_l1", Mode: "live", Prefix: "pmx_live_sk_aaaaaaaa"}, {ID: "key_l2", Mode: "live", Prefix: "pmx_live_sk_bbbbbbbb"},
 				{ID: "key_t1", Mode: "test", Prefix: "pmx_test_sk_cccccccc"},
 			} {
-				k.OrgID, k.AppID, k.Hash, k.CreatedAt = store.DefaultOrgID, "app_vs", k.ID, now
+				k.OrgID, k.AppID, k.Hash, k.CreatedAt = store.DefaultOrgID, "app_an", k.ID, now
 				if err := store.InsertAPIKey(ctx, tx, k); err != nil {
 					return err
 				}
@@ -59,30 +59,30 @@ func TestSplitAppModesMovesOnlyTestRowsToANewTestApp(t *testing.T) {
 				if err := store.InsertProviderAccount(ctx, tx, pa); err != nil {
 					return err
 				}
-				if err := store.LinkAppProviderAccount(ctx, tx, "app_vs", pa.ID); err != nil {
+				if err := store.LinkAppProviderAccount(ctx, tx, "app_an", pa.ID); err != nil {
 					return err
 				}
 			}
 			for _, c := range []store.Customer{{ID: "cus_l", Mode: "live", ExternalRef: "u1"}, {ID: "cus_t", Mode: "test", ExternalRef: "u1"}} {
-				c.OrgID, c.AppID, c.Email = store.DefaultOrgID, "app_vs", "a@example.com"
+				c.OrgID, c.AppID, c.Email = store.DefaultOrgID, "app_an", "a@example.com"
 				if _, err := store.UpsertCustomer(ctx, tx, c, now); err != nil {
 					return err
 				}
 			}
-			return store.SetAppSetting(ctx, tx, "app_vs", "review_vpn", "true", now)
+			return store.SetAppSetting(ctx, tx, "app_an", "review_vpn", "true", now)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		legacyApp(t, db, "app_vs", "voicestudio", now)
-		liveCustomers := count(t, db, "SELECT COUNT(*) FROM customers WHERE app_id = 'app_vs' AND mode = 'live'")
+		legacyApp(t, db, "app_an", "acme-notes", now)
+		liveCustomers := count(t, db, "SELECT COUNT(*) FROM customers WHERE app_id = 'app_an' AND mode = 'live'")
 
 		if err := core.SplitAppModes(ctx, db, now); err != nil {
 			t.Fatal(err)
 		}
 		var live, test store.App
 		if err := db.Read(ctx, func(q store.Querier) (err error) {
-			if live, err = store.GetApp(ctx, q, "app_vs"); err != nil {
+			if live, err = store.GetApp(ctx, q, "app_an"); err != nil {
 				return err
 			}
 			test, err = store.GetApp(ctx, q, live.TwinID)
@@ -90,7 +90,7 @@ func TestSplitAppModesMovesOnlyTestRowsToANewTestApp(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if live.Mode != "live" || test.Mode != "test" || test.TwinID != live.ID || test.Slug != "voicestudio-test" || test.ID == live.ID {
+		if live.Mode != "live" || test.Mode != "test" || test.TwinID != live.ID || test.Slug != "acme-notes-test" || test.ID == live.ID {
 			t.Fatalf("live %+v test %+v", live, test)
 		}
 		// Live rows stay on the live app, untouched; test rows moved.

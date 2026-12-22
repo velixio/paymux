@@ -56,7 +56,7 @@ func TestHostedInvoiceAndCreditNote(t *testing.T) {
 		if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Type"), "text/html") {
 			t.Fatalf("hosted: %d %s", res.StatusCode, res.Header)
 		}
-		for _, want := range []string{inv.Number, "Tax invoice", "Voice Studio Pvt Ltd", supplierGSTIN, "INR 1180.00", "CGST", "SGST", "Maharashtra (27)",
+		for _, want := range []string{inv.Number, "Tax invoice", "Acme Notes Pvt Ltd", supplierGSTIN, "INR 1180.00", "CGST", "SGST", "Maharashtra (27)",
 			"One Thousand One Hundred Eighty"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("hosted page lacks %q", want)

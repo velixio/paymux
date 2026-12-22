@@ -487,7 +487,7 @@ func TestCheckoutsGoUnderTheConfiguredProduct(t *testing.T) {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	d := connectortest.NewDeps(srv, time.Unix(nowUnix, 0))
-	cfg := strings.Replace(string(testConfig), `"company_id"`, `"product_id":" prod_vs ","company_id"`, 1)
+	cfg := strings.Replace(string(testConfig), `"company_id"`, `"product_id":" prod_an ","company_id"`, 1)
 	c, err := New(json.RawMessage(cfg), d)
 	if err != nil {
 		t.Fatal(err)
@@ -499,7 +499,7 @@ func TestCheckoutsGoUnderTheConfiguredProduct(t *testing.T) {
 		Variant map[string]any `json:"variant"`
 	}
 	_ = json.Unmarshal(f.bodies["POST /api/v1/checkout_configurations"], &body)
-	if body.Variant["product_id"] != "prod_vs" {
+	if body.Variant["product_id"] != "prod_an" {
 		t.Fatalf("variant = %v", body.Variant)
 	}
 	// Without one, no product is sent and Whop uses the company's descriptor.

@@ -31,7 +31,7 @@ func TestForeignBuyerPayingInINRIsAnExport(t *testing.T) {
 func (e *env) payIn(amount int64, currency string, cust *core.CustomerInput, country string) (store.Payment, store.Attempt) {
 	e.t.Helper()
 	res, err := e.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: e.scope, Amount: amount, Currency: currency,
-		OrderRef: "ord", Description: "Voicestudio Pro - Oct 2026", Customer: cust, Country: country})
+		OrderRef: "ord", Description: "Acme Notes Pro - Oct 2026", Customer: cust, Country: country})
 	if err != nil {
 		e.t.Fatal(err)
 	}

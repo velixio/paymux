@@ -14,7 +14,7 @@ func TestSDKPageLaunchesTheZohoWidget(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	err = r.Render(&buf, "pay_sdk", PayPage{AppName: "Voicestudio", ScriptURL: "https://static.zohocdn.com/zpay/zpay-js/v1/zpayments.js", Launcher: "zoho",
+	err = r.Render(&buf, "pay_sdk", PayPage{AppName: "Acme Notes", ScriptURL: "https://static.zohocdn.com/zpay/zpay-js/v1/zpayments.js", Launcher: "zoho",
 		Options: map[string]any{"account_id": "acc_1", "api_key": "wk_1", "domain": "IN", "payments_session_id": "ps_1", "amount": "499.00",
 			"currency": "INR", "description": "Pro plan", "return_url": "https://pay.example.com/return/pa_1/ref_1"}})
 	if err != nil {
@@ -40,7 +40,7 @@ func TestSDKPageLaunchesCashfreeCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	err = r.Render(&buf, "pay_sdk", PayPage{AppName: "Voicestudio", ScriptURL: "https://sdk.cashfree.com/js/v3/cashfree.js", Launcher: "cashfree",
+	err = r.Render(&buf, "pay_sdk", PayPage{AppName: "Acme Notes", ScriptURL: "https://sdk.cashfree.com/js/v3/cashfree.js", Launcher: "cashfree",
 		Options: map[string]any{"mode": "sandbox", "payment_session_id": "session_1", "return_url": "https://pay.example.com/return/pa_1/ref_1"}})
 	if err != nil {
 		t.Fatal(err)

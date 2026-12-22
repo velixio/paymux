@@ -156,7 +156,7 @@ func newASWorld(t *testing.T, db *store.DB) *asWorld {
 	w.h = mux
 
 	if err := db.Write(ctx, func(tx store.Tx) error { // the test-mode twin of app_1
-		if err := store.InsertApp(ctx, tx, store.App{ID: asApp, OrgID: store.DefaultOrgID, Name: "Voicestudio test", Slug: "vs-test", Mode: "test", CreatedAt: asNow}); err != nil {
+		if err := store.InsertApp(ctx, tx, store.App{ID: asApp, OrgID: store.DefaultOrgID, Name: "Acme Notes test", Slug: "an-test", Mode: "test", CreatedAt: asNow}); err != nil {
 			return err
 		}
 		return store.UpsertAppTaxProfile(ctx, tx, store.AppTaxProfile{AppID: asApp, TaxEntityID: "te_1", IssueInvoices: true,
