@@ -28,7 +28,7 @@ The same script runs one group at a time, which is how GitHub runs it, as parall
 
 | Command | What it runs |
 |---|---|
-| `scripts/ci.sh checks` | trailers, gofmt, React typecheck / docs check / vitest / build, optional Python and Node examples, vet, API snapshot, capability matrix, the shard map, staticcheck, govulncheck |
+| `scripts/ci.sh checks` | trailers, gofmt, React typecheck / docs check / vitest / build, optional Python and Node examples, vet, the Go and JavaScript SDKs (the committed `sdk/js/dist` must match a fresh build), API snapshot, capability matrix, the shard map, staticcheck, govulncheck |
 | `scripts/ci.sh test N/M` | shard N of M of the race test suite (`make test` and `make test-pg` for the shard's packages; with `PAYMUX_TEST_POSTGRES_URL` set, one run covers both databases) |
 | `scripts/ci.sh smoke` | the smoke test of the real binary on SQLite |
 | `scripts/ci.sh build` | the linux/amd64 and arm64 cross builds and the docker build |
