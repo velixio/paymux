@@ -580,8 +580,11 @@ func (s *Service) auditProviderUpdate(ctx context.Context, tx store.Tx, sub stor
 func (s *Service) mirrorProviderStatus(ctx context.Context, tx store.Tx, sub *store.Subscription, snap connector.SubscriptionSnapshot, reversed bool) error {
 	if terminal(sub.Status) {
 		ok, err := s.reactivates(ctx, tx, sub, snap, reversed)
-		if err != nil || !ok {
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return s.stopLive(ctx, tx, sub, snap)
 		}
 		return s.reactivate(ctx, tx, sub, snap)
 	}
@@ -747,7 +750,8 @@ func (s *Service) activateManaged(ctx context.Context, tx store.Tx, sub *store.S
 // recordProviderRenewal books one captured charge of a provider-managed
 // subscription as a renewal Payment: payment and attempt are created once per
 // provider payment id, then the attempt is captured through the ordinary state
-// machine (which runs the invoice hook), then the cycle is settled.
+// machine (which runs the invoice hook), then the cycle is settled. A charge of
+// a subscription that has ended is not booked (see lateCharge).
 func (s *Service) recordProviderRenewal(ctx context.Context, subID string, ps connector.PaymentSnapshot) error {
 	if ps.ProviderPaymentID == "" {
 		return newErr(ErrInvalid, "a renewal notification needs a provider payment id")
@@ -760,8 +764,10 @@ func (s *Service) recordProviderRenewal(ctx context.Context, subID string, ps co
 	}
 	var cy store.Cycle
 	var sub store.Subscription
+	over := false
 	err = s.db.Write(ctx, func(tx store.Tx) error {
 		var err error
+		over = false
 		if sub, err = s.lockSub(ctx, tx, subID); err != nil {
 			return err
 		}
@@ -771,6 +777,7 @@ func (s *Service) recordProviderRenewal(ctx context.Context, subID string, ps co
 			return err
 		}
 		if terminal(sub.Status) {
+			over = true
 			return nil
 		}
 		if sub.Status == string(state.SubIncomplete) {
@@ -797,8 +804,11 @@ func (s *Service) recordProviderRenewal(ctx context.Context, subID string, ps co
 			PaymentID: p.ID, AttemptID: a.ID, Amount: amount, State: "awaiting", CreatedAt: now, UpdatedAt: now}
 		return store.InsertCycle(ctx, tx, cy)
 	})
-	if err != nil || cy.ID == "" {
+	if err != nil {
 		return err
+	}
+	if over {
+		return s.lateCharge(ctx, subID, ps)
 	}
 	if _, err := s.core.ApplyAttemptSnapshot(ctx, cy.AttemptID, toSnapshot(ps, cy.Amount, sub.Currency)); err != nil {
 		return err
