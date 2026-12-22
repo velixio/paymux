@@ -47,37 +47,37 @@ func ask(h *TLSAllow, domain string) int {
 // challenge was proven and its A/AAAA records already lead here.
 func TestTLSAskApprovesVerifiedDomainsAndPendingOnesThatPointHere(t *testing.T) {
 	res := &fakeResolver{addrs: map[string][]netip.Addr{
-		"pay.example.com":         ips("203.0.113.10", "2001:db8::10"),
-		"pay.pending.example":     ips("203.0.113.10"),
-		"pay.unproven.example":    ips("203.0.113.10"), // points here but its DNS TXT proof is missing
-		"pay.pendingv6.example":   ips("2001:db8::10"),
-		"pay.elsewhere.example":   ips("198.51.100.7"),
-		"pay.mixed.example":       ips("198.51.100.7", "203.0.113.10"),
-		"pay.voicestudio.example": ips("198.51.100.99"), // verified: where it points is its owner's business
+		"pay.example.com":        ips("203.0.113.10", "2001:db8::10"),
+		"pay.pending.example":    ips("203.0.113.10"),
+		"pay.unproven.example":   ips("203.0.113.10"), // points here but its DNS TXT proof is missing
+		"pay.pendingv6.example":  ips("2001:db8::10"),
+		"pay.elsewhere.example":  ips("198.51.100.7"),
+		"pay.mixed.example":      ips("198.51.100.7", "203.0.113.10"),
+		"pay.acme-notes.example": ips("198.51.100.99"), // verified: where it points is its owner's business
 	}}
 	lookup := fakeLookup{
-		"pay.voicestudio.example": {AppID: "app_vs", Status: StatusActive},
-		"pay.pending.example":     {AppID: "a", Status: StatusPending, TXTVerified: true},
-		"pay.pendingv6.example":   {AppID: "a", Status: StatusPending, TXTVerified: true},
-		"pay.elsewhere.example":   {AppID: "a", Status: StatusPending, TXTVerified: true},
-		"pay.mixed.example":       {AppID: "a", Status: StatusPending, TXTVerified: true},
-		"pay.nodns.example":       {AppID: "a", Status: StatusPending, TXTVerified: true},
-		"pay.unproven.example":    {AppID: "a", Status: StatusPending}, // no TXT proof yet
-		"pay.bad.example":         {AppID: "a", Status: StatusFailed},
+		"pay.acme-notes.example": {AppID: "app_an", Status: StatusActive},
+		"pay.pending.example":    {AppID: "a", Status: StatusPending, TXTVerified: true},
+		"pay.pendingv6.example":  {AppID: "a", Status: StatusPending, TXTVerified: true},
+		"pay.elsewhere.example":  {AppID: "a", Status: StatusPending, TXTVerified: true},
+		"pay.mixed.example":      {AppID: "a", Status: StatusPending, TXTVerified: true},
+		"pay.nodns.example":      {AppID: "a", Status: StatusPending, TXTVerified: true},
+		"pay.unproven.example":   {AppID: "a", Status: StatusPending}, // no TXT proof yet
+		"pay.bad.example":        {AppID: "a", Status: StatusFailed},
 	}
 	h := NewTLSAllow(TLSAllowOptions{BaseHost: "pay.example.com", Lookup: lookup, Resolve: res.resolve})
 	for domain, want := range map[string]int{
-		"pay.example.com":         200, // the hub itself
-		"pay.voicestudio.example": 200, // verified
-		"pay.pending.example":     200, // pending, TXT proven, A record is the hub's
-		"pay.pendingv6.example":   200, // pending, AAAA record is the hub's
-		"pay.mixed.example":       200, // one of its addresses is the hub's
-		"pay.unproven.example":    403, // pending, points here, TXT proof missing: no certificate
-		"pay.elsewhere.example":   403, // pending, points somewhere else
-		"pay.nodns.example":       403, // pending, does not resolve
-		"pay.bad.example":         403, // failed verification
-		"evil.example":            403, // unknown
-		"":                        400,
+		"pay.example.com":        200, // the hub itself
+		"pay.acme-notes.example": 200, // verified
+		"pay.pending.example":    200, // pending, TXT proven, A record is the hub's
+		"pay.pendingv6.example":  200, // pending, AAAA record is the hub's
+		"pay.mixed.example":      200, // one of its addresses is the hub's
+		"pay.unproven.example":   403, // pending, points here, TXT proof missing: no certificate
+		"pay.elsewhere.example":  403, // pending, points somewhere else
+		"pay.nodns.example":      403, // pending, does not resolve
+		"pay.bad.example":        403, // failed verification
+		"evil.example":           403, // unknown
+		"":                       400,
 	} {
 		if got := ask(h, domain); got != want {
 			t.Errorf("%q: %d, want %d", domain, got, want)
@@ -86,7 +86,7 @@ func TestTLSAskApprovesVerifiedDomainsAndPendingOnesThatPointHere(t *testing.T) 
 	// A verified domain costs no DNS lookup.
 	res.mu.Lock()
 	for _, host := range res.asked {
-		if host == "pay.voicestudio.example" || host == "evil.example" {
+		if host == "pay.acme-notes.example" || host == "evil.example" {
 			t.Errorf("resolved %s, which needs no lookup", host)
 		}
 	}

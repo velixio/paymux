@@ -34,15 +34,15 @@ func auditRows(t *testing.T, e *env, action string) []store.AuditRow {
 func TestUpdateTaxEntity(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		in := invoice.TaxEntityInput{LegalName: "Voice Studio Pvt Ltd", TradeName: "VS Pay", GSTIN: supplierGSTIN, Address: "New address, Mumbai",
+		in := invoice.TaxEntityInput{LegalName: "Acme Notes Pvt Ltd", TradeName: "AN Pay", GSTIN: supplierGSTIN, Address: "New address, Mumbai",
 			LUTNumber: "AD270327000009Z", LUTFrom: time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC), LUTTo: time.Date(2028, 3, 31, 0, 0, 0, 0, time.UTC),
-			InvoicePrefix: "VS", CreditNotePrefix: "VSC", SignatoryName: "B. Signer", FooterNote: "Pay on time", SupportEmail: "ops@example.com",
+			InvoicePrefix: "AN", CreditNotePrefix: "ANC", SignatoryName: "B. Signer", FooterNote: "Pay on time", SupportEmail: "ops@example.com",
 			LogoBlobID: "blob_logo"}
 		got, err := e.inv.UpdateTaxEntity(ctx, operator, "te_1", in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.TradeName != "VS Pay" || got.Address != "New address, Mumbai" || got.InvoicePrefix != "VS" || got.LogoBlobID != "blob_logo" ||
+		if got.TradeName != "AN Pay" || got.Address != "New address, Mumbai" || got.InvoicePrefix != "AN" || got.LogoBlobID != "blob_logo" ||
 			got.LUTNumber != "AD270327000009Z" || got.StateCode != "27" || got.PAN != "AAPFU0939F" {
 			t.Fatalf("%+v", got)
 		}

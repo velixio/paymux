@@ -39,7 +39,7 @@ func authenticate(t *testing.T, dir, key string) core.Principal {
 
 func TestAppCreatePrintsKeyOnce(t *testing.T) {
 	dir := t.TempDir()
-	code, out, errs := runIn(dir, "app", "create", "--name", "Voice Studio", "--slug", "voicestudio")
+	code, out, errs := runIn(dir, "app", "create", "--name", "Acme Notes", "--slug", "acme-notes")
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, errs)
 	}
@@ -47,7 +47,7 @@ func TestAppCreatePrintsKeyOnce(t *testing.T) {
 	if m == nil || !strings.HasPrefix(m[1], "pmx_test_sk_") {
 		t.Fatalf("no test key on its own line in %q (default mode is test)", out)
 	}
-	if !strings.Contains(out, "voicestudio") || !strings.Contains(out, "only once") {
+	if !strings.Contains(out, "acme-notes") || !strings.Contains(out, "only once") {
 		t.Errorf("output should name the app and warn the key is shown once: %q", out)
 	}
 	if strings.Count(out, "pmx_") != 1 {

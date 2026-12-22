@@ -47,7 +47,7 @@ filing would mean rebuilding it by hand from provider dashboards.
    provider account "not merchant of record" (dashboard, provider page;
    audited). `IssueForPayment` then invoices its payments. Default stays as
    today; whop-live and whop-test get it set.
-2. **Turn invoicing on** for the voicestudio live app: the operator creates
+2. **Turn invoicing on** for the acme-notes live app: the operator creates
    the tax entity (GSTIN, legal name, address, state, LUT number and
    validity, invoice prefix) in the existing Tax pages and enables
    `issue_invoices` on the app's tax profile. Foreign buyers get zero-rated

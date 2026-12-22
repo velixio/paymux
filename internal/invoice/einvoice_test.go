@@ -66,7 +66,7 @@ func TestEInvoiceJSONForIntraInterAndExportInvoices(t *testing.T) {
 				t.Errorf("intra %s = %v, want %v", path, got, want)
 			}
 		}
-		if item := d["ItemList"].([]any)[0].(map[string]any); item["HsnCd"] != "998315" || item["PrdDesc"] != "Voicestudio Pro - Oct 2026" || item["GstRt"] != float64(18) {
+		if item := d["ItemList"].([]any)[0].(map[string]any); item["HsnCd"] != "998315" || item["PrdDesc"] != "Acme Notes Pro - Oct 2026" || item["GstRt"] != float64(18) {
 			t.Errorf("item %v", item)
 		}
 

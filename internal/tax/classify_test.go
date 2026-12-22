@@ -118,7 +118,7 @@ func TestDocumentNumber(t *testing.T) {
 	if err != nil || n != "INV/2627/000123" {
 		t.Fatalf("%q %v", n, err)
 	}
-	if _, err := DocumentNumber("VSPROD", "2627", 1); err == nil {
+	if _, err := DocumentNumber("ANPROD", "2627", 1); err == nil {
 		t.Fatal("prefix over 5 chars accepted")
 	}
 	if _, err := DocumentNumber("in", "2627", 1); err == nil {

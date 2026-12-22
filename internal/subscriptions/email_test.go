@@ -30,10 +30,10 @@ func TestPredebitEmailCarriesTheRBIContents(t *testing.T) {
 		if len(m.To) != 1 || m.To[0] != "asha@example.com" {
 			t.Errorf("to = %v", m.To)
 		}
-		if !strings.Contains(m.Subject, "INR 499.00") || !strings.Contains(m.Subject, "Voice Studio Pvt Ltd") || !strings.Contains(m.Subject, "28 Feb 2027") {
+		if !strings.Contains(m.Subject, "INR 499.00") || !strings.Contains(m.Subject, "Acme Notes Pvt Ltd") || !strings.Contains(m.Subject, "28 Feb 2027") {
 			t.Errorf("subject = %q", m.Subject)
 		}
-		for _, want := range []string{"Voice Studio Pvt Ltd", "INR 499.00", "28 Feb 2027", ref, "Renewal of your subscription: Pro", "Hello Asha", "cancel the mandate"} {
+		for _, want := range []string{"Acme Notes Pvt Ltd", "INR 499.00", "28 Feb 2027", ref, "Renewal of your subscription: Pro", "Hello Asha", "cancel the mandate"} {
 			if !strings.Contains(m.Text, want) {
 				t.Errorf("email lacks %q:\n%s", want, m.Text)
 			}
@@ -114,7 +114,7 @@ func TestPredebitEmailTemplateCanBeOverridden(t *testing.T) {
 		active(t, e, nil)
 		e.advanceTo(utc(2027, 2, 26, 4, 0))
 		msgs := e.mailer.messages()
-		if len(msgs) != 1 || msgs[0].Subject != "Heads up Voice Studio Pvt Ltd" || !strings.HasPrefix(msgs[0].Text, "Pay INR 499.00 on 28 Feb 2027 (pm_mdt_") {
+		if len(msgs) != 1 || msgs[0].Subject != "Heads up Acme Notes Pvt Ltd" || !strings.HasPrefix(msgs[0].Text, "Pay INR 499.00 on 28 Feb 2027 (pm_mdt_") {
 			t.Fatalf("messages = %+v", msgs)
 		}
 		// A broken override sends nothing but never blocks the provider notice.

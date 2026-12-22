@@ -31,13 +31,13 @@ func logoPNG(t *testing.T) []byte {
 }
 
 func supplier(t *testing.T) Party {
-	return Party{LegalName: "Yupcha Technologies Private Limited", TradeName: "Voicestudio",
+	return Party{LegalName: "Acme Desk Technologies Private Limited", TradeName: "Acme Notes",
 		Address: "12 MG Road, Indiranagar, Bengaluru 560038", GSTIN: "29ABCDE1234F1Z5",
 		StateName: "Karnataka", StateCode: "29", Logo: logoPNG(t)}
 }
 
 func base(t *testing.T) Document {
-	return Document{Kind: KindInvoice, Number: "VS/2627/000042", IssueDate: issued,
+	return Document{Kind: KindInvoice, Number: "AN/2627/000042", IssueDate: issued,
 		Supplier: supplier(t), TemplateVersion: Version1,
 		PaymentMethod: "UPI", PaymentRef: "pay_9X2KQ7", SignatoryName: "A. Rao",
 		FooterNote: "Thank you for your business."}
@@ -49,7 +49,7 @@ func intraB2C(t *testing.T) Document {
 	d.Recipient = Party{Name: "Priya Sharma", Address: "5 Park Street, Bengaluru", StateName: "Karnataka", StateCode: "29", Country: "IN"}
 	d.PlaceOfSupply = "Karnataka (29)"
 	d.SupplyType = tax.B2C
-	d.Lines = []Line{{Description: "Voicestudio Pro — Nov 2026", SAC: "998314", Qty: 1, Unit: "service",
+	d.Lines = []Line{{Description: "Acme Notes Pro — Nov 2026", SAC: "998314", Qty: 1, Unit: "service",
 		Taxable: 100000, CGSTRateBP: 900, SGSTRateBP: 900, CGST: 9000, SGST: 9000}}
 	d.Totals = tax.Amounts{Taxable: 100000, CGST: 9000, SGST: 9000, Total: 118000}
 	return d
@@ -57,12 +57,12 @@ func intraB2C(t *testing.T) Document {
 
 func interB2B(t *testing.T) Document {
 	d := base(t)
-	d.Number = "VS/2627/000043"
+	d.Number = "AN/2627/000043"
 	d.Recipient = Party{Name: "Acme Traders LLP", Address: "44 Link Road, Mumbai", GSTIN: "27AAPFU0939F1ZV", StateName: "Maharashtra", StateCode: "27", Country: "IN"}
 	d.PlaceOfSupply = "Maharashtra (27)"
 	d.SupplyType = tax.B2B
 	d.InterState = true
-	d.Lines = []Line{{Description: "Voicestudio Team — annual", SAC: "998314", Qty: 1, Unit: "service",
+	d.Lines = []Line{{Description: "Acme Notes Team — annual", SAC: "998314", Qty: 1, Unit: "service",
 		Taxable: 1000000, IGSTRateBP: 1800, IGST: 180000}}
 	d.Totals = tax.Amounts{Taxable: 1000000, IGST: 180000, Total: 1180000}
 	return d
@@ -70,12 +70,12 @@ func interB2B(t *testing.T) Document {
 
 func exportLUT(t *testing.T) Document {
 	d := base(t)
-	d.Number = "VS/2627/000044"
+	d.Number = "AN/2627/000044"
 	d.Recipient = Party{Name: "Globex Inc", Address: "1 Market St, San Francisco", Country: "US", CountryName: "United States"}
 	d.PlaceOfSupply = "Outside India (United States)"
 	d.SupplyType = tax.ExportLUT
 	d.InterState = true
-	d.Lines = []Line{{Description: "Voicestudio Pro — Nov 2026", SAC: "998314", Qty: 1, Unit: "service",
+	d.Lines = []Line{{Description: "Acme Notes Pro — Nov 2026", SAC: "998314", Qty: 1, Unit: "service",
 		Taxable: 99900, IGSTRateBP: 0, IGST: 0}}
 	d.Totals = tax.Amounts{Taxable: 99900, Total: 99900}
 	d.ExportEndorsement = "Supply meant for export under Letter of Undertaking without payment of integrated tax."
@@ -87,8 +87,8 @@ func exportLUT(t *testing.T) Document {
 func creditNote(t *testing.T) Document {
 	d := intraB2C(t)
 	d.Kind = KindCreditNote
-	d.Number = "VSCN/2627/000007"
-	d.OriginalNumber = "VS/2627/000042"
+	d.Number = "ANCN/2627/000007"
+	d.OriginalNumber = "AN/2627/000042"
 	d.OriginalDate = time.Date(2026, 11, 3, 0, 0, 0, 0, tax.IST)
 	d.Reason = "Refund of subscription charge"
 	d.Lines[0].Taxable, d.Lines[0].CGST, d.Lines[0].SGST = 50000, 4500, 4500
@@ -121,10 +121,10 @@ func wantAll(t *testing.T, got string, want ...string) {
 
 func TestIntraStateB2CInvoice(t *testing.T) {
 	got := text(t, mustRender(t, intraB2C(t)))
-	wantAll(t, got, "TAX INVOICE", "VS/2627/000042", "03-11-2026", "29ABCDE1234F1Z5", "Yupcha Technologies Private Limited",
+	wantAll(t, got, "TAX INVOICE", "AN/2627/000042", "03-11-2026", "29ABCDE1234F1Z5", "Acme Desk Technologies Private Limited",
 		"Karnataka", "Priya Sharma", "998314", "service", "CGST", "SGST", "9%", "₹90.00", "₹1,000.00", "₹1,180.00",
 		"Rupees One Thousand One Hundred Eighty Only", "Whether tax is payable on reverse charge: No",
-		"UPI", "pay_9X2KQ7", "A. Rao", "This is a computer-generated document", "Thank you for your business.", "Voicestudio Pro — Nov 2026")
+		"UPI", "pay_9X2KQ7", "A. Rao", "This is a computer-generated document", "Thank you for your business.", "Acme Notes Pro — Nov 2026")
 	if strings.Contains(got, "IGST") {
 		t.Error("intra-state invoice shows IGST")
 	}
@@ -132,7 +132,7 @@ func TestIntraStateB2CInvoice(t *testing.T) {
 
 func TestInterStateB2BInvoice(t *testing.T) {
 	got := text(t, mustRender(t, interB2B(t)))
-	wantAll(t, got, "TAX INVOICE", "VS/2627/000043", "27AAPFU0939F1ZV", "Maharashtra", "IGST", "18%", "₹1,800.00", "₹11,800.00",
+	wantAll(t, got, "TAX INVOICE", "AN/2627/000043", "27AAPFU0939F1ZV", "Maharashtra", "IGST", "18%", "₹1,800.00", "₹11,800.00",
 		"Rupees Eleven Thousand Eight Hundred Only")
 	if strings.Contains(got, "CGST") {
 		t.Error("inter-state invoice shows CGST")
@@ -147,7 +147,7 @@ func TestExportLUTInvoice(t *testing.T) {
 
 func TestCreditNote(t *testing.T) {
 	got := text(t, mustRender(t, creditNote(t)))
-	wantAll(t, got, "CREDIT NOTE", "VSCN/2627/000007", "VS/2627/000042", "03-11-2026", "Refund of subscription charge",
+	wantAll(t, got, "CREDIT NOTE", "ANCN/2627/000007", "AN/2627/000042", "03-11-2026", "Refund of subscription charge",
 		"₹500.00", "₹45.00", "₹590.00", "Rupees Five Hundred Ninety Only")
 	if strings.Contains(got, "TAX INVOICE") {
 		t.Error("credit note titled as tax invoice")
@@ -162,7 +162,7 @@ func TestRenderIsDeterministic(t *testing.T) {
 		}
 	}
 	d := intraB2C(t)
-	d.Number = "VS/2627/000099"
+	d.Number = "AN/2627/000099"
 	if bytes.Equal(mustRender(t, d), mustRender(t, intraB2C(t))) {
 		t.Error("different documents rendered identically")
 	}
@@ -244,9 +244,9 @@ func TestFormatINR(t *testing.T) {
 
 func TestFixtureNumbersMatchDocumentNumber(t *testing.T) {
 	for want, got := range map[string]string{
-		"VS/2627/000042":   intraB2C(t).Number,
-		"VS/2627/000043":   interB2B(t).Number,
-		"VSCN/2627/000007": creditNote(t).Number,
+		"AN/2627/000042":   intraB2C(t).Number,
+		"AN/2627/000043":   interB2B(t).Number,
+		"ANCN/2627/000007": creditNote(t).Number,
 	} {
 		prefix, rest, _ := strings.Cut(want, "/")
 		var seq int64
@@ -262,7 +262,7 @@ func TestFixtureNumbersMatchDocumentNumber(t *testing.T) {
 
 func TestNumberLongerThan16CharsRejected(t *testing.T) {
 	d := intraB2C(t)
-	d.Number = "VS/2026-27/000042" // 17 characters: breaks Rule 46
+	d.Number = "AN/2026-27/000042" // 17 characters: breaks Rule 46
 	if _, err := Render(d, Options{}); err == nil || !strings.Contains(err.Error(), "16") {
 		t.Fatalf("err=%v", err)
 	}

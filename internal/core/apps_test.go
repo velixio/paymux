@@ -37,8 +37,8 @@ func TestBootstrapIsIdempotent(t *testing.T) {
 func TestCreateAppAndKeys(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		actor := audit.System
-		app, err := e.svc.CreateApp(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Yupcha", Slug: "yupcha"})
-		if err != nil || !strings.HasPrefix(app.ID, "app_") || app.OrgID != store.DefaultOrgID || app.Slug != "yupcha" {
+		app, err := e.svc.CreateApp(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Acme Desk", Slug: "acme-desk"})
+		if err != nil || !strings.HasPrefix(app.ID, "app_") || app.OrgID != store.DefaultOrgID || app.Slug != "acme-desk" {
 			t.Fatalf("app %+v %v", app, err)
 		}
 		currencies, err := e.svc.CreateApp(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{
@@ -52,7 +52,7 @@ func TestCreateAppAndKeys(t *testing.T) {
 		}); !errors.Is(err, core.ErrInvalid) {
 			t.Fatalf("unsupported currency: %v", err)
 		}
-		if _, err := e.svc.CreateApp(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Dup", Slug: "yupcha"}); !errors.Is(err, core.ErrConflict) {
+		if _, err := e.svc.CreateApp(ctx, actor, core.OrgScope{OrgID: store.DefaultOrgID}, core.CreateAppInput{Name: "Dup", Slug: "acme-desk"}); !errors.Is(err, core.ErrConflict) {
 			t.Errorf("duplicate slug: %v", err)
 		}
 		for _, bad := range []core.CreateAppInput{{Name: "", Slug: "x"}, {Name: "X", Slug: "Bad Slug"}, {Name: "X", Slug: ""},
@@ -86,7 +86,7 @@ func TestCreateAppAndKeys(t *testing.T) {
 			t.Error("key leaked into the audit log")
 		}
 
-		got, err := e.svc.AppBySlug(ctx, core.OrgScope{OrgID: store.DefaultOrgID}, "yupcha")
+		got, err := e.svc.AppBySlug(ctx, core.OrgScope{OrgID: store.DefaultOrgID}, "acme-desk")
 		if err != nil || got.ID != app.ID {
 			t.Errorf("AppBySlug %+v %v", got, err)
 		}

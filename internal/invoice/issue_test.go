@@ -77,7 +77,7 @@ func TestGoldenIntraStateB2C(t *testing.T) {
 		}
 		var lines []invoice.Line
 		_ = json.Unmarshal(inv.Lines, &lines)
-		if len(lines) != 1 || lines[0].SAC != "998315" || lines[0].Qty != 1 || lines[0].Description != "Voicestudio Pro - Oct 2026" ||
+		if len(lines) != 1 || lines[0].SAC != "998315" || lines[0].Qty != 1 || lines[0].Description != "Acme Notes Pro - Oct 2026" ||
 			lines[0].CGSTRateBP != 900 || lines[0].SGSTRateBP != 900 || lines[0].IGSTRateBP != 0 {
 			t.Errorf("lines = %+v", lines)
 		}
@@ -258,9 +258,9 @@ func TestTestModeUsesItsOwnSeries(t *testing.T) {
 
 func TestPerAppPrefixGivesItsOwnSeries(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db, func(_ *store.TaxEntity, p *store.AppTaxProfile) { p.InvoicePrefix = "VS" })
+		e := newEnv(t, db, func(_ *store.TaxEntity, p *store.AppTaxProfile) { p.InvoicePrefix = "AN" })
 		p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
-		if n := only(t, e, p.ID).Number; n != "VS/2627/000001" {
+		if n := only(t, e, p.ID).Number; n != "AN/2627/000001" {
 			t.Errorf("number = %s", n)
 		}
 	})

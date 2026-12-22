@@ -56,7 +56,7 @@ func TestHooksReceiveTypedReadOnlySnapshots(t *testing.T) {
 	app.runHooks(ctx, ev("dispute.opened", "dispute", "dsp_1", `{"id":"dsp_1","payment_id":"pay_1","amount":49900,"currency":"INR","reason":"fraud","status":"needs_response","stage":"chargeback","due_by":"2026-10-30T00:00:00Z","source":"webhook"}`))
 	app.runHooks(ctx, ev("subscription.renewed", "subscription", "sub_1", `{"id":"sub_1","status":"active","billing_mode":"merchant_triggered","customer_id":"cus_1","amount":19900,"currency":"INR",
 		"interval":"month","interval_count":1,"current_period_start":"2026-10-01T00:00:00Z","current_period_end":"2026-11-01T00:00:00Z","renewals_done":2,"metadata":{"seat":"3"}}`))
-	app.runHooks(ctx, ev("invoice.issued", "invoice", "inv_1", `{"id":"inv_1","number":"VS/2627/000001","payment_id":"pay_1","currency":"INR","supply_type":"b2c","place_of_supply":"Karnataka (29)",
+	app.runHooks(ctx, ev("invoice.issued", "invoice", "inv_1", `{"id":"inv_1","number":"AN/2627/000001","payment_id":"pay_1","currency":"INR","supply_type":"b2c","place_of_supply":"Karnataka (29)",
 		"taxable":42288,"cgst":3806,"sgst":3806,"igst":0,"total":49900,"issued_at":"2026-10-17T11:30:00Z"}`))
 	if len(got) != 6 {
 		t.Fatalf("hooks ran %d times, want 6", len(got))
@@ -88,7 +88,7 @@ func TestHooksReceiveTypedReadOnlySnapshots(t *testing.T) {
 		s.Subscription.Amount != 19900 || s.Subscription.Metadata["seat"] != "3" {
 		t.Errorf("subscription %+v", s)
 	}
-	if i := got[5].(InvoiceEvent); i.Invoice.Number != "VS/2627/000001" || i.Invoice.Total != 49900 || i.Invoice.CGST != 3806 || i.Invoice.PaymentID != "pay_1" {
+	if i := got[5].(InvoiceEvent); i.Invoice.Number != "AN/2627/000001" || i.Invoice.Total != 49900 || i.Invoice.CGST != 3806 || i.Invoice.PaymentID != "pay_1" {
 		t.Errorf("invoice %+v", i)
 	}
 }

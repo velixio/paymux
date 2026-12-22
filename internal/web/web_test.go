@@ -113,7 +113,7 @@ func TestEmbeddedPayTemplates(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	err = r.Render(&buf, "pay_form_post", PayPage{
-		AppName: "Voicestudio", Accent: "#123456",
+		AppName: "Acme Notes", Accent: "#123456",
 		FormURL: "https://test.payu.in/_payment",
 		Fields:  []Field{{Name: "key", Value: "k"}, {Name: "productinfo", Value: `"><script>alert(1)</script>`}},
 	})
@@ -129,7 +129,7 @@ func TestEmbeddedPayTemplates(t *testing.T) {
 	}
 	buf.Reset()
 	err = r.Render(&buf, "pay_sdk", PayPage{
-		AppName: "Voicestudio", ScriptURL: "https://checkout.razorpay.com/v1/checkout.js", Launcher: "razorpay",
+		AppName: "Acme Notes", ScriptURL: "https://checkout.razorpay.com/v1/checkout.js", Launcher: "razorpay",
 		Options: map[string]any{"key": "rzp_test_x", "order_id": "order_1", "name": "</script><script>alert(1)</script>"},
 	})
 	if err != nil {

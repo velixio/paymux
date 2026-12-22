@@ -318,7 +318,7 @@ func seedFlow(t *testing.T, url, dataDir, endpointURL string) flowSeed {
 	}
 	sc := core.OrgScope{OrgID: org}
 	svc := core.NewService(core.Options{DB: db, Settings: set})
-	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "Voice Studio", Slug: "voicestudio"})
+	app, err := svc.CreateApp(ctx, audit.System, sc, core.CreateAppInput{Mode: "test", Name: "Acme Notes", Slug: "acme-notes"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func seedFlow(t *testing.T, url, dataDir, endpointURL string) flowSeed {
 		t.Fatal(err)
 	}
 	inv := invoice.New(invoice.Options{DB: db, Settings: set})
-	te, err := inv.AddTaxEntity(ctx, audit.System, invoice.TaxEntityInput{LegalName: "Voice Studio Pvt Ltd", GSTIN: "27AAPFU0939F1ZV",
+	te, err := inv.AddTaxEntity(ctx, audit.System, invoice.TaxEntityInput{LegalName: "Acme Notes Pvt Ltd", GSTIN: "27AAPFU0939F1ZV",
 		Address: "1 Marine Drive, Mumbai", SignatoryName: "A Director"})
 	if err != nil {
 		t.Fatal(err)
