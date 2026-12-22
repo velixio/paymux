@@ -250,6 +250,14 @@ By default an invoice PDF carries the authorised signatory's name and the line "
 - Operators and admins press *Acknowledge* once somebody has looked; it is audited (`alert.acknowledge`). If the condition returns later it opens a new alert. Filter by open, acknowledged or all, severity and kind.
 - Alerts are kept indefinitely; there is no pruning yet.
 
+## A charge after a subscription ended
+
+The critical alert `subscription.charged_after_end` means a provider charged a customer for a subscription that is canceled, ended or never finished its setup in Paymux: usually the customer paid a checkout page that was still open. There is one alert per charge. Paymux has asked the provider to cancel the subscription, but has not booked the charge or refunded it.
+
+- **Look the payment up at the provider** by the id in the alert (`provider_payment`), and refund it there if the customer got nothing for it. Paymux has no payment for it, so it cannot be refunded from the dashboard.
+- **Check that the subscription is canceled at the provider.** The request is in the audit log as `subscription.late_cancel`. A second alert for the same subscription means the provider charged again: cancel it there by hand.
+- A charge made while the subscription was still running, whose webhook came late, raises no alert.
+
 ## Payouts in needs_review
 
 A payout whose submission to the provider kept ending in a timeout or a cut connection (10 attempts) goes to `needs_review`: the provider may or may not have paid it. Paymux stops sending, polls the provider for it by its reference (a provider answer moves it on by itself), and raises a critical alert `payout.needs_review`.

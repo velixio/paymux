@@ -116,6 +116,8 @@ curl --fail-with-body "$PAYMUX_URL/v1/payments/$PAYMENT_ID/refunds" \
 
 A refund starts as pending and is submitted to the provider. Track `refund.succeeded` / `refund.failed` or retrieve `/v1/refunds/{id}`. Creation alone is not final provider confirmation. Refunds require provider support and sufficient unrefunded captured balance; dispute and attempt rules may restrict them.
 
+Paddle refunds a payment only once it has completed it, which is normally moments after the charge. A refund asked for earlier waits and is tried again; if Paddle has not completed the payment 30 minutes after the charge, the refund fails (`refund.failed`) and you can ask for a new one.
+
 Partial refunds do not rename the payment to a refund state: the payment keeps its lifecycle status and exposes refunded amounts and flags. If invoicing applies, the corresponding document correction is a credit note.
 
 ## Reconcile uncertainty
