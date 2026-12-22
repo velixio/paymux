@@ -2,8 +2,8 @@
 
 ## Why
 
-One Paymux hub serves several businesses (apps / sites, for example spicrawl).
-Team members work on one business each. A person who handles spicrawl must
+One Paymux hub serves several businesses (apps / sites, for example acme-desk).
+Team members work on one business each. A person who handles acme-desk must
 be able to do their job there (view, refund, manage disputes, as their role
 allows) without learning anything about the other businesses on the hub:
 not their payments, customers, revenue, or even that they exist.
