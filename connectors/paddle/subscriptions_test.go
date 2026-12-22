@@ -79,6 +79,16 @@ func subEntity(status string) map[string]any {
 	}
 }
 
+// oneOnly checks that the buyer cannot change the quantity of a price sent to
+// Paddle: without a range it allows 1 to 100.
+func oneOnly(t *testing.T, price map[string]any) {
+	t.Helper()
+	q, _ := price["quantity"].(map[string]any)
+	if q["minimum"] != float64(1) || q["maximum"] != float64(1) {
+		t.Errorf("price.quantity = %v, want minimum and maximum 1", price["quantity"])
+	}
+}
+
 func TestCreateSubscriptionCheckout(t *testing.T) {
 	rt := newRoutes()
 	rt.h["POST /transactions"] = func(_ map[string][]string, _ map[string]any) (int, any) {
@@ -97,6 +107,7 @@ func TestCreateSubscriptionCheckout(t *testing.T) {
 	}
 	in := rt.bodies["POST /transactions"]
 	price := in["items"].([]any)[0].(map[string]any)["price"].(map[string]any)
+	oneOnly(t, price)
 	cycle := price["billing_cycle"].(map[string]any)
 	if cycle["interval"] != "month" || cycle["frequency"] != float64(3) {
 		t.Errorf("billing_cycle = %v", cycle)
@@ -195,6 +206,7 @@ func TestUpdateSubscriptionAmount(t *testing.T) {
 	}
 	item := in["items"].([]any)[0].(map[string]any)
 	price := item["price"].(map[string]any)
+	oneOnly(t, price)
 	cycle := price["billing_cycle"].(map[string]any)
 	if item["quantity"] != float64(1) || price["product_id"] != "pro_1" || price["unit_price"].(map[string]any)["amount"] != "1499" ||
 		cycle["interval"] != "month" || cycle["frequency"] != float64(1) || price["tax_mode"] != "internal" {

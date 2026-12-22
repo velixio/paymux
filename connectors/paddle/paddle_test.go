@@ -324,7 +324,11 @@ func TestCreateCheckoutRequestShape(t *testing.T) {
 				Description string `json:"description"`
 				Name        string `json:"name"`
 				TaxMode     string `json:"tax_mode"`
-				UnitPrice   struct {
+				Quantity    struct {
+					Minimum int `json:"minimum"`
+					Maximum int `json:"maximum"`
+				} `json:"quantity"`
+				UnitPrice struct {
 					Amount       string `json:"amount"`
 					CurrencyCode string `json:"currency_code"`
 				} `json:"unit_price"`
@@ -351,6 +355,10 @@ func TestCreateCheckoutRequestShape(t *testing.T) {
 	if p.UnitPrice.Amount != "499" || p.UnitPrice.CurrencyCode != "USD" || p.Name != "Pro plan" || p.Product.Name != "Pro plan" ||
 		p.Product.TaxCategory != "standard" || p.TaxMode != "internal" || len(p.Description) < 2 {
 		t.Errorf("price = %+v", p)
+	}
+	// Without a range Paddle lets the buyer pick 1 to 100 in the overlay.
+	if p.Quantity.Minimum != 1 || p.Quantity.Maximum != 1 {
+		t.Errorf("price.quantity = %+v, want exactly 1", p.Quantity)
 	}
 	if in.CurrencyCode != "USD" || in.CollectionMode != "automatic" || in.Checkout.URL != "https://pay.example.com/checkout" {
 		t.Errorf("body = %+v", in)
