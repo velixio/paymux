@@ -437,6 +437,11 @@ func title(description, fallback string) string {
 	return string(t)
 }
 
+// oneOnly is the quantity range of every price Paymux sends. Without one Paddle
+// allows 1 to 100 and lets the buyer change the quantity in the checkout, so
+// they could pay a multiple of the amount asked for.
+func oneOnly() map[string]int { return map[string]int{"minimum": 1, "maximum": 1} }
+
 // CreateCheckout creates an automatically-collected transaction for one
 // non-catalog item and sends the customer to its checkout.url.
 func (p *paddle) CreateCheckout(ctx context.Context, req connector.CheckoutRequest) (connector.CheckoutResult, error) {
@@ -458,6 +463,7 @@ func (p *paddle) CreateCheckout(ctx context.Context, req connector.CheckoutReque
 				// The customer pays exactly the amount Paymux asked for; Paddle
 				// takes the tax out of it.
 				"tax_mode": "internal",
+				"quantity": oneOnly(),
 				"product":  map[string]any{"name": name, "tax_category": p.cfg.TaxCategory},
 			},
 		}},

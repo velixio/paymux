@@ -104,6 +104,7 @@ func (p *paddle) recurringPrice(name, desc, amount, currency, interval string, f
 		"name":          name,
 		"unit_price":    map[string]string{"amount": amount, "currency_code": currency},
 		"tax_mode":      "internal", // the customer pays the amount Paymux asked for
+		"quantity":      oneOnly(),
 		"billing_cycle": map[string]any{"interval": interval, "frequency": frequency},
 	}
 }
