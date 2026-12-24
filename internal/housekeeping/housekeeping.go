@@ -396,6 +396,9 @@ func (d *SilenceDetector) Run(ctx context.Context) error {
 	now := d.o.Now().UTC()
 	since := now.Add(-d.o.Window)
 	for _, pa := range accounts {
+		if _, info, ok := connector.Lookup(pa.Connector); ok && info.Manual {
+			continue // an operator records its money: there is no webhook to miss
+		}
 		var payments, events int
 		err := d.o.DB.Read(ctx, func(q store.Querier) (err error) {
 			if payments, err = store.CountObservedProviderPaymentsSince(ctx, q, pa.ID, since); err != nil {

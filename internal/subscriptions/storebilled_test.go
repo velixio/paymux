@@ -15,25 +15,35 @@ import (
 )
 
 // storeBilledConn is a provider-managed connector that bills in an app store.
-type storeBilledConn struct{ managedConn }
+type storeBilledConn struct {
+	managedConn
+	manual bool // a bank account instead
+}
 
 func (c storeBilledConn) Info() connector.Info {
 	i := c.managedConn.Info()
-	i.StoreBilled = true
+	i.StoreBilled, i.Manual = !c.manual, c.manual
 	return i
 }
 
 // A store-billed account, even one routed to by name and able to bill the
 // subscription, is never chosen: the store starts those purchases.
 func TestStoreBilledAccountsAreNotChosenForSubscriptions(t *testing.T) {
+	notChosenForSubscriptions(t, "storebilled-test", false)
+}
+
+func TestManualAccountsAreNotChosenForSubscriptions(t *testing.T) {
+	notChosenForSubscriptions(t, "manual-test", true)
+}
+
+func notChosenForSubscriptions(t *testing.T, name string, manual bool) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db, t0)
-		const name = "storebilled-test"
 		if _, _, ok := connector.Lookup(name); !ok {
 			connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
 				return nil, errors.New("not built")
 			},
-				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
+				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}, manual}.Info())
 		}
 		err := db.Write(ctx, func(tx store.Tx) error {
 			if err := store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_sb", OrgID: store.DefaultOrgID, Mode: "live",
@@ -55,7 +65,7 @@ func TestStoreBilledAccountsAreNotChosenForSubscriptions(t *testing.T) {
 			Emitter: events.EmitterFunc(func(context.Context, store.Tx, events.Event) error { return nil }),
 			Connectors: subscriptions.ConnectorsFunc(func(_ context.Context, id string) (connector.Connector, error) {
 				if id == "pa_sb" {
-					return storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}, nil
+					return storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}, manual}, nil
 				}
 				return nil, fmt.Errorf("no connector for %s", id)
 			})})

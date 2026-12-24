@@ -395,6 +395,9 @@ func (s *Service) TestConnection(ctx context.Context, sc core.OrgScope, accountI
 	if err != nil {
 		return TestResult{OK: false, Message: "could not build the connector: " + err.Error()}, nil
 	}
+	if live.Connector.Info().Manual {
+		return TestResult{OK: true, Message: "Nothing to test: you record the money yourself."}, nil
+	}
 	return probe(ctx, live.Connector), nil
 }
 

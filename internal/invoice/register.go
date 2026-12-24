@@ -13,7 +13,7 @@ import (
 // registerColumns are the columns of accountant_register.csv, in order.
 var registerColumns = []string{"ist_date", "invoice_number", "payment_id", "provider", "method", "buyer_country", "supply_type", "currency",
 	"gross", "usd_gross", "inr_rate", "inr_rate_date", "inr_gross", "fee_supplier", "fee_label", "fee_currency", "fee_amount", "fee_inr",
-	"gst_on_fees", "net", "net_inr", "refunds", "refunds_inr", "credit_notes", "settlement_id", "settlement_date"}
+	"gst_on_fees", "net", "net_inr", "refunds", "refunds_inr", "credit_notes", "settlement_id", "settlement_date", "received_on"}
 
 // regPayment is a paid payment with what the register lists of it.
 type regPayment struct {
@@ -337,7 +337,7 @@ func refundRow(p regPayment, ev regEvent, rateOn func(cur, date string) (regRate
 		rateCell, rateDate = rate.rate, rate.date
 	}
 	row := p.identity(istDate(ev.at))
-	row = append(row, "", "", rateCell, rateDate, "", "", "", "", "", "", "", "", "", minorStr(ev.amount, p.Currency), rupees(v, ok), ev.cn, "", "")
+	row = append(row, "", "", rateCell, rateDate, "", "", "", "", "", "", "", "", "", minorStr(ev.amount, p.Currency), rupees(v, ok), ev.cn, "", "", p.ReceivedOn)
 	return row, nil
 }
 
@@ -498,7 +498,7 @@ func registerRows(p regPayment, evs []regEvent, rateOn func(cur, date string) (r
 		}
 		row = append(row, gstCell)
 		row = append(row, optional(net, cur, netKnown), rupees(netINR, netINRKnown), minorStr(refunds, cur), rupees(refundsINR, refundsOK),
-			strings.Join(cns, " "), p.SettlementID, settledOn)
+			strings.Join(cns, " "), p.SettlementID, settledOn, p.ReceivedOn)
 		out = append(out, row)
 	}
 	return out, nil
@@ -555,5 +555,5 @@ func (t *regTotal) row() []string {
 		gst = t.gst.str(firstNonEmpty(gc, t.cur))
 	}
 	return []string{"total", "", "", "", "", "", "", t.cur, t.gross.str(t.cur), t.usd.str("USD"), "", "", t.inrGross.str("INR"), "", "", fc,
-		feeAmt, t.feeINR.str("INR"), gst, t.net.str(t.cur), t.netINR.str("INR"), t.refunds.str(t.cur), t.refundsINR.str("INR"), "", "", ""}
+		feeAmt, t.feeINR.str("INR"), gst, t.net.str(t.cur), t.netINR.str("INR"), t.refunds.str(t.cur), t.refundsINR.str("INR"), "", "", "", ""}
 }

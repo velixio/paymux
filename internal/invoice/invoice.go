@@ -544,6 +544,10 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	}
 	linesJSON, _ := json.Marshal(lines)
 
+	payRef := a.ProviderRef
+	if a.ReceivedOn != "" {
+		payRef = a.ProviderPaymentID // a bank transfer: its UTR
+	}
 	token, tokenHash := newToken()
 	inv := store.Invoice{
 		ID: ids.New("inv"), OrgID: p.OrgID, Mode: p.Mode, AppID: p.AppID, TaxEntityID: ent.ID, PaymentID: p.ID,
@@ -551,7 +555,7 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 		IssuedAt: issued, SupplyType: string(cls.SupplyType), PlaceOfSupply: cls.PlaceOfSupply, InterState: cls.InterState,
 		Currency: cur, Supplier: supJSON, Recipient: rcpJSON, Lines: linesJSON,
 		Taxable: amts.Taxable, CGST: amts.CGST, SGST: amts.SGST, IGST: amts.IGST, Total: amts.Total, GSTRateBP: appliedBP,
-		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: a.ProviderRef,
+		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: payRef,
 		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
 	}
 	if cls.SupplyType == tax.ExportLUT {

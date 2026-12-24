@@ -122,6 +122,8 @@ type Snapshot struct {
 	// Fee and Net are the provider's fee and what the account keeps, as the
 	// provider reports them with the payment; zero when it does not say.
 	Fee, Net int64
+	// receipt is set when an operator recorded the money (MarkBankReceived).
+	receipt *bankReceipt
 }
 
 // ApplyResult reports what ApplyAttemptSnapshot did. Changed is false when
@@ -430,11 +432,20 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			}
 		}
 
+		if rc := snap.receipt; rc != nil {
+			a.ReceivedOn = rc.receivedOn
+			if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: rc.actor, Action: "payment.bank_received", Target: p.ID,
+				After: map[string]any{"amount": snap.Amount, "currency": snap.Currency, "utr": snap.ProviderPaymentID, "received_on": rc.receivedOn}}); err != nil {
+				return err
+			}
+		}
+
 		prevStatus := p.Status
 		ev, haveEvent := paymentEventFor(snap, p, otherOpen)
 		if haveEvent {
 			po := state.PaymentNext(state.PaymentStatus(p.Status), ev)
-			if po.Action == state.Apply && po.Next == state.PaymentSucceeded {
+			// The risk rules are for buyers at a checkout; an operator vouches for a receipt.
+			if po.Action == state.Apply && po.Next == state.PaymentSucceeded && snap.receipt == nil {
 				reason, err := s.reviewReason(ctx, tx, p, snap, hist, ipc)
 				if err != nil {
 					return err
