@@ -115,19 +115,19 @@ func TestCreditNoteDeadlineOn(t *testing.T) {
 
 func TestDocumentNumber(t *testing.T) {
 	n, err := DocumentNumber("INV", "2627", 123)
-	if err != nil || n != "INV/2627/000123" {
+	if err != nil || n != "INV-27-0123" {
 		t.Fatalf("%q %v", n, err)
 	}
-	if _, err := DocumentNumber("ANPROD", "2627", 1); err == nil {
-		t.Fatal("prefix over 5 chars accepted")
+	if _, err := DocumentNumber("ANPRODUCT", "2627", 1); err == nil {
+		t.Fatal("prefix over 8 chars accepted")
 	}
 	if _, err := DocumentNumber("in", "2627", 1); err == nil {
 		t.Fatal("lowercase prefix accepted")
 	}
-	if n, err := DocumentNumber("CN", "2627", 1234567); err != nil || n != "CN/2627/1234567" {
+	if n, err := DocumentNumber("CN", "2627", 1234567); err != nil || n != "CN-27-1234567" {
 		t.Fatalf("7-digit seq: %q %v", n, err)
 	}
-	if _, err := DocumentNumber("ABCDE", "2627", 1234567); err == nil {
+	if _, err := DocumentNumber("ABCDEF", "2627", 1234567); err == nil {
 		t.Fatal("17 chars accepted")
 	}
 	if _, err := DocumentNumber("INV", "2627", 0); err == nil {
@@ -157,7 +157,7 @@ func TestFormatDocumentNumber(t *testing.T) {
 		seq                int64
 		want               string
 	}{
-		{DefaultNumberFormat, "INV", "2627", 123, "INV/2627/000123"},
+		{DefaultNumberFormat, "INV", "2627", 123, "INV-27-0123"},
 		{"{prefix}-{seq:4}", "YPC", "2627", 1, "YPC-0001"},
 		{"{prefix}-{seq:4}", "YPC", "2627", 12345, "YPC-12345"},
 		{"{prefix}/{fy}-{seq:3}", "YPC", "2627", 55, "YPC/2627-055"},
@@ -191,6 +191,48 @@ func TestValidNumberFormat(t *testing.T) {
 	} {
 		if err := ValidNumberFormat(bad); err == nil {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestNumberTokens(t *testing.T) {
+	for _, c := range []struct {
+		format, prefix string
+		seq            int64
+		want           string
+	}{
+		{"{prefix}-{yy}-{seq:4}", "ABC-INV", 6, "ABC-INV-27-0006"},
+		{"{prefix}-{start_year}-{seq:4}", "INV", 6, "INV-2026-0006"},
+		{"{prefix}-{end_year}-{seq:4}", "INV", 6, "INV-2027-0006"},
+		{"{prefix}/{fy}/{seq:6}", "INV", 123, "INV/2627/000123"},
+	} {
+		if err := ValidNumberFormat(c.format); err != nil {
+			t.Errorf("%s: %v", c.format, err)
+		}
+		if got, err := FormatDocumentNumber(c.format, c.prefix, "2627", c.seq); err != nil || got != c.want {
+			t.Errorf("%s: got %q %v want %q", c.format, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"{prefix}-{yy}-{fy}-{seq}", "{prefix}-{yy}-{yy}-{seq}", "{prefix}{start_year}{end_year}{seq}"} {
+		if ValidNumberFormat(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	for _, bad := range []string{"", "-ABC", "ABC-", "A--B", "ABCDEFGHI", "abc"} {
+		if _, err := FormatDocumentNumber("{prefix}-{seq}", bad, "2627", 1); err == nil {
+			t.Errorf("prefix %q accepted", bad)
+		}
+	}
+	for _, c := range []struct {
+		format, prefix string
+		want           int64
+	}{
+		{"{prefix}-{yy}-{seq:4}", "ABC-INV", 99999},
+		{"{prefix}{seq}", "A", 999999999},
+		{"{prefix}/{fy}/ABCDEFG/{seq:6}", "A", 0},
+	} {
+		if got := SeriesCapacity(c.format, c.prefix); got != c.want {
+			t.Errorf("SeriesCapacity(%s, %s) = %d want %d", c.format, c.prefix, got, c.want)
 		}
 	}
 }

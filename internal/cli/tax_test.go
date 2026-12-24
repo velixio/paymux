@@ -84,7 +84,7 @@ func TestTaxCommandsRejectBadInput(t *testing.T) {
 	}{
 		{"bad GSTIN", []string{"tax-entity", "add", "--gstin", "27AAPFU0939F1ZW", "--legal-name", "X"}, 2, "GSTIN"},
 		{"state mismatch", []string{"tax-entity", "add", "--gstin", "29ABCDE1234F1Z" + string(checksum(t, "29ABCDE1234F1Z")), "--legal-name", "X", "--state", "27"}, 2, "does not match"},
-		{"long prefix", []string{"tax-entity", "add", "--gstin", "07ZZZZZ9999Z9Z" + string(checksum(t, "07ZZZZZ9999Z9Z")), "--legal-name", "X", "--invoice-prefix", "TOOLONGX"}, 2, "prefix"},
+		{"long prefix", []string{"tax-entity", "add", "--gstin", "07ZZZZZ9999Z9Z" + string(checksum(t, "07ZZZZZ9999Z9Z")), "--legal-name", "X", "--invoice-prefix", "TOOLONGXY"}, 2, "prefix"},
 		{"partial LUT", []string{"tax-entity", "add", "--gstin", "07ZZZZZ9999Z9Z" + string(checksum(t, "07ZZZZZ9999Z9Z")), "--legal-name", "X", "--lut", "N"}, 2, "LUT"},
 		{"bad date", []string{"tax-entity", "add", "--gstin", cliGSTIN, "--legal-name", "X", "--lut-from", "17/10/2026"}, 2, "YYYY-MM-DD"},
 		{"missing flags", []string{"tax-entity", "add", "--gstin", cliGSTIN}, 2, "usage"},

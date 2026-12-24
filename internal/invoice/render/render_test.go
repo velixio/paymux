@@ -253,9 +253,9 @@ func TestFixtureNumbersMatchDocumentNumber(t *testing.T) {
 		for _, c := range rest[5:] {
 			seq = seq*10 + int64(c-'0')
 		}
-		n, err := tax.DocumentNumber(prefix, "2627", seq)
+		n, err := tax.FormatDocumentNumber("{prefix}/{fy}/{seq:6}", prefix, "2627", seq)
 		if err != nil || n != want || got != want {
-			t.Errorf("fixture %q vs DocumentNumber %q (%v)", got, n, err)
+			t.Errorf("fixture %q vs the formatted number %q (%v)", got, n, err)
 		}
 	}
 }

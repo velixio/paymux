@@ -163,14 +163,25 @@ func CreditNoteDeadlineOn(supply time.Time, month time.Month, day int) time.Time
 	return time.Date(endYear, month, day, 23, 59, 59, 999999999, IST)
 }
 
-var prefixRE = regexp.MustCompile(`^[A-Z0-9]{1,5}$`)
+// maxPrefix is the longest series prefix, maxDocumentNumber the longest
+// document number (Rule 46(b)).
+const (
+	maxPrefix         = 8
+	maxDocumentNumber = 16
+)
+
+var prefixRE = regexp.MustCompile(`^[A-Z0-9]+(-[A-Z0-9]+)*$`)
+
+// ValidPrefix reports whether p can be a series prefix: 1-8 characters of A-Z
+// and 0-9, with single hyphens allowed inside (ABC-INV).
+func ValidPrefix(p string) bool { return len(p) <= maxPrefix && prefixRE.MatchString(p) }
 
 // ErrDocumentNumber is returned for invalid numbering inputs.
 var ErrDocumentNumber = errors.New("tax: invalid document number")
 
-// DefaultNumberFormat is the number format of an entity that sets none:
-// "{PREFIX}/{FY}/{seq:06}", e.g. INV/2627/000123.
-const DefaultNumberFormat = "{prefix}/{fy}/{seq:6}"
+// DefaultNumberFormat is the number format a new entity gets when it sets
+// none, e.g. INV-27-0123 in the financial year 2026-27.
+const DefaultNumberFormat = "{prefix}-{yy}-{seq:4}"
 
 // DocumentNumber formats a number in DefaultNumberFormat.
 func DocumentNumber(prefix, fy string, seq int64) (string, error) {
@@ -183,21 +194,30 @@ var (
 	seqTokenRE      = regexp.MustCompile(`^\{seq(?::([1-9]))?\}$`)
 )
 
+// yearTokens renders the year tokens for the fiscal year fy ("2627"): the
+// years are always the financial year's, never the calendar's.
+var yearTokens = map[string]func(fy string) string{
+	"{fy}":         func(fy string) string { return fy },            // 2627
+	"{yy}":         func(fy string) string { return fy[2:] },        // 27, the year it ends
+	"{start_year}": func(fy string) string { return "20" + fy[:2] }, // 2026
+	"{end_year}":   func(fy string) string { return "20" + fy[2:] }, // 2027
+}
+
 // FormatDocumentNumber renders format with the series prefix, the fiscal year
-// (e.g. 2627) and the sequence number. Tokens: {prefix}, {fy} and {seq} or
-// {seq:N}, the sequence zero-padded to at least N digits. It enforces Rule
-// 46(b): at most 16 characters from [A-Za-z0-9/-].
+// (e.g. 2627) and the sequence number. Tokens: {prefix}, one of yearTokens and
+// {seq} or {seq:N}, the sequence zero-padded to at least N digits. It enforces
+// Rule 46(b): at most 16 characters from [A-Za-z0-9/-].
 func FormatDocumentNumber(format, prefix, fy string, seq int64) (string, error) {
-	if !prefixRE.MatchString(prefix) || len(fy) != 4 || seq < 1 {
+	if !ValidPrefix(prefix) || len(fy) != 4 || seq < 1 {
 		return "", ErrDocumentNumber
 	}
 	var bad error
 	n := numberTokenRE.ReplaceAllStringFunc(format, func(tok string) string {
-		switch tok {
-		case "{prefix}":
+		if tok == "{prefix}" {
 			return prefix
-		case "{fy}":
-			return fy
+		}
+		if year, ok := yearTokens[tok]; ok {
+			return year(fy)
 		}
 		if m := seqTokenRE.FindStringSubmatch(tok); m != nil {
 			width := 1
@@ -215,30 +235,32 @@ func FormatDocumentNumber(format, prefix, fy string, seq int64) (string, error) 
 	if !numberLiteralRE.MatchString(n) {
 		return "", fmt.Errorf("%w: %q has characters outside A-Z, a-z, 0-9, / and -", ErrDocumentNumber, n)
 	}
-	if len(n) > 16 {
-		return "", fmt.Errorf("%w: %q exceeds 16 characters", ErrDocumentNumber, n)
+	if len(n) > maxDocumentNumber {
+		return "", fmt.Errorf("%w: %q exceeds %d characters", ErrDocumentNumber, n, maxDocumentNumber)
 	}
 	return n, nil
 }
 
 // ValidNumberFormat checks a number format: exactly one {prefix} and one
-// sequence token, at most one {fy}, literals from [A-Za-z0-9/-], not starting
-// with / or -, and room for a 1-character prefix and sequence 999999 within
-// 16 characters. Whether a given prefix fits is checked with that prefix.
+// sequence token, at most one year token, literals from [A-Za-z0-9/-], not
+// starting with / or -, and room for a 1-character prefix and sequence 9999
+// within 16 characters. Whether a given prefix fits is checked with that prefix.
 func ValidNumberFormat(format string) error {
-	counts := map[string]int{}
+	counts, years := map[string]int{}, 0
 	for _, tok := range numberTokenRE.FindAllString(format, -1) {
 		switch {
-		case tok == "{prefix}" || tok == "{fy}":
+		case tok == "{prefix}":
 			counts[tok]++
+		case yearTokens[tok] != nil:
+			years++
 		case seqTokenRE.MatchString(tok):
 			counts["seq"]++
 		default:
-			return fmt.Errorf("unknown token %s (use {prefix}, {fy} and {seq} or {seq:N} with N 1-9)", tok)
+			return fmt.Errorf("unknown token %s (use {prefix}, one of {yy}, {fy}, {start_year}, {end_year}, and {seq} or {seq:N} with N 1-9)", tok)
 		}
 	}
-	if counts["{prefix}"] != 1 || counts["seq"] != 1 || counts["{fy}"] > 1 {
-		return errors.New("the format needs exactly one {prefix} and one {seq} or {seq:N}, and at most one {fy}")
+	if counts["{prefix}"] != 1 || counts["seq"] != 1 || years > 1 {
+		return errors.New("the format needs exactly one {prefix} and one {seq} or {seq:N}, and at most one year token")
 	}
 	if !numberLiteralRE.MatchString(numberTokenRE.ReplaceAllString(format, "")) {
 		return errors.New("outside its tokens the format may only use A-Z, a-z, 0-9, / and -")
@@ -246,8 +268,22 @@ func ValidNumberFormat(format string) error {
 	if strings.HasPrefix(format, "/") || strings.HasPrefix(format, "-") {
 		return errors.New("a document number may not start with / or -")
 	}
-	if _, err := FormatDocumentNumber(format, "A", "2627", 999999); err != nil {
-		return fmt.Errorf("number 999999 must fit: %w", err)
+	if _, err := FormatDocumentNumber(format, "A", "2627", MinSeriesCapacity); err != nil {
+		return fmt.Errorf("number %d must fit: %w", MinSeriesCapacity, err)
 	}
 	return nil
+}
+
+// MinSeriesCapacity is how many documents a number format must have room for.
+const MinSeriesCapacity = 9999
+
+// SeriesCapacity is the highest sequence number whose document number still
+// fits in 16 characters, at most 999999999; 0 when none does.
+func SeriesCapacity(format, prefix string) int64 {
+	for top := int64(999999999); top > 0; top /= 10 {
+		if _, err := FormatDocumentNumber(format, prefix, "2627", top); err == nil {
+			return top
+		}
+	}
+	return 0
 }

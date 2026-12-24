@@ -48,6 +48,17 @@ type taxEntForm struct {
 	// The digital signature certificate that signs the entity's PDFs, if any.
 	DSCSubject, DSCNotAfter string
 	DSCSoon                 bool // expires within 30 days
+	// Sample is the first invoice number of the current year in the form's
+	// format, "" when it is not valid; Capacity how many fit in a year.
+	Sample   string
+	Capacity int64
+}
+
+// withSample fills the form's sample number.
+func (f taxEntForm) withSample(now time.Time) taxEntForm {
+	f.Sample, _ = tax.FormatDocumentNumber(f.NumberFormat, f.InvoicePrefix, tax.FiscalYear(now), 1)
+	f.Capacity = tax.SeriesCapacity(f.NumberFormat, f.InvoicePrefix)
+	return f
 }
 
 type fxRow struct{ Currency, Date, Rate, Source string }
@@ -368,6 +379,7 @@ func (d *Dashboard) renderTaxEntities(w http.ResponseWriter, r *http.Request, s 
 	if echo != nil {
 		form = *echo
 	}
+	form = form.withSample(d.o.Now())
 	v.TaxForm = &form
 	d.render(w, status, "dash_tax_entities", v)
 }
@@ -453,6 +465,7 @@ func (d *Dashboard) renderTaxEntity(w http.ResponseWriter, r *http.Request, s *s
 		form.SupportEmail, form.TurnoverBand = echo.SupportEmail, echo.TurnoverBand
 		form.NumberFormat, form.SeriesReset = echo.NumberFormat, echo.SeriesReset
 	}
+	form = form.withSample(d.o.Now())
 	v := d.shell(r, s, "tax-entities", firstNonBlank(e.TradeName, e.LegalName))
 	v.Error, v.CanManage, v.TaxForm = errMsg, s.can(authz.SettingsWrite), &form
 	v.Warnings = d.lutWarnings([]store.TaxEntity{e})

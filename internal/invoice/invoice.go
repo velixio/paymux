@@ -356,7 +356,7 @@ func buyerCountry(ctx context.Context, q store.Queryer, p store.Payment, c store
 
 // documentNumber formats a document number in the entity's number format.
 func documentNumber(ent store.TaxEntity, prefix, fy string, seq int64) (string, error) {
-	return tax.FormatDocumentNumber(firstNonEmpty(ent.NumberFormat, tax.DefaultNumberFormat), prefix, fy, seq)
+	return tax.FormatDocumentNumber(firstNonEmpty(ent.NumberFormat, store.LegacyNumberFormat), prefix, fy, seq)
 }
 
 // invoicePrefix is the series prefix of a payment's invoices; test documents

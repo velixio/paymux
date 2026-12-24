@@ -15,13 +15,14 @@ const (
 	SeriesResetNever      = "never"       // the count runs on across years
 )
 
-// DefaultNumberFormat mirrors tax.DefaultNumberFormat and the column default.
-const DefaultNumberFormat = "{prefix}/{fy}/{seq:6}"
+// LegacyNumberFormat is the format of an entity stored without one, and the
+// column default. New entities get tax.DefaultNumberFormat when created.
+const LegacyNumberFormat = "{prefix}/{fy}/{seq:6}"
 
 // withNumberingDefaults fills an unset number format and reset policy.
 func (e TaxEntity) withNumberingDefaults() TaxEntity {
 	if e.NumberFormat == "" {
-		e.NumberFormat = DefaultNumberFormat
+		e.NumberFormat = LegacyNumberFormat
 	}
 	if e.SeriesReset == "" {
 		e.SeriesReset = SeriesResetFiscalYear

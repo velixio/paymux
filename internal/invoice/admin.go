@@ -18,7 +18,6 @@ var (
 	// ErrInvalid wraps every validation failure of the admin operations.
 	ErrInvalid = errors.New("invalid")
 	sacRE      = regexp.MustCompile(`^[0-9]{6}$`)
-	prefixRE   = regexp.MustCompile(`^[A-Z0-9]{1,5}$`)
 )
 
 func invalid(format string, a ...any) error {
@@ -36,7 +35,7 @@ type TaxEntityInput struct {
 	InvoicePrefix    string // default INV
 	CreditNotePrefix string // default CN
 	// NumberFormat is the template of document numbers, default
-	// tax.DefaultNumberFormat ({prefix}/{fy}/{seq:6}); SeriesReset is
+	// tax.DefaultNumberFormat; SeriesReset is
 	// store.SeriesResetFiscalYear (default) or store.SeriesResetNever.
 	NumberFormat, SeriesReset string
 	SignatoryName             string
@@ -52,10 +51,10 @@ type TaxEntityInput struct {
 // checkPrefix rejects a prefix that could push a document number in format
 // past 16 characters or outside [A-Za-z0-9/-].
 func checkPrefix(format, kind, p string) error {
-	if !prefixRE.MatchString(p) {
-		return invalid("%s prefix %q must be 1-5 characters of A-Z and 0-9", kind, p)
+	if !tax.ValidPrefix(p) {
+		return invalid("%s prefix %q must be 1-8 characters of A-Z and 0-9, with hyphens only between them", kind, p)
 	}
-	if _, err := tax.FormatDocumentNumber(format, p, "2627", 999999); err != nil {
+	if _, err := tax.FormatDocumentNumber(format, p, "2627", tax.MinSeriesCapacity); err != nil {
 		return invalid("%s prefix %q with number format %s: %v", kind, p, format, err)
 	}
 	return nil
@@ -139,11 +138,9 @@ func (s *Service) AddTaxEntity(ctx context.Context, actor audit.Actor, in TaxEnt
 
 // UpdateTaxEntity changes a tax entity and audits the change. The GSTIN cannot
 // change (documents already carry it): register a new entity instead. Prefix
-// changes apply to documents issued from now on.
+// changes apply to documents issued from now on. A blank number format or
+// reset policy keeps the entity's current one.
 func (s *Service) UpdateTaxEntity(ctx context.Context, actor audit.Actor, id string, in TaxEntityInput) (store.TaxEntity, error) {
-	if err := in.normalize(); err != nil {
-		return store.TaxEntity{}, err
-	}
 	var out store.TaxEntity
 	err := s.db.Write(ctx, func(tx store.Tx) error {
 		cur, err := store.GetTaxEntity(ctx, tx, id)
@@ -151,6 +148,11 @@ func (s *Service) UpdateTaxEntity(ctx context.Context, actor audit.Actor, id str
 			return invalid("no tax entity %q", id)
 		}
 		if err != nil {
+			return err
+		}
+		in.NumberFormat = firstNonEmpty(strings.TrimSpace(in.NumberFormat), cur.NumberFormat)
+		in.SeriesReset = firstNonEmpty(in.SeriesReset, cur.SeriesReset)
+		if err := in.normalize(); err != nil {
 			return err
 		}
 		if in.GSTIN != cur.GSTIN {
@@ -232,8 +234,8 @@ func (s *Service) SetAppTaxProfile(ctx context.Context, actor audit.Actor, in Ap
 		return store.AppTaxProfile{}, invalid("rate %d must be 0..2800 basis points", in.GSTRateBP)
 	}
 	for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix} {
-		if p != "" && !prefixRE.MatchString(p) {
-			return store.AppTaxProfile{}, invalid("%s prefix %q must be 1-5 characters of A-Z and 0-9", kind, p)
+		if p != "" && !tax.ValidPrefix(p) {
+			return store.AppTaxProfile{}, invalid("%s prefix %q must be 1-8 characters of A-Z and 0-9, with hyphens only between them", kind, p)
 		}
 	}
 	p := store.AppTaxProfile{AppID: in.AppID, TaxEntityID: in.TaxEntityID, IssueInvoices: in.IssueInvoices, SACCode: in.SACCode,
@@ -250,7 +252,7 @@ func (s *Service) SetAppTaxProfile(ctx context.Context, actor audit.Actor, in Ap
 		// The app's own prefixes are numbered in its entity's format.
 		for kind, p := range map[string]string{"invoice": in.InvoicePrefix, "credit note": in.CreditNotePrefix} {
 			if p != "" {
-				if err := checkPrefix(firstNonEmpty(ent.NumberFormat, tax.DefaultNumberFormat), kind, p); err != nil {
+				if err := checkPrefix(firstNonEmpty(ent.NumberFormat, store.LegacyNumberFormat), kind, p); err != nil {
 					return err
 				}
 			}

@@ -119,3 +119,51 @@ func TestNumberFormatValidation(t *testing.T) {
 		}
 	})
 }
+
+// A new entity gets the default format; an existing one keeps its stored
+// format when an edit leaves the field blank.
+func TestNumberFormatDefaults(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		ent, err := e.inv.AddTaxEntity(ctx, operator, invoice.TaxEntityInput{LegalName: "Other Pvt Ltd", GSTIN: validGSTIN(t, "29AAACB1234C1Z")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ent.NumberFormat != "{prefix}-{yy}-{seq:4}" {
+			t.Errorf("new entity's format = %q", ent.NumberFormat)
+		}
+		cur, err := e.inv.UpdateTaxEntity(ctx, operator, "te_1", invoice.TaxEntityInput{LegalName: "Acme Notes Pvt Ltd", GSTIN: supplierGSTIN})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.NumberFormat != "{prefix}/{fy}/{seq:6}" {
+			t.Errorf("format after a blank edit = %q", cur.NumberFormat)
+		}
+		p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+		if n := only(t, e, p.ID).Number; n != "INV/2627/000001" {
+			t.Errorf("number = %s", n)
+		}
+	})
+}
+
+// The year in a number is the financial year's in IST, not the calendar's.
+func TestNumberFormatHyphenatedPrefixAcrossApril(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, abcSeries)
+		var got []string
+		for _, at := range []time.Time{time.Date(2027, 1, 15, 6, 0, 0, 0, time.UTC),
+			time.Date(2027, 3, 31, 18, 29, 59, 0, time.UTC), time.Date(2027, 3, 31, 18, 30, 0, 0, time.UTC)} {
+			e.setNow(at)
+			p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+			got = append(got, only(t, e, p.ID).Number)
+		}
+		if want := []string{"ABC-INV-27-0001", "ABC-INV-27-0002", "ABC-INV-28-0001"}; !slices.Equal(got, want) {
+			t.Errorf("numbers = %v want %v", got, want)
+		}
+	})
+}
+
+func abcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
+	ent.InvoicePrefix, ent.CreditNotePrefix = "ABC-INV", "ABC-CN"
+	ent.NumberFormat = "{prefix}-{yy}-{seq:4}"
+}
