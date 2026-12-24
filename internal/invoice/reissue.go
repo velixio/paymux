@@ -106,5 +106,8 @@ func (s *Service) ReissueInvoice(ctx context.Context, actor audit.Actor, invoice
 			After: map[string]string{"credit_note_id": cn.ID, "credit_note_number": cn.Number, "invoice_id": ni.ID, "invoice_number": ni.Number,
 				"reason": reason}})
 	})
+	if errors.Is(err, errSeriesFull) {
+		err = invalid("a number series is full: change the number format or prefix of the tax entity")
+	}
 	return res, err
 }

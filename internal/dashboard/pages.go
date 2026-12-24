@@ -8,6 +8,7 @@ import (
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/authz"
+	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
@@ -102,6 +103,7 @@ type Page struct {
 	Reports   *reportsView
 	TaxEnts   []taxEntRow
 	TaxForm   *taxEntForm
+	Series    []invoice.Series // of the tax entity shown
 	Warnings  []string
 	FXRates   []fxRow
 	FXMarket  []fxRow // indicative provider rates, latest of each currency

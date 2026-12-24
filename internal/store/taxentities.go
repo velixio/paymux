@@ -212,6 +212,28 @@ func NextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, seri
 	return next, err
 }
 
+// DocumentSeriesState returns the number the series takes next and the highest
+// one it has issued (0 for none). Under LockDocumentSeries it is exact.
+func DocumentSeriesState(ctx context.Context, q Queryer, entityID, kind, prefix, seriesYear string) (next, issued int64, err error) {
+	if issued, err = maxIssuedSeq(ctx, q, entityID, kind, prefix, seriesYear); err != nil {
+		return 0, 0, err
+	}
+	err = q.QueryRowContext(ctx, `SELECT next_number FROM document_series
+		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ?`, entityID, kind, prefix, seriesYear).Scan(&next)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, err
+	}
+	return max(next, issued+1), issued, nil
+}
+
+// SetNextDocumentNumber makes next the number the series takes next. The
+// caller holds the series lock and has checked next against its state.
+func SetNextDocumentNumber(ctx context.Context, tx Tx, entityID, kind, prefix, seriesYear string, next int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE document_series SET next_number = ?
+		WHERE tax_entity_id = ? AND kind = ? AND prefix = ? AND fiscal_year = ?`, next, entityID, kind, prefix, seriesYear)
+	return err
+}
+
 // maxIssuedSeq is the highest seq among the documents of a series, 0 for none.
 func maxIssuedSeq(ctx context.Context, q Queryer, entityID, kind, prefix, seriesYear string) (int64, error) {
 	table := "invoices"

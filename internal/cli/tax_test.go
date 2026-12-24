@@ -99,6 +99,9 @@ func TestTaxCommandsRejectBadInput(t *testing.T) {
 		{"issue-invoice usage", []string{"tax", "issue-invoice"}, 2, "usage"},
 		{"issue-invoice unknown payment", []string{"tax", "issue-invoice", "--payment", "pay_nope"}, 2, "no payment"},
 		{"issue-invoice bad country", []string{"tax", "issue-invoice", "--payment", "pay_nope", "--country", "USA"}, 2, "two-letter"},
+		{"set-next usage", []string{"tax", "set-next", "--entity", cliGSTIN, "--next", "6"}, 2, "usage"},
+		{"set-next bad kind", []string{"tax", "set-next", "--entity", cliGSTIN, "--kind", "receipt", "--next", "6"}, 2, "series kind"},
+		{"set-next unknown entity", []string{"tax", "set-next", "--entity", "29ZZZZZ0000Z1Z0", "--kind", "invoice", "--next", "6"}, 2, "no tax entity"},
 		{"fx import usage", []string{"tax", "fx", "import"}, 2, "usage"},
 		{"fx import missing file", []string{"tax", "fx", "import", "/nonexistent/rates.csv"}, 1, "no such file"},
 		{"tax unknown", []string{"tax", "nope"}, 2, "usage"},
@@ -189,5 +192,14 @@ func TestTaxFXImportCommand(t *testing.T) {
 	write("date,currency,rate\n2026-10-01,USD,abc\n")
 	if code, _, errs := runIn(dir, "tax", "fx", "import", file); code != 1 || !strings.Contains(errs, "rate") {
 		t.Errorf("bad rate: %d %q", code, errs)
+	}
+}
+
+func TestTaxSetNext(t *testing.T) {
+	dir := t.TempDir()
+	runIn(dir, "tax-entity", "add", "--gstin", cliGSTIN, "--legal-name", "X", "--invoice-prefix", "ABC-INV")
+	code, out, errs := runIn(dir, "tax", "set-next", "--entity", cliGSTIN, "--kind", "invoice", "--next", "6")
+	if code != 0 || !strings.Contains(out, "ABC-INV-") || !strings.Contains(out, "-0006") {
+		t.Fatalf("set-next: %d %q %s", code, out, errs)
 	}
 }

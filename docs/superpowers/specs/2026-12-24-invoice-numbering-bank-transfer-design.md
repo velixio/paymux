@@ -47,8 +47,8 @@ reference that ties order, payment, invoice and credit note together.
 - An alert is raised at 90% of that capacity. When a series is full the payment
   still succeeds, with no invoice and an alert; it must not roll back.
 - **Next number**, per series (invoice and credit note), for the current
-  financial year only. It must be above every number issued and can never go
-  down. It is audited. The next April starts at 1.
+  financial year only. It must be above every number issued, and can be corrected
+  until the next document is issued. It is audited. The next April starts at 1.
 
 ### 2. Manual bank transfer
 

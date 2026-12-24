@@ -916,7 +916,7 @@ func (s *Service) IssueCreditNote(ctx context.Context, actor audit.Actor, sc cor
 			return err
 		}
 		if cn == nil {
-			return invalid("the payment has no invoice to credit")
+			return invalid("no credit note was issued: the payment has no invoice, or the credit note series is full")
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: sc.OrgID, Actor: actor, Action: "dispute.credit_note", Target: id,
 			After: map[string]string{"credit_note_id": cn.ID}})

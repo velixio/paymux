@@ -133,6 +133,7 @@ func reauthConfigRoutes(app store.App, sinkURL string) []struct {
 		{"tax entity create", "/dashboard/tax-entities", url.Values{}, true},
 		{"tax entity update", "/dashboard/tax-entities/ten_none", url.Values{}, true},
 		{"tax entity dsc set", "/dashboard/tax-entities/ten_none/dsc", url.Values{}, true},
+		{"tax entity next number", "/dashboard/tax-entities/ten_none/next-number", url.Values{}, true},
 		{"tax entity dsc remove", "/dashboard/tax-entities/ten_none/dsc/remove", url.Values{}, true},
 		{"theme", "/dashboard/appearance/theme", url.Values{"theme": {"pink"}}, false},
 		{"app appearance", "/dashboard/appearance/apps/" + app.ID, url.Values{"theme": {"pink"}, "language": {""}}, false},

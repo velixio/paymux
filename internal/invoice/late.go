@@ -110,6 +110,8 @@ func (s *Service) IssueLate(ctx context.Context, actor audit.Actor, paymentID, c
 			return invalid("payment %s already has invoice %s", p.ID, inv.Number)
 		case reasonMerchantOfRec:
 			return invalid("payment %s was taken by a merchant-of-record account: the provider invoices it", p.ID)
+		case reasonSeriesFull:
+			return invalid("the invoice series is full: change the number format or prefix of the tax entity")
 		case reasonNoCountry:
 			return invalid("payment %s has no buyer country: pass --country", p.ID)
 		default:

@@ -86,6 +86,7 @@ func (d *Dashboard) routesTax() {
 	m.HandleFunc("GET "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityPage)))
 	m.HandleFunc("GET "+prefix+"/tax-entities/{id}/logo", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityLogo)))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityUpdate))))
+	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/next-number", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityNextNumber))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCSet))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc/remove", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCRemove))))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/tax", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appTaxSave))))
@@ -469,6 +470,11 @@ func (d *Dashboard) renderTaxEntity(w http.ResponseWriter, r *http.Request, s *s
 	v := d.shell(r, s, "tax-entities", firstNonBlank(e.TradeName, e.LegalName))
 	v.Error, v.CanManage, v.TaxForm = errMsg, s.can(authz.SettingsWrite), &form
 	v.Warnings = d.lutWarnings([]store.TaxEntity{e})
+	var err error
+	if v.Series, err = d.o.Invoice.ListSeries(r.Context(), e.ID); err != nil {
+		d.fail(w, err)
+		return
+	}
 	d.render(w, status, "dash_tax_entity", v)
 }
 
@@ -502,6 +508,29 @@ func (d *Dashboard) taxEntityUpdate(w http.ResponseWriter, r *http.Request, s *s
 		http.Redirect(w, r, prefix+"/tax-entities/"+e.ID, http.StatusSeeOther)
 	case errors.Is(err, invoice.ErrInvalid):
 		d.renderTaxEntity(w, r, s, http.StatusBadRequest, strings.TrimPrefix(err.Error(), invoice.ErrInvalid.Error()+": "), &form)
+	default:
+		d.fail(w, err)
+	}
+}
+
+// taxEntityNextNumber sets the number a series takes next, to continue one
+// already used elsewhere.
+func (d *Dashboard) taxEntityNextNumber(w http.ResponseWriter, r *http.Request, s *session) {
+	e, ok := d.loadEntity(w, r)
+	if !ok {
+		return
+	}
+	next, err := strconv.ParseInt(strings.TrimSpace(r.PostForm.Get("next")), 10, 64)
+	if err != nil {
+		d.renderTaxEntity(w, r, s, http.StatusBadRequest, "The next number must be a whole number, like 6.", nil)
+		return
+	}
+	err = d.o.Invoice.SetNextNumber(r.Context(), s.auditActor(), e.ID, r.PostForm.Get("kind"), r.PostForm.Get("prefix"), next)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, prefix+"/tax-entities/"+e.ID+"#series", http.StatusSeeOther)
+	case errors.Is(err, invoice.ErrInvalid):
+		d.renderTaxEntity(w, r, s, http.StatusBadRequest, trimInvalid(err), nil)
 	default:
 		d.fail(w, err)
 	}

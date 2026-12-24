@@ -25,6 +25,9 @@ const (
 	AlertFXPending    = "tax.fx_pending"
 	AlertCutoffPassed = "tax.credit_note_cutoff_passed"
 	AlertNoCountry    = "tax.no_country"
+
+	AlertSeriesNearlyFull = "tax.series_nearly_full"
+	AlertSeriesFull       = "tax.series_full"
 )
 
 const alertPOSDefaultedMs = "the buyer gave no State: the place of supply defaulted to the supplier's State. Ask the buyer for it and reissue the invoice if it differs."
@@ -75,6 +78,24 @@ func (s *Service) alertCutoffPassed(ctx context.Context, tx store.Tx, inv store.
 	return s.enqueueAlert(ctx, tx, AlertCutoffPassed+":"+refundID, alertPayload{Kind: AlertCutoffPassed,
 		Message: fmt.Sprintf("refund %s is after the credit-note cutoff for invoice %s: no credit note was issued. Handle it outside Paymux.", refundID, inv.Number),
 		Refs:    map[string]string{"invoice": inv.ID, "payment": inv.PaymentID, "refund": refundID}})
+}
+
+// alertSeriesNearlyFull queues the alert of a series that is running out.
+func (s *Service) alertSeriesNearlyFull(ctx context.Context, tx store.Tx, ent store.TaxEntity, kind, number string, left int64) error {
+	return s.enqueueAlert(ctx, tx, AlertSeriesNearlyFull+":"+ent.ID+":"+kind+":"+number, alertPayload{Kind: AlertSeriesNearlyFull,
+		Message: fmt.Sprintf("the series of %s has room for %d more documents. Before it is full, change the tax entity's number format or prefix.", number, left),
+		Refs:    map[string]string{"tax_entity": ent.ID, "number": number}})
+}
+
+// alertSeriesFull queues the alert of a document that could not be numbered.
+func (s *Service) alertSeriesFull(ctx context.Context, tx store.Tx, kind, prefix string, refs map[string]string) error {
+	what := "invoice"
+	if kind == kindCreditNote {
+		what = "credit note"
+	}
+	return s.enqueueAlert(ctx, tx, AlertSeriesFull+":"+kind+":"+refs["payment"]+":"+refs["refund"], alertPayload{Kind: AlertSeriesFull,
+		Message: fmt.Sprintf("payment %s got no %s: the %s series is full. Change the tax entity's number format or prefix, then issue it.", refs["payment"], what, prefix),
+		Refs:    refs})
 }
 
 func (s *Service) handleAlert(ctx context.Context, raw json.RawMessage) error {

@@ -1,6 +1,7 @@
 package invoice_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -166,4 +167,114 @@ func TestNumberFormatHyphenatedPrefixAcrossApril(t *testing.T) {
 func abcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
 	ent.InvoicePrefix, ent.CreditNotePrefix = "ABC-INV", "ABC-CN"
 	ent.NumberFormat = "{prefix}-{yy}-{seq:4}"
+}
+
+// A series already in use elsewhere continues from the number the operator
+// sets, for this financial year only.
+func TestSetNextNumber(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, abcSeries)
+		set := func(n int64) error { return e.inv.SetNextNumber(ctx, operator, "te_1", "invoice", "ABC-INV", n) }
+		if err := set(600); err != nil {
+			t.Fatal(err)
+		}
+		if err := set(6); err != nil { // a typo is corrected before anything is issued
+			t.Fatal(err)
+		}
+		var got []string
+		for i := 0; i < 2; i++ {
+			p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+			got = append(got, only(t, e, p.ID).Number)
+		}
+		for _, n := range []int64{0, 5, 7, 100000} {
+			if err := set(n); !errors.Is(err, invoice.ErrInvalid) {
+				t.Errorf("next number %d: %v", n, err)
+			}
+		}
+		e.setNow(time.Date(2027, 3, 31, 18, 30, 0, 0, time.UTC)) // 1 April 2027 IST
+		p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+		got = append(got, only(t, e, p.ID).Number)
+		if want := []string{"ABC-INV-27-0006", "ABC-INV-27-0007", "ABC-INV-28-0001"}; !slices.Equal(got, want) {
+			t.Errorf("numbers = %v want %v", got, want)
+		}
+		for name, err := range map[string]error{
+			"kind":   e.inv.SetNextNumber(ctx, operator, "te_1", "receipt", "ABC-INV", 9),
+			"prefix": e.inv.SetNextNumber(ctx, operator, "te_1", "invoice", "NOPE", 9),
+			"entity": e.inv.SetNextNumber(ctx, operator, "te_x", "invoice", "ABC-INV", 9),
+		} {
+			if !errors.Is(err, invoice.ErrInvalid) {
+				t.Errorf("unknown %s: %v", name, err)
+			}
+		}
+		var aud []store.AuditRow
+		_ = db.Read(ctx, func(q store.Querier) (err error) {
+			aud, err = store.ListAudit(ctx, q, store.DefaultOrgID, "tax_series.next_number", 10)
+			return
+		})
+		if len(aud) != 2 || !strings.Contains(aud[0].Before, "600") || !strings.Contains(aud[0].After, `"next_number":6`) {
+			t.Errorf("audit = %+v", aud)
+		}
+	})
+}
+
+func TestSetNextCreditNoteNumber(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, abcSeries)
+		if err := e.inv.SetNextNumber(ctx, operator, "te_1", "credit_note", "ABC-CN", 3); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+		e.refund(p, 11800)
+		if n := only(t, e, p.ID).Number; n != "ABC-INV-27-0001" {
+			t.Errorf("invoice = %s", n)
+		}
+		if cns := e.creditNotes(p.ID); len(cns) != 1 || cns[0].Number != "ABC-CN-27-0003" {
+			t.Errorf("credit notes = %+v", cns)
+		}
+	})
+}
+
+// A full series never holds a payment or a refund back.
+func TestSeriesFull(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, abcSeries)
+		for kind, prefix := range map[string]string{"invoice": "ABC-INV", "credit_note": "ABC-CN"} {
+			top := int64(99999)
+			if kind == "credit_note" {
+				top = 999999
+			}
+			if err := e.inv.SetNextNumber(ctx, operator, "te_1", kind, prefix, top); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p1, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+		if n := only(t, e, p1.ID).Number; n != "ABC-INV-27-99999" {
+			t.Errorf("last number = %s", n)
+		}
+		p2, _ := e.pay(11800, "INR", intraB2C, "pa_1")
+		if p2.Status != "succeeded" || len(e.invoices(p2.ID)) != 0 {
+			t.Errorf("payment on a full series: %s, %d invoices", p2.Status, len(e.invoices(p2.ID)))
+		}
+		if _, err := e.inv.IssueLate(ctx, operator, p2.ID, "", true); err == nil || !strings.Contains(err.Error(), "full") {
+			t.Errorf("issue late on a full series: %v", err)
+		}
+		e.refund(p1, 5900)
+		e.refund(p1, 5900)
+		if cns := e.creditNotes(p1.ID); len(cns) != 1 || cns[0].Number != "ABC-CN-27-999999" {
+			t.Errorf("credit notes = %+v", cns)
+		}
+		e.runJobs()
+		kinds := e.alerts.kinds()
+		for kind, want := range map[string]int{invoice.AlertSeriesNearlyFull: 2, invoice.AlertSeriesFull: 2} {
+			n := 0
+			for _, k := range kinds {
+				if k == kind {
+					n++
+				}
+			}
+			if n != want {
+				t.Errorf("%s raised %d times, want %d (%v)", kind, n, want, kinds)
+			}
+		}
+	})
 }
