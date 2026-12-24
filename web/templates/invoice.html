@@ -1,7 +1,7 @@
 {{define "title"}}{{.Title}}{{end}}
 {{define "content"}}
 <h3>{{.Title}}</h3>
-<p class="muted">{{.Number}} &middot; {{.Date}}</p>
+<p class="muted">{{.Number}} &middot; {{.Date}}{{with .Reference}} &middot; Reference {{.}}{{end}}</p>
 {{if .OriginalNumber}}<p class="muted">Against invoice {{.OriginalNumber}} dated {{.OriginalDate}}{{with .Reason}} &middot; {{.}}{{end}}</p>{{end}}
 <p><strong>{{.SupplierName}}</strong><br>
 {{with .SupplierAddress}}{{.}}<br>{{end}}

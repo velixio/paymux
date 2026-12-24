@@ -11,7 +11,7 @@
 <input name="to" type="date" value="{{.Filter.To}}" aria-label="To date">
 {{if .Filter.Currency}}<input name="currency" type="hidden" value="{{.Filter.Currency}}">{{end}}
 {{if .Filter.Country}}<input name="country" type="hidden" value="{{.Filter.Country}}">{{end}}
-<input name="q" type="search" value="{{.Filter.Q}}" placeholder="Payment, order, transaction or customer" aria-label="Search payments" size="34" autocomplete="off">
+<input name="q" type="search" value="{{.Filter.Q}}" placeholder="Payment, order, invoice, UTR or customer" aria-label="Search payments" size="34" autocomplete="off">
 <button class="btn small" type="submit">Filter</button>
 </form>
 <div class="table-scroll"><table class="grid payments-grid">

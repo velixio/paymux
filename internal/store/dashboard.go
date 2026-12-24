@@ -300,8 +300,10 @@ func SearchPayments(ctx context.Context, q Queryer, f PaymentFilter, afterID str
 					OR LOWER(COALESCE(a.provider_order_id,'')) LIKE ? ESCAPE '\'
 					OR LOWER(COALESCE(a.provider_payment_id,'')) LIKE ? ESCAPE '\'
 					OR LOWER(COALESCE(pa.provider_order_id,'')) LIKE ? ESCAPE '\'
-					OR LOWER(COALESCE(pa.provider_payment_id,'')) LIKE ? ESCAPE '\')))`,
-			e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%")
+					OR LOWER(COALESCE(pa.provider_payment_id,'')) LIKE ? ESCAPE '\'))
+			OR id IN (SELECT payment_id FROM invoices WHERE LOWER(number) LIKE ? ESCAPE '\')
+			OR id IN (SELECT payment_id FROM credit_notes WHERE LOWER(number) LIKE ? ESCAPE '\'))`,
+			e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", "%"+e+"%", e+"%", e+"%")
 	}
 	if afterID != "" {
 		var created int64

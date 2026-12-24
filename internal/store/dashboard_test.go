@@ -218,6 +218,16 @@ func TestSearchPayments(t *testing.T) {
 				CreatedAt: t0.Add(24 * time.Hour), UpdatedAt: t0.Add(24 * time.Hour)}); err != nil {
 				return err
 			}
+			i := inv("inv_s", "te_a", "app_a", "test", "ABC-INV-27-0006", t0)
+			i.PaymentID = "pay_01"
+			if err := store.InsertInvoice(ctx, tx, i); err != nil {
+				return err
+			}
+			if err := store.InsertCreditNote(ctx, tx, store.CreditNote{ID: "crn_s", OrgID: store.DefaultOrgID, Mode: "test", AppID: "app_b", TaxEntityID: "te_a",
+				InvoiceID: "inv_z", PaymentID: "pay_03", RefundID: "ref_s", Number: "ABC-CN-27-0003", SeriesPrefix: "ABC-CN", FiscalYear: "2627", IssuedAt: t0, Currency: "INR",
+				Lines: json.RawMessage(`[]`), TemplateVersion: "v1", AccessTokenHash: "hs"}); err != nil {
+				return err
+			}
 			return store.UpsertProviderPaymentAttempt(ctx, tx, store.ProviderPaymentAttempt{ProviderAccountID: "pa_search",
 				ProviderPaymentID: "retry_PROVIDER_100", AttemptID: "att_search", ProviderOrderID: "order_PROVIDER_88",
 				Status: "failed", CreatedAt: t0.Add(24 * time.Hour), UpdatedAt: t0.Add(24 * time.Hour)})
@@ -258,6 +268,8 @@ func TestSearchPayments(t *testing.T) {
 			{"search provider order", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "provider_88"}, []string{"pay_02"}},
 			{"search provider payment", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "provider_99"}, []string{"pay_02"}},
 			{"search provider retry", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "provider_100"}, []string{"pay_02"}},
+			{"search invoice number", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "abc-inv-27-0006"}, []string{"pay_01"}},
+			{"search credit note number", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "abc-cn-27"}, []string{"pay_03"}},
 			{"like wildcard is literal", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "ORD_300"}, []string{"pay_03"}},
 			{"percent is literal", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "%"}, nil},
 			{"underscore is literal", store.PaymentFilter{OrgID: store.DefaultOrgID, Mode: "test", Search: "ORD_"}, []string{"pay_03"}},

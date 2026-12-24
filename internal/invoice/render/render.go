@@ -371,10 +371,13 @@ func (r *renderer) notes() {
 			r.y += r.para(marginX, r.y, contentW, "", 8.5, "LUT No: "+d.LUTNumber) + 1
 		}
 	}
+	if d.Reference != "" {
+		r.y += r.para(marginX, r.y, contentW, "", 8.5, "Reference: "+d.Reference) + 1
+	}
 	if d.PaymentMethod != "" || d.PaymentRef != "" {
 		s := "Payment method: " + d.PaymentMethod
 		if d.PaymentRef != "" {
-			s += "   Reference: " + d.PaymentRef
+			s += "   Transaction reference: " + d.PaymentRef
 		}
 		r.y += r.para(marginX, r.y, contentW, "", 8.5, s) + 1
 	}

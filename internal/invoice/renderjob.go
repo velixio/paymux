@@ -369,7 +369,7 @@ func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.I
 		Recipient: render.Party{Name: rcp.Name, Address: rcp.Address, GSTIN: rcp.GSTIN, StateName: rcp.StateName,
 			StateCode: rcp.StateCode, Country: rcp.Country, CountryName: firstNonEmpty(rcp.CountryName, rcp.Country)},
 		PlaceOfSupply: pos, SupplyType: tax.SupplyType(inv.SupplyType), InterState: inv.InterState,
-		Lines: lines, Totals: totals, PaymentMethod: inv.PaymentMethod, PaymentRef: inv.PaymentRef,
+		Lines: lines, Totals: totals, PaymentMethod: inv.PaymentMethod, PaymentRef: inv.PaymentRef, Reference: inv.PaymentID,
 		SignatoryName: sup.SignatoryName, FooterNote: sup.FooterNote, TemplateVersion: inv.TemplateVersion,
 	}
 	if inv.SupplyType == string(tax.ExportLUT) {
