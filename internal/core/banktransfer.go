@@ -14,6 +14,7 @@ import (
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/tax"
 	"github.com/velixio/paymux/pkg/connector"
+	"github.com/velixio/paymux/pkg/connector/money"
 )
 
 // bankPaymentTTL is how long a bank payment waits for the money.
@@ -24,7 +25,7 @@ type BankPaymentInput struct {
 	Scope             Scope
 	Actor             audit.Actor
 	ProviderAccountID string // the bank account
-	Amount            int64
+	Amount            int64  // what the buyer sends, tax included
 	Currency          string
 	OrderRef          string
 	Description       string
@@ -86,9 +87,10 @@ type bankReceipt struct {
 }
 
 // MarkBankReceived records the transfer that pays a bank payment. It settles
-// like any provider's capture, so the ledger, events and invoice follow; an
-// amount other than the payment's goes to review. The same receipt again
-// changes nothing.
+// like any provider's capture, so the ledger, events and invoice follow. An
+// amount other than the payment's is refused and records nothing: it is a slip,
+// or money for a payment of that amount, which can then still take the UTR. The
+// same receipt again changes nothing.
 func (s *Service) MarkBankReceived(ctx context.Context, in BankReceipt) (ApplyResult, error) {
 	utr, err := normalizeUTR(in.UTR)
 	if err != nil {
@@ -109,10 +111,14 @@ func (s *Service) MarkBankReceived(ctx context.Context, in BankReceipt) (ApplyRe
 		return ApplyResult{}, err
 	}
 	if a.Status == string(state.AttemptCaptured) {
-		return sameReceipt(ApplyResult{Payment: p, Attempt: a}, utr)
+		return sameReceipt(ApplyResult{Payment: p, Attempt: a}, in, utr)
 	}
 	if p.Status == string(state.PaymentCanceled) {
 		return ApplyResult{}, newErr(ErrInvalidState, "the payment was canceled: create a new one for this money")
+	}
+	if in.Amount != p.Amount {
+		return ApplyResult{}, newErr(ErrInvalid, "the payment is for %s, not %s: check the amount, and if the buyer sent another one, cancel this payment and create one for what arrived",
+			amountText(p.Amount, p.Currency), amountText(in.Amount, p.Currency))
 	}
 	// Checked before anything is written; the unique index closes the race. The
 	// try history cannot tell: it is written before the money is settled.
@@ -124,33 +130,44 @@ func (s *Service) MarkBankReceived(ctx context.Context, in BankReceipt) (ApplyRe
 		return ApplyResult{}, err
 	}
 	if used {
-		return s.settledReceipt(ctx, a.ID, utr)
+		return s.settledReceipt(ctx, a.ID, in, utr)
 	}
 	res, err := s.ApplyAttemptSnapshot(ctx, a.ID, Snapshot{Status: state.AttemptCaptured, Amount: in.Amount, Currency: p.Currency,
 		Method: "bank_transfer", ProviderPaymentID: utr, receipt: &bankReceipt{actor: in.Actor, receivedOn: in.ReceivedOn}})
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	return sameReceipt(res, utr)
+	return sameReceipt(res, in, utr)
+}
+
+func amountText(minor int64, currency string) string {
+	s, err := money.FormatDecimal(minor, currency)
+	if err != nil {
+		return currency
+	}
+	return s + " " + currency
 }
 
 // settledReceipt answers a receipt whose UTR is already recorded: the attempt
 // it settled, or ErrConflict when that is another payment's.
-func (s *Service) settledReceipt(ctx context.Context, attemptID, utr string) (ApplyResult, error) {
+func (s *Service) settledReceipt(ctx context.Context, attemptID string, in BankReceipt, utr string) (ApplyResult, error) {
 	res, err := s.unchanged(ctx, attemptID)
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	return sameReceipt(res, utr)
+	return sameReceipt(res, in, utr)
 }
 
-// sameReceipt checks that the attempt is settled by utr.
-func sameReceipt(res ApplyResult, utr string) (ApplyResult, error) {
+// sameReceipt checks that the attempt is settled by this very receipt.
+func sameReceipt(res ApplyResult, in BankReceipt, utr string) (ApplyResult, error) {
 	switch {
 	case res.Attempt.Status != string(state.AttemptCaptured):
 		return ApplyResult{}, newErr(ErrConflict, "UTR %s is already recorded on another payment", utr)
 	case res.Attempt.ProviderPaymentID != utr:
 		return ApplyResult{}, newErr(ErrInvalidState, "the payment was already received with UTR %s", res.Attempt.ProviderPaymentID)
+	case res.Attempt.AmountReceived != in.Amount || res.Attempt.ReceivedOn != in.ReceivedOn:
+		return ApplyResult{}, newErr(ErrInvalidState, "the payment was already received: %s on %s",
+			amountText(res.Attempt.AmountReceived, res.Attempt.CurrencyReceived), res.Attempt.ReceivedOn)
 	}
 	return res, nil
 }

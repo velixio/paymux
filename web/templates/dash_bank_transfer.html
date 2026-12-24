@@ -12,7 +12,7 @@
 <legend>Payment</legend>
 <label>App and bank account
 <select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Bank.F.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-<label>Amount
+<label>Total the buyer sends, GST included
 <input class="field" name="amount" inputmode="decimal" value="{{.F.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
 <label>Currency
 <input class="field" name="currency" value="{{.F.Currency}}" maxlength="3" size="4" required></label>

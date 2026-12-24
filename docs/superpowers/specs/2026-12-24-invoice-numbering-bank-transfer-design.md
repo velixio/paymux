@@ -58,7 +58,9 @@ reference that ties order, payment, invoice and credit note together.
   amount, currency, description. The payment waits as unpaid with its reference.
 - **Mark received:** date received, amount and UTR. It goes through the same
   settlement path as provider payments, so the ledger, webhooks, review and
-  invoice behave alike. A different amount goes to review, with no invoice.
+  invoice behave alike. A different amount is refused and records
+  nothing, so a slip can be corrected and the UTR stays free (changed after the
+  final review: a payment in review could not be corrected).
 - A UTR is unique per bank account. A repeated submit changes nothing.
 - The invoice is dated the day of acceptance; the date received is kept and
   appears in the accountant register.
@@ -87,7 +89,7 @@ reference that ties order, payment, invoice and credit note together.
 ## Open questions
 
 - **TDS.** An Indian business buyer may deduct TDS and pay less than the invoice
-  total. Until decided, such a payment goes to review as a short amount.
+  total. Until decided, a short amount is refused.
 - For the CA: the GST month when money arrives in one month and is accepted in
   the next.
 

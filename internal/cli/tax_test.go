@@ -99,6 +99,8 @@ func TestTaxCommandsRejectBadInput(t *testing.T) {
 		{"issue-invoice usage", []string{"tax", "issue-invoice"}, 2, "usage"},
 		{"issue-invoice unknown payment", []string{"tax", "issue-invoice", "--payment", "pay_nope"}, 2, "no payment"},
 		{"issue-invoice bad country", []string{"tax", "issue-invoice", "--payment", "pay_nope", "--country", "USA"}, 2, "two-letter"},
+		{"issue-credit-note usage", []string{"tax", "issue-credit-note"}, 2, "usage"},
+		{"issue-credit-note unknown refund", []string{"tax", "issue-credit-note", "--refund", "ref_nope"}, 2, "no refund"},
 		{"set-next usage", []string{"tax", "set-next", "--entity", cliGSTIN, "--next", "6"}, 2, "usage"},
 		{"set-next bad kind", []string{"tax", "set-next", "--entity", cliGSTIN, "--kind", "receipt", "--next", "6"}, 2, "series kind"},
 		{"set-next unknown entity", []string{"tax", "set-next", "--entity", "29ZZZZZ0000Z1Z0", "--kind", "invoice", "--next", "6"}, 2, "no tax entity"},

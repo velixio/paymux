@@ -131,6 +131,41 @@ func TestBankTransferUTRAlreadyRecorded(t *testing.T) {
 	})
 }
 
+// A payment entered by mistake can be canceled while nothing was received.
+func TestBankTransferCancel(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		app, _ := e.taxApp("alpha", supplierGSTIN)
+		e.bankAccount("pa_bank", app)
+		op := e.roleClient("operator")
+		id := e.createBank(op, app)
+		page := "/dashboard/payments/" + id
+		body := e.pageOK(op, page)
+		tok := csrfOf(t, body)
+		has(t, body, `action="`+page+`/bank-cancel"`)
+		// Another amount says what to do and records nothing.
+		r, body := e.post(op, page+"/bank-received", url.Values{"received_amount": {"118"}, "received_on": {"2027-01-02"}, "received_utr": {"UTR123"}, "csrf": {tok}})
+		if r.StatusCode != 400 || e.getPayment(id).Status != "created" {
+			t.Errorf("another amount: %d, %s", r.StatusCode, e.getPayment(id).Status)
+		}
+		has(t, body, "1180.00 INR", `value="118"`)
+
+		viewer := e.roleClient("viewer")
+		vtok := csrfOf(t, e.pageOK(viewer, page))
+		if r, _ := e.post(viewer, page+"/bank-cancel", url.Values{"csrf": {vtok}}); r.StatusCode != 403 || e.getPayment(id).Status != "created" {
+			t.Errorf("viewer: %d", r.StatusCode)
+		}
+		if r, _ := e.post(op, page+"/bank-cancel", url.Values{"csrf": {tok}}); r.StatusCode != 303 || e.getPayment(id).Status != "canceled" {
+			t.Errorf("cancel: %d, %s", r.StatusCode, e.getPayment(id).Status)
+		}
+		lacks(t, e.pageOK(op, page), "bank-received", "bank-cancel")
+		card := e.pay(app, 11800, "INR", intraB2C)
+		if r, _ := e.post(op, "/dashboard/payments/"+card.ID+"/bank-cancel", url.Values{"csrf": {tok}}); r.StatusCode != 404 {
+			t.Errorf("a card payment: %d", r.StatusCode)
+		}
+	})
+}
+
 func TestBankTransferFormChecksTheBuyer(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)

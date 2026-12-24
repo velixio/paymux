@@ -287,6 +287,18 @@ func (s *Service) ImportProviderRefund(ctx context.Context, attemptID string, in
 		actor, action, initiatedBy, reason := audit.System, "refund.import", "provider", ""
 		if rec := in.recorded; rec != nil {
 			actor, action, initiatedBy, reason = rec.actor, "refund.bank_recorded", "dashboard", rec.reason
+			// One transfer is one refund. The account is locked because the same
+			// UTR may be recorded on another payment right now.
+			if err := store.LockProviderAccount(ctx, tx, a.ProviderAccountID); err != nil {
+				return err
+			}
+			used, err := store.AccountTransferRecorded(ctx, tx, a.ProviderAccountID, in.ProviderRefundID)
+			if err != nil {
+				return err
+			}
+			if used {
+				return newErr(ErrConflict, "UTR %s is already recorded on this bank account: a refund has a UTR of its own", in.ProviderRefundID)
+			}
 			active, err := store.SumActiveRefunds(ctx, tx, a.ID)
 			if err != nil {
 				return err

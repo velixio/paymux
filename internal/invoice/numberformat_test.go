@@ -259,7 +259,10 @@ func TestSeriesFull(t *testing.T) {
 			t.Errorf("issue late on a full series: %v", err)
 		}
 		e.refund(p1, 5900)
-		e.refund(p1, 5900)
+		missed := e.refund(p1, 5900)
+		if _, err := e.inv.IssueLateCreditNote(ctx, operator, missed.ID, true); err == nil || !strings.Contains(err.Error(), "full") {
+			t.Errorf("credit note on a full series: %v", err)
+		}
 		if cns := e.creditNotes(p1.ID); len(cns) != 1 || cns[0].Number != "ABC-CN-27-999999" {
 			t.Errorf("credit notes = %+v", cns)
 		}
@@ -275,6 +278,33 @@ func TestSeriesFull(t *testing.T) {
 			if n != want {
 				t.Errorf("%s raised %d times, want %d (%v)", kind, n, want, kinds)
 			}
+		}
+
+		// With room again, both missed documents can be issued.
+		ent, err := e.inv.FindTaxEntity(ctx, "te_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = db.Write(ctx, func(tx store.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE tax_entities SET invoice_prefix = 'NEW', credit_note_prefix = 'NC' WHERE id = ?", ent.ID)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, err := e.inv.IssueLate(ctx, operator, p2.ID, "", true); err != nil || r.Number != "NEW-27-0001" {
+			t.Errorf("late invoice %q, %v", r.Number, err)
+		}
+		for _, apply := range []bool{false, true} { // the dry run shows the number and writes nothing
+			if r, err := e.inv.IssueLateCreditNote(ctx, operator, missed.ID, apply); err != nil || r.Number != "NC-27-0001" || r.Amount != "59.00" {
+				t.Errorf("late credit note (apply %v) %+v, %v", apply, r, err)
+			}
+			if n := len(e.creditNotes(p1.ID)); (n == 2) != apply {
+				t.Errorf("apply %v: %d credit notes", apply, n)
+			}
+		}
+		if _, err := e.inv.IssueLateCreditNote(ctx, operator, missed.ID, true); err == nil || !strings.Contains(err.Error(), "NC-27-0001") {
+			t.Errorf("a second time: %v", err)
 		}
 	})
 }

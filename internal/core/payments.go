@@ -186,11 +186,14 @@ func (s *Service) createPaymentTx(ctx context.Context, tx store.Tx, in CreatePay
 	if in.Customer != nil {
 		buyer = in.Customer.Billing
 	}
-	// With tax-exclusive pricing the amount given is the taxable value.
-	if in.Amount, err = s.chargeAmount(ctx, tx, app.ID, in.Currency, in.Amount, buyer); err != nil {
-		return p, err
-	}
 	manual := ttl > 0
+	// With tax-exclusive pricing the amount given is the taxable value. An
+	// operator gives what the buyer sends, tax included.
+	if !manual {
+		if in.Amount, err = s.chargeAmount(ctx, tx, app.ID, in.Currency, in.Amount, buyer); err != nil {
+			return p, err
+		}
+	}
 	if s.router != nil && !manual {
 		err := s.router.CheckRoute(ctx, tx, RouteRequest{Scope: in.Scope, Currency: in.Currency, Country: in.Country,
 			Amount: in.Amount, Purpose: "one_time", Metadata: in.Metadata, AllowedConnectors: in.AllowedConnectors})

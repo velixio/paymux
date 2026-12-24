@@ -138,3 +138,71 @@ func (s *Service) IssueLate(ctx context.Context, actor audit.Actor, paymentID, c
 	}
 	return res, err
 }
+
+// LateCreditNote is what IssueLateCreditNote issued, or would issue.
+type LateCreditNote struct {
+	RefundID, PaymentID, Number, Currency, Amount string
+	IssuedAt                                      time.Time
+}
+
+// IssueLateCreditNote issues the credit note of one succeeded live refund that
+// has none because the series was full, dated now, through the same path as live
+// issuance. With apply false nothing is written and the result shows the number
+// a real run would assign.
+func (s *Service) IssueLateCreditNote(ctx context.Context, actor audit.Actor, refundID string, apply bool) (LateCreditNote, error) {
+	var res LateCreditNote
+	err := s.db.Write(ctx, func(tx store.Tx) error {
+		r, err := store.GetRefund(ctx, tx, refundID)
+		if errors.Is(err, store.ErrNotFound) {
+			return invalid("no refund %q", refundID)
+		}
+		if err != nil {
+			return err
+		}
+		if r.Status != "succeeded" || r.Mode != "live" {
+			return invalid("refund %s is not a succeeded live refund (status %s, mode %s)", r.ID, r.Status, r.Mode)
+		}
+		p, err := store.GetPaymentForUpdate(ctx, tx, r.PaymentID)
+		if err != nil {
+			return err
+		}
+		a, err := store.GetAttempt(ctx, tx, r.AttemptID)
+		if err != nil {
+			return err
+		}
+		if invs, err := store.InvoicesForPayment(ctx, tx, p.ID); err != nil {
+			return err
+		} else if len(invs) == 0 {
+			return invalid("payment %s has no invoice to credit", p.ID)
+		}
+		notes, err := store.CreditNotesForPayment(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		for _, n := range notes {
+			if n.RefundID == r.ID {
+				return invalid("refund %s already has credit note %s", r.ID, n.Number)
+			}
+		}
+		cn, err := s.IssueCreditNote(ctx, tx, r, p, a)
+		if err != nil {
+			return err
+		}
+		if cn == nil {
+			return invalid("refund %s gets no credit note: the credit note series is full, or the deadline for a credit note has passed", r.ID)
+		}
+		res = LateCreditNote{RefundID: r.ID, PaymentID: p.ID, Number: cn.Number, Currency: r.Currency, Amount: minorStr(r.Amount, r.Currency), IssuedAt: cn.IssuedAt}
+		if err := audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "credit_note.issue_late", Target: cn.ID,
+			After: map[string]string{"payment": p.ID, "refund": r.ID, "credit_note_number": cn.Number}}); err != nil {
+			return err
+		}
+		if !apply {
+			return errDryRun
+		}
+		return nil
+	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
+	return res, err
+}

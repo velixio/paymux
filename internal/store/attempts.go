@@ -245,6 +245,25 @@ func ProviderPaymentSettled(ctx context.Context, q Queryer, accountID, providerP
 	return n > 0, err
 }
 
+// LockProviderAccount makes the transactions that call it for one account take
+// turns (Postgres; SQLite has a single writer).
+func LockProviderAccount(ctx context.Context, tx Tx, id string) error {
+	var one int
+	return tx.QueryRowContext(ctx, "SELECT 1 FROM provider_accounts WHERE id = ?"+tx.Dialect().ForUpdate(), id).Scan(&one)
+}
+
+// AccountTransferRecorded reports whether the reference names money of the
+// account already: a payment it settled or a refund of one.
+func AccountTransferRecorded(ctx context.Context, q Queryer, accountID, ref string) (bool, error) {
+	if settled, err := ProviderPaymentSettled(ctx, q, accountID, ref); err != nil || settled {
+		return settled, err
+	}
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id
+		WHERE a.provider_account_id = ? AND r.provider_refund_id = ?`, accountID, ref).Scan(&n)
+	return n > 0, err
+}
+
 // ListProviderPaymentAttempts returns every provider-side payment of a Paymux
 // payment, oldest first.
 func ListProviderPaymentAttempts(ctx context.Context, q Queryer, paymentID string) ([]ProviderPaymentAttempt, error) {

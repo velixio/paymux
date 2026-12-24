@@ -57,6 +57,7 @@
 <label>UTR (the bank's transaction reference)<input class="field" name="received_utr" value="{{.ReceivedUTR}}" maxlength="80" required autocomplete="off"></label>
 <button class="btn" type="submit">Mark received</button>
 </form>
+{{if .CanCancel}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-cancel" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Nothing was received. The payment is closed and no invoice is issued.">{{template "pt_i" "x"}}Cancel this payment</button></form>{{end}}
 </div>{{end}}
 {{if .CanRefund}}<details class="pt-panel pt-more pt-bank"{{if .RefundOpen}} open{{end}}><summary>{{template "pt_i" "undo"}}Record refund</summary>
 <p class="pt-note">Send the money back from your bank first, then record it here: the credit note is issued then. Up to {{.Left}} is left to refund.</p>

@@ -32,8 +32,8 @@ type bankFormValues struct {
 
 // bankPanel is the bank transfer part of a payment page: what to record next.
 type bankPanel struct {
-	CanReceive, CanRefund, RefundOpen bool
-	Today, Left                       string
+	CanReceive, CanCancel, CanRefund, RefundOpen bool
+	Today, Left                                  string
 	// The two forms as typed, or their starting values.
 	ReceivedAmount, ReceivedOn, ReceivedUTR string
 	RefundAmount, RefundUTR, RefundReason   string
@@ -47,6 +47,7 @@ func (d *Dashboard) routesBankTransfer() {
 	m.HandleFunc("GET "+prefix+"/payments/bank-transfer", d.authed(authz.PaymentCreate, d.bankTransferPage))
 	m.HandleFunc("POST "+prefix+"/payments/bank-transfer", d.authed(authz.PaymentCreate, d.bankTransferCreate))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/bank-received", d.authed(authz.PaymentCreate, d.bankReceivedSubmit))
+	m.HandleFunc("POST "+prefix+"/payments/{id}/bank-cancel", d.authed(authz.PaymentCancel, d.bankCancelSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/bank-refund", d.authed(authz.RefundCreate, d.bankRefundSubmit))
 }
 
@@ -247,6 +248,48 @@ func (d *Dashboard) bankReceivedSubmit(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
+// bankCancelSubmit cancels a bank payment nothing was received for: one entered
+// by mistake, or for an amount the buyer did not send.
+func (d *Dashboard) bankCancelSubmit(w http.ResponseWriter, r *http.Request, s *session) {
+	p, ok := d.bankPayment(w, r, s)
+	if !ok {
+		return
+	}
+	bank := false
+	err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
+		bank = false
+		attempts, err := store.ListAttempts(r.Context(), q, p.ID)
+		if err != nil {
+			return err
+		}
+		for _, a := range attempts {
+			pa, err := store.GetProviderAccount(r.Context(), q, a.ProviderAccountID)
+			if err != nil {
+				return err
+			}
+			bank = bank || isManual(pa.Connector)
+		}
+		return nil
+	})
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	if !bank {
+		http.NotFound(w, r)
+		return
+	}
+	_, err = d.o.Core.CancelPayment(r.Context(), core.Scope{AppID: p.AppID, Mode: p.Mode}, s.auditActor(), p.ID)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, prefix+"/payments/"+p.ID, http.StatusSeeOther)
+	case errors.Is(err, core.ErrInvalidState):
+		d.renderPayment(w, r, s, http.StatusBadRequest, sentence(err.Error()), "")
+	default:
+		d.fail(w, err)
+	}
+}
+
 func (d *Dashboard) bankRefundSubmit(w http.ResponseWriter, r *http.Request, s *session) {
 	p, ok := d.bankPayment(w, r, s)
 	if !ok {
@@ -280,6 +323,7 @@ func (d *Dashboard) bankPanel(s *session, form url.Values, p store.Payment, a st
 	captured := a.Status == string(state.AttemptCaptured)
 	b := &bankPanel{Today: d.o.Now().In(tax.IST).Format("2006-01-02"),
 		CanReceive: !captured && p.Status != string(state.PaymentCanceled) && s.can(authz.PaymentCreate),
+		CanCancel:  p.Status == string(state.PaymentCreated) && s.can(authz.PaymentCancel),
 		CanRefund:  captured && left > 0 && s.can(authz.RefundCreate)}
 	b.ReceivedAmount, b.ReceivedOn = plainMajor(p.Amount, p.Currency), b.Today
 	if captured {

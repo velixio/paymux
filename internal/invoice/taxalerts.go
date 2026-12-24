@@ -89,12 +89,15 @@ func (s *Service) alertSeriesNearlyFull(ctx context.Context, tx store.Tx, ent st
 
 // alertSeriesFull queues the alert of a document that could not be numbered.
 func (s *Service) alertSeriesFull(ctx context.Context, tx store.Tx, kind, prefix string, refs map[string]string) error {
-	what := "invoice"
+	what, how := "invoice", "run paymux tax issue-invoice --payment "+refs["payment"]+" --apply"
 	if kind == kindCreditNote {
-		what = "credit note"
+		what, how = "credit note", "issue it from the dispute"
+		if refs["refund"] != "" {
+			how = "run paymux tax issue-credit-note --refund " + refs["refund"] + " --apply"
+		}
 	}
 	return s.enqueueAlert(ctx, tx, AlertSeriesFull+":"+kind+":"+refs["payment"]+":"+refs["refund"], alertPayload{Kind: AlertSeriesFull,
-		Message: fmt.Sprintf("payment %s got no %s: the %s series is full. Change the tax entity's number format or prefix, then issue it.", refs["payment"], what, prefix),
+		Message: fmt.Sprintf("payment %s got no %s: the %s series is full. Change the tax entity's number format or prefix, then %s.", refs["payment"], what, prefix, how),
 		Refs:    refs})
 }
 

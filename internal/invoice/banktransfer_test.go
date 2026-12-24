@@ -9,6 +9,7 @@ import (
 
 	_ "github.com/velixio/paymux/connectors/bank"
 	"github.com/velixio/paymux/internal/core"
+	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
 )
@@ -175,13 +176,94 @@ func TestBankUTRUnique(t *testing.T) {
 	})
 }
 
+// Another amount records nothing, so a slip can be put right and the UTR is
+// still free for the payment the money belongs to.
 func TestBankAmountMismatch(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newBankEnv(t, db)
 		p := e.bankPayment("pa_bank", 11800)
-		res, err := e.core.MarkBankReceived(ctx, e.receipt(p, 10000, "UTR123"))
-		if err != nil || res.Payment.Status != "needs_review" || len(e.invoices(p.ID)) != 0 {
-			t.Errorf("short amount: %s, %d invoices, %v", res.Payment.Status, len(e.invoices(p.ID)), err)
+		if _, err := e.core.MarkBankReceived(ctx, e.receipt(p, 1180, "UTR123")); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "118.00 INR") {
+			t.Errorf("another amount: %v", err)
+		}
+		if got, _ := e.core.GetPayment(ctx, e.scope, p.ID); got.Status != "created" || got.AmountReceived != 0 {
+			t.Errorf("payment = %s, received %d", got.Status, got.AmountReceived)
+		}
+		if _, err := e.core.MarkBankReceived(ctx, e.receipt(p, 11800, "UTR123")); err != nil {
+			t.Fatal(err)
+		}
+		only(t, e, p.ID)
+		// Already received: a repeat that says something else is not a success.
+		if _, err := e.core.MarkBankReceived(ctx, e.receipt(p, 1180, "UTR123")); err == nil {
+			t.Error("a repeat with another amount passed")
+		}
+		in := e.receipt(p, 11800, "UTR123")
+		in.ReceivedOn = "2026-10-14"
+		if _, err := e.core.MarkBankReceived(ctx, in); !errors.Is(err, core.ErrInvalidState) || !strings.Contains(err.Error(), "2026-10-15") {
+			t.Errorf("a repeat with another date: %v", err)
+		}
+	})
+}
+
+func TestBankRefundUTRUnique(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBankEnv(t, db)
+		paid := func(account, utr string) store.Payment {
+			p := e.bankPayment(account, 11800)
+			if _, err := e.core.MarkBankReceived(ctx, e.receipt(p, 11800, utr)); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		refund := func(p store.Payment, utr string) error {
+			_, err := e.core.RecordBankRefund(ctx, core.BankRefund{Scope: e.scope, Actor: operator, PaymentID: p.ID, Amount: 5900, UTR: utr})
+			return err
+		}
+		a, b := paid("pa_bank", "IN1"), paid("pa_bank", "IN2")
+		if err := refund(a, "OUT1"); err != nil {
+			t.Fatal(err)
+		}
+		for name, utr := range map[string]string{"another payment's refund": "OUT1", "its own receipt": "IN2", "another receipt": "IN1"} {
+			if err := refund(b, utr); !errors.Is(err, core.ErrConflict) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if n := len(e.creditNotes(b.ID)); n != 0 {
+			t.Errorf("%d credit notes", n)
+		}
+		if err := refund(paid("pa_bank2", "IN1"), "OUT1"); err != nil {
+			t.Errorf("the same UTR at another bank account: %v", err)
+		}
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, p := range []store.Payment{a, b} {
+			wg.Add(1)
+			go func() { defer wg.Done(); errs[i] = refund(p, "RACE1") }()
+		}
+		wg.Wait()
+		if (errs[0] == nil) == (errs[1] == nil) {
+			t.Errorf("race: %v / %v", errs[0], errs[1])
+		}
+	})
+}
+
+// The amount of a bank payment is what the buyer sends, also for an app whose
+// prices exclude tax: the GST is inside it.
+func TestBankAmountIsTheTotal(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBankEnv(t, db)
+		if _, err := e.inv.SetAppTaxProfile(ctx, operator, invoice.AppTaxInput{AppID: "app_1", TaxEntityID: "te_1", IssueInvoices: true,
+			SACCode: "998315", GSTRateBP: 1800, PricesIncludeTax: false}); err != nil {
+			t.Fatal(err)
+		}
+		p := e.bankPayment("pa_bank", 11800)
+		if p.Amount != 11800 {
+			t.Fatalf("amount = %d", p.Amount)
+		}
+		if _, err := e.core.MarkBankReceived(ctx, e.receipt(p, 11800, "UTR123")); err != nil {
+			t.Fatal(err)
+		}
+		if inv := only(t, e, p.ID); inv.Total != 11800 || inv.Taxable != 10000 {
+			t.Errorf("invoice total %d, taxable %d", inv.Total, inv.Taxable)
 		}
 	})
 }
