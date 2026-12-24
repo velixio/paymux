@@ -397,6 +397,7 @@ type Info struct {
 	Capabilities             []Capability     `json:"capabilities"`
 	ReportsPaymentRisk       bool             `json:"reports_payment_risk,omitempty"`
 	StoreBilled              bool             `json:"store_billed,omitempty"`
+	Manual                   bool             `json:"manual,omitempty"`
 	WebhookEvents            []string         `json:"webhook_events,omitempty"`
 	ConfigSchema             json.RawMessage  `json:"config_schema"`
 	Currencies               []string         `json:"currencies"`

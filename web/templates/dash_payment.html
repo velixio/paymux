@@ -48,6 +48,25 @@
 </div>{{end}}
 <div class="pt-columns">
 <div class="pt-mainc">
+{{with .Bank}}{{if .CanReceive}}<div class="pt-panel pt-bank">
+<h2>{{template "pt_i" "wallet"}}Waiting for the bank transfer</h2>
+<p class="pt-note">Ask the buyer to write the reference <code>{{$.Pay.ID}}</code> on the transfer. When the money is in your account, record it here: the invoice is issued then.</p>
+<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-received" class="stack">{{template "pt_csrf" $.CSRF}}
+<label>Date received<input class="field" type="date" name="received_on" value="{{.ReceivedOn}}" max="{{.Today}}" required></label>
+<label>Amount received in {{$.Pay.Currency}}<input class="field" name="received_amount" value="{{.ReceivedAmount}}" inputmode="decimal" required autocomplete="off"></label>
+<label>UTR (the bank's transaction reference)<input class="field" name="received_utr" value="{{.ReceivedUTR}}" maxlength="80" required autocomplete="off"></label>
+<button class="btn" type="submit">Mark received</button>
+</form>
+</div>{{end}}
+{{if .CanRefund}}<details class="pt-panel pt-more pt-bank"{{if .RefundOpen}} open{{end}}><summary>{{template "pt_i" "undo"}}Record refund</summary>
+<p class="pt-note">Send the money back from your bank first, then record it here: the credit note is issued then. Up to {{.Left}} is left to refund.</p>
+<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-refund" class="stack">{{template "pt_csrf" $.CSRF}}
+<label>Amount sent back in {{$.Pay.Currency}}<input class="field" name="refund_amount" value="{{.RefundAmount}}" inputmode="decimal" required autocomplete="off"></label>
+<label>UTR of the refund transfer<input class="field" name="refund_utr" value="{{.RefundUTR}}" maxlength="80" required autocomplete="off"></label>
+<label>Reason<input class="field" name="refund_reason" value="{{.RefundReason}}" maxlength="500" placeholder="Customer request…" autocomplete="off"></label>
+<button class="btn" type="submit">Record refund</button>
+</form>
+</details>{{end}}{{end}}
 <div class="pt-panel pt-main">
 <h2>{{template "pt_i" "clock"}}Timeline</h2>
 <ol class="pt-list">
@@ -102,6 +121,7 @@
 {{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>-{{.Money.Refunded}}</dd></div>{{end}}
 {{end}}</dl>
 {{with .Money.FeeNote}}<p class="pt-note">{{.}}</p>{{end}}
+{{with .Docs}}<dl class="pt-facts pt-meta-facts">{{range .}}<dt>{{.Label}}</dt><dd><a href="{{.Href}}">{{.Number}}</a></dd>{{end}}</dl>{{end}}
 {{if or .Description .Flags}}<dl class="pt-facts pt-meta-facts">
 {{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
 {{if .Flags}}<dt>Flags</dt><dd>{{range .Flags}}<span class="flag">{{.}}</span> {{end}}</dd>{{end}}

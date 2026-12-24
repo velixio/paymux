@@ -100,6 +100,17 @@ allowances on the storefront.
 
 Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links` or the dashboard. The API reference defines the exact shape and limits.
 
+## Record a bank transfer
+
+For a buyer who pays straight into your bank account, outside every provider.
+
+1. Once: under **Providers**, add an account with the connector **Bank transfer** (account holder, bank and the last four digits; no credentials) and link it to the app. Paymux never routes a checkout or a subscription to it.
+2. **Payments > Record bank transfer**: choose the app and bank account, the amount, and the buyer's details. The payment gets its ID now. That ID is the reference to give the buyer; it is printed on every document. No invoice is issued yet, and the payment waits up to 90 days.
+3. When the money arrives, open the payment, enter the date, the amount and the UTR, and choose **Mark received**. The payment succeeds, your app gets `payment.succeeded`, and the invoice is issued with the next number of the same series as every other payment. The invoice is dated the day you record the money; the day it arrived is in the accountant register (`received_on`).
+4. To refund, send the money back from your bank first, then choose **Record refund** with its UTR. The credit note is issued then.
+
+A UTR can settle one payment only. An amount other than the payment's puts it in review with no invoice, as for any provider: this includes a buyer who deducted TDS. Record the refund of what arrived, or agree a new payment for the right amount. The refund API refuses bank transfers, because Paymux cannot send the money.
+
 ## Cancel an unpaid payment
 
 Use `POST /v1/payments/{id}/cancel` for a payment in a cancellable state. Canceling does not refund captured money, and it cannot prevent a provider from later reporting an in-flight success. Inspect the returned state and handle review alerts.

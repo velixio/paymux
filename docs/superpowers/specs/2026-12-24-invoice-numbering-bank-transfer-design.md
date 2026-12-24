@@ -68,7 +68,7 @@ reference that ties order, payment, invoice and credit note together.
 
 ### 3. Reference
 
-- The reference is the payment ID (`pay_...`): it exists from creation and never
+- The reference is the payment ID: it exists from creation and never
   changes. No second identifier is added.
 - New invoice and credit note PDFs print it, beside the provider reference or
   UTR. Issued PDFs are not rewritten.
