@@ -194,8 +194,8 @@ func (s *Service) chooseRoute(ctx context.Context, q store.Queryer, appID, mode 
 		if err != nil {
 			continue // an account whose connector cannot be built is not routable
 		}
-		if c.Info().StoreBilled {
-			continue // the store starts those purchases, never a Paymux checkout
+		if c.Info().StoreBilled || c.Info().Manual {
+			continue // the store starts those purchases, or an operator records the money: never a Paymux checkout
 		}
 		conns[a.ID] = c
 		if len(a.AcceptedCurrencies) == 0 {

@@ -72,7 +72,8 @@ type Document struct {
 	Totals tax.Amounts // paise; Total must equal the sum of the lines
 
 	PaymentMethod string
-	PaymentRef    string // provider reference
+	PaymentRef    string // the provider's or bank's reference
+	Reference     string // the payment ID, the same on every document of a payment
 
 	// Credit notes.
 	OriginalNumber string

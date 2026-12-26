@@ -35,7 +35,7 @@ type regRow map[string]string
 
 var registerCols = []string{"ist_date", "invoice_number", "payment_id", "provider", "method", "buyer_country", "supply_type", "currency",
 	"gross", "usd_gross", "inr_rate", "inr_rate_date", "inr_gross", "fee_supplier", "fee_label", "fee_currency", "fee_amount", "fee_inr",
-	"gst_on_fees", "net", "net_inr", "refunds", "refunds_inr", "credit_notes", "settlement_id", "settlement_date"}
+	"gst_on_fees", "net", "net_inr", "refunds", "refunds_inr", "credit_notes", "settlement_id", "settlement_date", "received_on"}
 
 // register returns the rows of the month's accountant register, keyed by column.
 func register(t *testing.T, e *env, month string) []regRow {

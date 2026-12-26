@@ -254,6 +254,7 @@ const (
 	reasonAlreadyInvoiced = "already_invoiced"
 	reasonNoCountry       = "no_country"
 	reasonAfterSeries     = "after_series"
+	reasonSeriesFull      = "series_full"
 )
 
 // issueForPayment is the one path by which a payment gets its invoice, live
@@ -323,6 +324,9 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 		}
 	}
 	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil)
+	if errors.Is(err, errSeriesFull) {
+		return nil, reasonSeriesFull, nil // the payment stands; the alert is queued
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -356,7 +360,7 @@ func buyerCountry(ctx context.Context, q store.Queryer, p store.Payment, c store
 
 // documentNumber formats a document number in the entity's number format.
 func documentNumber(ent store.TaxEntity, prefix, fy string, seq int64) (string, error) {
-	return tax.FormatDocumentNumber(firstNonEmpty(ent.NumberFormat, tax.DefaultNumberFormat), prefix, fy, seq)
+	return tax.FormatDocumentNumber(firstNonEmpty(ent.NumberFormat, store.LegacyNumberFormat), prefix, fy, seq)
 }
 
 // invoicePrefix is the series prefix of a payment's invoices; test documents
@@ -504,13 +508,9 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 
 	fy := tax.FiscalYear(issued)
 	prefix := invoicePrefix(prof, ent, p.Mode)
-	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindInvoice, prefix, ent.SeriesYear(fy))
+	number, seq, err := s.nextNumber(ctx, tx, ent, kindInvoice, prefix, fy, map[string]string{"payment": p.ID})
 	if err != nil {
 		return nil, err
-	}
-	number, err := documentNumber(ent, prefix, fy, seq)
-	if err != nil {
-		return nil, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
 	}
 
 	stateName, _ := tax.StateName(ent.StateCode)
@@ -544,6 +544,10 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	}
 	linesJSON, _ := json.Marshal(lines)
 
+	payRef := a.ProviderRef
+	if a.ReceivedOn != "" {
+		payRef = a.ProviderPaymentID // a bank transfer: its UTR
+	}
 	token, tokenHash := newToken()
 	inv := store.Invoice{
 		ID: ids.New("inv"), OrgID: p.OrgID, Mode: p.Mode, AppID: p.AppID, TaxEntityID: ent.ID, PaymentID: p.ID,
@@ -551,7 +555,7 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 		IssuedAt: issued, SupplyType: string(cls.SupplyType), PlaceOfSupply: cls.PlaceOfSupply, InterState: cls.InterState,
 		Currency: cur, Supplier: supJSON, Recipient: rcpJSON, Lines: linesJSON,
 		Taxable: amts.Taxable, CGST: amts.CGST, SGST: amts.SGST, IGST: amts.IGST, Total: amts.Total, GSTRateBP: appliedBP,
-		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: a.ProviderRef,
+		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: payRef,
 		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
 	}
 	if cls.SupplyType == tax.ExportLUT {
@@ -644,7 +648,8 @@ func (c creditSource) matches(n store.CreditNote) bool {
 }
 
 // IssueCreditNote issues the credit note of a succeeded refund inside tx. It
-// returns nil, nil when none is due: the payment has no invoice, or the cutoff
+// returns nil, nil when none is due (the payment has no invoice), when the
+// series is full (alerted), or when the cutoff
 // passed (the refund then gets the credit_note_cutoff_passed flag). It is
 // idempotent per refund.
 func (s *Service) IssueCreditNote(ctx context.Context, tx store.Tx, r store.Refund, p store.Payment, a store.Attempt) (*store.CreditNote, error) {
@@ -711,7 +716,11 @@ func (s *Service) issueCredit(ctx context.Context, tx store.Tx, src creditSource
 	} else {
 		refs.DisputeID = src.dispute.ID
 	}
-	return s.insertCreditNote(ctx, tx, inv, refs, split, src.reason, now)
+	cn, err := s.insertCreditNote(ctx, tx, inv, refs, split, src.reason, now)
+	if errors.Is(err, errSeriesFull) {
+		return nil, nil // the refund stands; the alert is queued
+	}
+	return cn, err
 }
 
 // creditRefs says what a credit note answers: always a payment, and a refund
@@ -736,13 +745,9 @@ func (s *Service) insertCreditNote(ctx context.Context, tx store.Tx, inv store.I
 	if inv.Mode == "test" {
 		prefix = testSeriesPrefix
 	}
-	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kindCreditNote, prefix, ent.SeriesYear(fy))
+	number, seq, err := s.nextNumber(ctx, tx, ent, kindCreditNote, prefix, fy, map[string]string{"payment": inv.PaymentID, "invoice": inv.ID, "refund": refs.RefundID})
 	if err != nil {
 		return nil, err
-	}
-	number, err := documentNumber(ent, prefix, fy, seq)
-	if err != nil {
-		return nil, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
 	}
 	var origLines []Line
 	_ = json.Unmarshal(inv.Lines, &origLines)

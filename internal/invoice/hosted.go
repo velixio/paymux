@@ -34,6 +34,7 @@ type docPage struct {
 	Lines                                           []pageLine
 	Taxes                                           []pageTax
 	Total, TotalWords                               string
+	Reference                                       string // the payment ID
 	Notes                                           []string
 	PDFURL                                          string
 	// EInvoice is set once the operator has recorded the portal's answer.
@@ -172,7 +173,7 @@ func (s *Service) invoicePage(ctx context.Context, q store.Queryer, inv store.In
 	}
 	p := docPage{Title: "Tax invoice", Number: inv.Number, Date: inv.IssuedAt.In(tax.IST).Format("02 Jan 2006"),
 		SupplierName: firstNonEmpty(sup.LegalName, sup.TradeName), SupplierAddress: sup.Address, SupplierGSTIN: sup.GSTIN,
-		RecipientName: rcp.Name, RecipientAddress: rcp.Address, RecipientGSTIN: rcp.GSTIN, PlaceOfSupply: placeOfSupply(inv.PlaceOfSupply, rcp)}
+		RecipientName: rcp.Name, RecipientAddress: rcp.Address, RecipientGSTIN: rcp.GSTIN, PlaceOfSupply: placeOfSupply(inv.PlaceOfSupply, rcp), Reference: inv.PaymentID}
 	p.fill(inv.Lines, inv.Currency, inv.Taxable, inv.CGST, inv.SGST, inv.IGST, inv.Total)
 	if inv.SupplyType == string(tax.ExportLUT) {
 		p.Notes = append(p.Notes, exportEndorsement, "LUT No: "+inv.LUTNumber)

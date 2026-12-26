@@ -8,6 +8,7 @@ import (
 
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/authz"
+	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
@@ -82,6 +83,9 @@ type Page struct {
 	LinkFilter linkFilter
 	LinkForm   linkFormValues
 
+	// recording a bank transfer
+	Bank *bankFormView
+
 	// appearance
 	ThemeRows      []themeRow
 	CurrentTheme   string
@@ -102,6 +106,7 @@ type Page struct {
 	Reports   *reportsView
 	TaxEnts   []taxEntRow
 	TaxForm   *taxEntForm
+	Series    []invoice.Series // of the tax entity shown
 	Warnings  []string
 	FXRates   []fxRow
 	FXMarket  []fxRow // indicative provider rates, latest of each currency
@@ -123,6 +128,7 @@ func (d *Dashboard) routesPages() {
 	d.routesLive()
 	m.HandleFunc("GET "+prefix+"/api", d.authed(authz.PaymentRead, d.apiPage))
 	m.HandleFunc("GET "+prefix+"/payments", d.authed(authz.PaymentRead, d.paymentsPage))
+	d.routesBankTransfer()
 	m.HandleFunc("GET "+prefix+"/payments/{id}", d.authed(authz.PaymentRead, d.paymentPage))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/sync", d.authed(authz.PaymentCancel, d.paymentSyncSubmit))
 	m.HandleFunc("POST "+prefix+"/payments/{id}/approve", d.authed(authz.PaymentCancel, d.paymentApproveSubmit))

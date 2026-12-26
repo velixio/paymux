@@ -29,7 +29,8 @@ type BackfillRow struct {
 // BackfillReport lists a backfill's rows in payment order. An exception is a
 // payment that needs the operator: no_country (no buyer country known) and
 // after_series (its date is earlier than the series' latest invoice, so
-// numbering it now would break the date order). The other payments that get no
+// numbering it now would break the date order) and
+// series_full. The other payments that get no
 // invoice are skipped.
 type BackfillReport struct {
 	Rows                        []BackfillRow
@@ -41,7 +42,7 @@ func (r *BackfillReport) add(row BackfillRow) {
 	switch row.Reason {
 	case "", FlagFXPending:
 		r.Issued++
-	case reasonNoCountry, reasonAfterSeries:
+	case reasonNoCountry, reasonAfterSeries, reasonSeriesFull:
 		r.Exceptions++
 	default:
 		r.Skipped++

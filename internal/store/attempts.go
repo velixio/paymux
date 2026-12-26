@@ -27,6 +27,9 @@ type Attempt struct {
 	// FinishBy is when a started attempt stops holding its payment open. Zero
 	// for a renewal or an older attempt, which keep the 72h polling window.
 	FinishBy time.Time
+	// ReceivedOn is the IST day (YYYY-MM-DD) a manually recorded bank transfer
+	// reached the account; "" for every other attempt.
+	ReceivedOn string
 }
 
 // ProviderPaymentAttempt is one provider-side payment made against a Paymux
@@ -48,7 +51,7 @@ type ProviderPaymentAttempt struct {
 const attemptCols = `id, org_id, mode, payment_id, provider_account_id, provider_ref, COALESCE(provider_order_id,''),
 	COALESCE(provider_payment_id,''), status, COALESCE(method,''), COALESCE(failure_code,''),
 	COALESCE(failure_message,''), amount_received, COALESCE(currency_received,''), COALESCE(method_details,'{}'), COALESCE(risk_details,'{}'), duplicate, created_at, updated_at,
-	COALESCE(next_action,''), COALESCE(checkout_expires_at,0), COALESCE(finish_by,0)`
+	COALESCE(next_action,''), COALESCE(checkout_expires_at,0), COALESCE(finish_by,0), received_on`
 
 func scanAttempt(row interface{ Scan(...any) error }) (Attempt, error) {
 	var a Attempt
@@ -56,7 +59,7 @@ func scanAttempt(row interface{ Scan(...any) error }) (Attempt, error) {
 	var created, updated, checkoutExp, finishBy int64
 	err := row.Scan(&a.ID, &a.OrgID, &a.Mode, &a.PaymentID, &a.ProviderAccountID, &a.ProviderRef, &a.ProviderOrderID,
 		&a.ProviderPaymentID, &a.Status, &a.Method, &a.FailureCode, &a.FailureMessage, &a.AmountReceived,
-		&a.CurrencyReceived, &a.MethodDetails, &a.RiskDetails, &dup, &created, &updated, &a.NextAction, &checkoutExp, &finishBy)
+		&a.CurrencyReceived, &a.MethodDetails, &a.RiskDetails, &dup, &created, &updated, &a.NextAction, &checkoutExp, &finishBy, &a.ReceivedOn)
 	if err != nil {
 		return Attempt{}, notFound(err)
 	}
@@ -233,6 +236,34 @@ func HasTryOfProviderPayment(ctx context.Context, q Queryer, accountID, provider
 	return n > 0, err
 }
 
+// ProviderPaymentSettled reports whether the provider payment already settles
+// an attempt of the account.
+func ProviderPaymentSettled(ctx context.Context, q Queryer, accountID, providerPaymentID string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM payment_attempts
+		WHERE provider_account_id = ? AND provider_payment_id = ? AND status = 'captured'`, accountID, providerPaymentID).Scan(&n)
+	return n > 0, err
+}
+
+// LockProviderAccount makes the transactions that call it for one account take
+// turns (Postgres; SQLite has a single writer).
+func LockProviderAccount(ctx context.Context, tx Tx, id string) error {
+	var one int
+	return tx.QueryRowContext(ctx, "SELECT 1 FROM provider_accounts WHERE id = ?"+tx.Dialect().ForUpdate(), id).Scan(&one)
+}
+
+// AccountTransferRecorded reports whether the reference names money of the
+// account already: a payment it settled or a refund of one.
+func AccountTransferRecorded(ctx context.Context, q Queryer, accountID, ref string) (bool, error) {
+	if settled, err := ProviderPaymentSettled(ctx, q, accountID, ref); err != nil || settled {
+		return settled, err
+	}
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM refunds r JOIN payment_attempts a ON a.id = r.attempt_id
+		WHERE a.provider_account_id = ? AND r.provider_refund_id = ?`, accountID, ref).Scan(&n)
+	return n > 0, err
+}
+
 // ListProviderPaymentAttempts returns every provider-side payment of a Paymux
 // payment, oldest first.
 func ListProviderPaymentAttempts(ctx context.Context, q Queryer, paymentID string) ([]ProviderPaymentAttempt, error) {
@@ -266,9 +297,9 @@ func ListProviderPaymentAttempts(ctx context.Context, q Queryer, paymentID strin
 // holds is ErrConflict.
 func UpdateAttempt(ctx context.Context, tx Tx, a Attempt, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `UPDATE payment_attempts SET status = ?, method = ?, failure_code = ?, failure_message = ?,
-		provider_payment_id = ?, provider_order_id = ?, amount_received = ?, currency_received = ?, method_details = ?, risk_details = ?, duplicate = ?, updated_at = ? WHERE id = ?`,
+		provider_payment_id = ?, provider_order_id = ?, amount_received = ?, currency_received = ?, method_details = ?, risk_details = ?, duplicate = ?, received_on = ?, updated_at = ? WHERE id = ?`,
 		a.Status, nullIfEmpty(a.Method), nullIfEmpty(a.FailureCode), nullIfEmpty(a.FailureMessage),
-		nullIfEmpty(a.ProviderPaymentID), nullIfEmpty(a.ProviderOrderID), a.AmountReceived, nullIfEmpty(a.CurrencyReceived), nonEmptyJSON(a.MethodDetails), nonEmptyJSON(a.RiskDetails), boolInt(a.Duplicate),
+		nullIfEmpty(a.ProviderPaymentID), nullIfEmpty(a.ProviderOrderID), a.AmountReceived, nullIfEmpty(a.CurrencyReceived), nonEmptyJSON(a.MethodDetails), nonEmptyJSON(a.RiskDetails), boolInt(a.Duplicate), a.ReceivedOn,
 		ms(now), a.ID)
 	if IsUniqueViolation(err) {
 		return fmt.Errorf("%w: the provider payment settles another attempt", ErrConflict)

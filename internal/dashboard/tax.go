@@ -48,6 +48,17 @@ type taxEntForm struct {
 	// The digital signature certificate that signs the entity's PDFs, if any.
 	DSCSubject, DSCNotAfter string
 	DSCSoon                 bool // expires within 30 days
+	// Sample is the first invoice number of the current year in the form's
+	// format, "" when it is not valid; Capacity how many fit in a year.
+	Sample   string
+	Capacity int64
+}
+
+// withSample fills the form's sample number.
+func (f taxEntForm) withSample(now time.Time) taxEntForm {
+	f.Sample, _ = tax.FormatDocumentNumber(f.NumberFormat, f.InvoicePrefix, tax.FiscalYear(now), 1)
+	f.Capacity = tax.SeriesCapacity(f.NumberFormat, f.InvoicePrefix)
+	return f
 }
 
 type fxRow struct{ Currency, Date, Rate, Source string }
@@ -75,6 +86,7 @@ func (d *Dashboard) routesTax() {
 	m.HandleFunc("GET "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityPage)))
 	m.HandleFunc("GET "+prefix+"/tax-entities/{id}/logo", d.authed(authz.SettingsRead, d.orgWide(d.taxEntityLogo)))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityUpdate))))
+	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/next-number", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityNextNumber))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCSet))))
 	m.HandleFunc("POST "+prefix+"/tax-entities/{id}/dsc/remove", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.taxEntityDSCRemove))))
 	m.HandleFunc("POST "+prefix+"/apps/{id}/tax", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.appTaxSave))))
@@ -368,6 +380,7 @@ func (d *Dashboard) renderTaxEntities(w http.ResponseWriter, r *http.Request, s 
 	if echo != nil {
 		form = *echo
 	}
+	form = form.withSample(d.o.Now())
 	v.TaxForm = &form
 	d.render(w, status, "dash_tax_entities", v)
 }
@@ -453,9 +466,15 @@ func (d *Dashboard) renderTaxEntity(w http.ResponseWriter, r *http.Request, s *s
 		form.SupportEmail, form.TurnoverBand = echo.SupportEmail, echo.TurnoverBand
 		form.NumberFormat, form.SeriesReset = echo.NumberFormat, echo.SeriesReset
 	}
+	form = form.withSample(d.o.Now())
 	v := d.shell(r, s, "tax-entities", firstNonBlank(e.TradeName, e.LegalName))
 	v.Error, v.CanManage, v.TaxForm = errMsg, s.can(authz.SettingsWrite), &form
 	v.Warnings = d.lutWarnings([]store.TaxEntity{e})
+	var err error
+	if v.Series, err = d.o.Invoice.ListSeries(r.Context(), e.ID); err != nil {
+		d.fail(w, err)
+		return
+	}
 	d.render(w, status, "dash_tax_entity", v)
 }
 
@@ -489,6 +508,29 @@ func (d *Dashboard) taxEntityUpdate(w http.ResponseWriter, r *http.Request, s *s
 		http.Redirect(w, r, prefix+"/tax-entities/"+e.ID, http.StatusSeeOther)
 	case errors.Is(err, invoice.ErrInvalid):
 		d.renderTaxEntity(w, r, s, http.StatusBadRequest, strings.TrimPrefix(err.Error(), invoice.ErrInvalid.Error()+": "), &form)
+	default:
+		d.fail(w, err)
+	}
+}
+
+// taxEntityNextNumber sets the number a series takes next, to continue one
+// already used elsewhere.
+func (d *Dashboard) taxEntityNextNumber(w http.ResponseWriter, r *http.Request, s *session) {
+	e, ok := d.loadEntity(w, r)
+	if !ok {
+		return
+	}
+	next, err := strconv.ParseInt(strings.TrimSpace(r.PostForm.Get("next")), 10, 64)
+	if err != nil {
+		d.renderTaxEntity(w, r, s, http.StatusBadRequest, "The next number must be a whole number, like 6.", nil)
+		return
+	}
+	err = d.o.Invoice.SetNextNumber(r.Context(), s.auditActor(), e.ID, r.PostForm.Get("kind"), r.PostForm.Get("prefix"), next)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, prefix+"/tax-entities/"+e.ID+"#series", http.StatusSeeOther)
+	case errors.Is(err, invoice.ErrInvalid):
+		d.renderTaxEntity(w, r, s, http.StatusBadRequest, trimInvalid(err), nil)
 	default:
 		d.fail(w, err)
 	}

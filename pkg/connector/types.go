@@ -98,6 +98,10 @@ type Info struct {
 	// checkout with it, so routing leaves its accounts out of payments and
 	// subscriptions.
 	StoreBilled bool `json:"store_billed,omitempty"`
+	// Manual says no provider is behind the connector: an operator records the
+	// money (a bank account). Paymux never routes a checkout or subscription to
+	// it, and sends it no refunds. Unlike StoreBilled, its payments are invoiced.
+	Manual bool `json:"manual,omitempty"`
 	// WebhookEvents is the exact provider event set the connector consumes.
 	// The dashboard shows it for manual setup, and a WebhookConfigurator should
 	// subscribe to the same set.

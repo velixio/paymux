@@ -3,6 +3,7 @@
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
 <h1>Payments <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1><p class="muted">Track each payment across your apps, providers and ledger.</p>
+{{if .CanManage}}<p><a class="btn small" href="/dashboard/payments/bank-transfer">Record bank transfer</a></p>{{end}}
 <form class="filters" method="get" action="/dashboard/payments" data-auto-search="true">
 <select name="app" aria-label="App"><option value="">All apps</option>{{range .AppOpts}}<option value="{{.ID}}"{{if eq .ID $.Filter.App}} selected{{end}}>{{.Name}}</option>{{end}}</select>
 <select name="status" aria-label="Status"><option value="">Any status</option>{{range .Statuses}}<option value="{{.}}"{{if eq . $.Filter.Status}} selected{{end}}>{{.}}</option>{{end}}</select>
@@ -11,7 +12,7 @@
 <input name="to" type="date" value="{{.Filter.To}}" aria-label="To date">
 {{if .Filter.Currency}}<input name="currency" type="hidden" value="{{.Filter.Currency}}">{{end}}
 {{if .Filter.Country}}<input name="country" type="hidden" value="{{.Filter.Country}}">{{end}}
-<input name="q" type="search" value="{{.Filter.Q}}" placeholder="Payment, order, transaction or customer" aria-label="Search payments" size="34" autocomplete="off">
+<input name="q" type="search" value="{{.Filter.Q}}" placeholder="Payment, order, invoice, UTR or customer" aria-label="Search payments" size="34" autocomplete="off">
 <button class="btn small" type="submit">Filter</button>
 </form>
 <div class="table-scroll"><table class="grid payments-grid">

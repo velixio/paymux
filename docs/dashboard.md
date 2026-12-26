@@ -52,7 +52,7 @@ The payment page is one screen. The header gives the amount, status, ID, order r
 
 Anything a provider didn't send is left out, and is never shown as a failed check. Simulator payments also have **Test tools**.
 
-Related invoices and disputes have their own pages.
+The **Money** panel links the invoices and credit notes issued for the payment. A bank transfer also has **Mark received**, then **Record refund**: see [payments](payments.md#record-a-bank-transfer). Disputes have their own page.
 
 When a provider reports a fraud review, the top tile shows its score and the **Risk** panel shows the address, ZIP or postal code, CVV and 3D Secure results, then the location, buyer IP and authorization code. The Low (below 40), Medium (40-74) and High (75+) labels are Paymux display bands, not a provider verdict. Paymux collects this as soon as a payment arrives, and a background job fills in existing payments at up to 20 a minute without changing their status. If the provider has no score yet, Paymux asks once more about ten minutes later; a score finished after that appears after **Sync from provider**. This data is available in the dashboard only, not the API or application webhooks.
 

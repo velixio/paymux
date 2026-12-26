@@ -14,18 +14,28 @@ import (
 	"github.com/velixio/paymux/pkg/connector"
 )
 
-const storeBilledName = "storebilled-test"
+const (
+	storeBilledName = "storebilled-test"
+	manualName      = "manual-test"
+)
 
 var registerStoreBilled, registerTestOnlyFallback sync.Once
 
 // A store-billed connector (the store starts every purchase) is never offered a
 // Paymux checkout: not by a rule that names it, and not by the test-mode
 // fallback either.
-func TestStoreBilledAccountsAreNeverRouted(t *testing.T) {
+func TestStoreBilledAccountsAreNeverRouted(t *testing.T) { neverRouted(t, storeBilledName) }
+
+// Nor is a manual one (a bank account), whose money an operator records.
+func TestManualAccountsAreNeverRouted(t *testing.T) { neverRouted(t, manualName) }
+
+func neverRouted(t *testing.T, storeBilledName string) {
 	registerStoreBilled.Do(func() {
 		factory, info, _ := connector.Lookup(fakeconn.Register("sbbase").Name)
-		info.StoreBilled = true
-		connector.Register(storeBilledName, factory, info)
+		manual := info
+		info.StoreBilled, manual.Manual = true, true
+		connector.Register("storebilled-test", factory, info)
+		connector.Register(manualName, factory, manual)
 	})
 	each(t, func(t *testing.T, e *env) {
 		// The org catch-all names the store-billed connector too; the app rule below does the same.

@@ -1,0 +1,47 @@
+{{define "title"}}Record a bank transfer - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<p><a href="/dashboard/payments">&larr; Payments</a></p>
+<h1>Record a bank transfer <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+<p class="muted">For a buyer who pays straight into your bank account. The payment gets its reference number now and waits. When the money arrives, open it and choose Mark received: the invoice is issued then.</p>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Bank}}{{if .Accounts}}<form method="post" action="/dashboard/payments/bank-transfer" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset class="rule-card">
+<legend>Payment</legend>
+<label>App and bank account
+<select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Bank.F.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Total the buyer sends, GST included
+<input class="field" name="amount" inputmode="decimal" value="{{.F.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
+<label>Currency
+<input class="field" name="currency" value="{{.F.Currency}}" maxlength="3" size="4" required></label>
+<label>Order reference (optional)
+<input class="field" name="order_ref" value="{{.F.OrderRef}}" maxlength="255" autocomplete="off"></label>
+<label>Description (optional, printed on the invoice)
+<input class="field" name="description" value="{{.F.Description}}" maxlength="1000"></label>
+</fieldset>
+<fieldset class="rule-card">
+<legend>Buyer</legend>
+<label>Name
+<input class="field" name="name" value="{{.F.Name}}" maxlength="200" required autocomplete="off"></label>
+<label>Email (optional; the invoice is sent here)
+<input class="field" name="email" type="email" value="{{.F.Email}}" autocomplete="off"></label>
+<label>Country
+<input class="field" name="country" value="{{.F.Country}}" maxlength="2" size="4" required autocomplete="off"></label>
+<label>State (buyers in India)
+<select class="field" name="state_code"><option value="">Choose a state</option>{{range .States}}<option value="{{.ID}}"{{if eq .ID $.Bank.F.StateCode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>GSTIN (if registered)
+<input class="field" name="gstin" value="{{.F.GSTIN}}" maxlength="15" autocomplete="off"></label>
+<label>Legal name (with a GSTIN)
+<input class="field" name="legal_name" value="{{.F.LegalName}}" maxlength="200" autocomplete="off"></label>
+<label>Address
+<input class="field" name="line1" value="{{.F.Line1}}" maxlength="200" autocomplete="off"></label>
+<label>City
+<input class="field" name="city" value="{{.F.City}}" maxlength="100" autocomplete="off"></label>
+<label>PIN or postal code
+<input class="field" name="postal_code" value="{{.F.PostalCode}}" maxlength="20" autocomplete="off"></label>
+</fieldset>
+<button class="btn" type="submit">Create the payment</button>
+</form>{{else}}<p>No bank account yet. Add one under <a href="/dashboard/providers">Providers</a> with the connector <strong>Bank transfer</strong>, link it to an app, then come back.</p>{{end}}{{end}}
+{{template "dash_close" .}}{{end}}

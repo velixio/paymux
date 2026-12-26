@@ -128,6 +128,9 @@ func (s *Service) CreateRefund(ctx context.Context, in CreateRefundInput) (store
 			if _, info, ok := connector.Lookup(pa.Connector); err == nil && ok && info.StoreBilled {
 				return newErr(ErrStoreRefund, "Refunds for App Store purchases are made by Apple")
 			}
+			if isManual(pa.Connector) {
+				return newErr(ErrNotRefundable, "the payment was a bank transfer: send the money back yourself, then record the refund with its UTR")
+			}
 		}
 		active, err := store.SumActiveRefunds(ctx, tx, target.ID)
 		if err != nil {

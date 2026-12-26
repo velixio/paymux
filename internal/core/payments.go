@@ -160,71 +160,87 @@ func (s *Service) CreatePayment(ctx context.Context, in CreatePaymentInput) (Cre
 	}
 	secret := newClientSecret()
 	var p store.Payment
-	err := s.db.Write(ctx, func(tx store.Tx) error {
-		app, err := store.GetApp(ctx, tx, in.Scope.AppID)
-		if err != nil {
-			return mapStoreErr(err, "app")
-		}
-		if len(app.AcceptedCurrencies) > 0 && !slices.Contains(app.AcceptedCurrencies, strings.ToUpper(in.Currency)) {
-			return newErr(ErrCurrencyNotAccepted, "this app does not accept %s payments", in.Currency)
-		}
-		var buyer store.Billing
-		if in.Customer != nil {
-			buyer = in.Customer.Billing
-		}
-		// With tax-exclusive pricing the amount given is the taxable value.
-		if in.Amount, err = s.chargeAmount(ctx, tx, app.ID, in.Currency, in.Amount, buyer); err != nil {
-			return err
-		}
-		if s.router != nil {
-			err := s.router.CheckRoute(ctx, tx, RouteRequest{Scope: in.Scope, Currency: in.Currency, Country: in.Country,
-				Amount: in.Amount, Purpose: "one_time", Metadata: in.Metadata, AllowedConnectors: in.AllowedConnectors})
-			if err != nil {
-				return err
-			}
-		}
-		ttl, err := s.policy(ctx, tx, app.ID, "payment_ttl")
-		if err != nil {
-			return err
-		}
-		var minutes int64
-		if err := ttl.Decode(&minutes); err != nil {
-			return err
-		}
-		now := s.nowUTC()
-		p = store.Payment{
-			ID: ids.Payment(), OrgID: app.OrgID, AppID: app.ID, Mode: in.Scope.Mode, Kind: in.Kind, Amount: in.Amount,
-			Currency: in.Currency, Status: string(state.PaymentCreated), OrderRef: in.OrderRef, Description: in.Description,
-			Metadata: in.Metadata, ReturnURL: in.ReturnURL, ClientSecretHash: hashSecret(secret),
-			ExpiresAt: now.Add(time.Duration(minutes) * time.Minute), Version: 1, CreatedAt: now, UpdatedAt: now,
-			AllowedConnectors: in.AllowedConnectors, Country: in.Country,
-		}
-		if p.ReturnURL == "" {
-			p.ReturnURL = app.DefaultReturnURL
-		}
-		if c := in.Customer; c != nil {
-			p.CustomerID, err = store.UpsertCustomer(ctx, tx, store.Customer{ID: ids.New("cus"), OrgID: app.OrgID,
-				AppID: app.ID, Mode: in.Scope.Mode, ExternalRef: c.ExternalRef, Name: c.Name, Email: c.Email,
-				Phone: c.Phone, Billing: c.Billing}, now)
-			if err != nil {
-				return err
-			}
-		}
-		if err := store.InsertPayment(ctx, tx, p); err != nil {
-			return err
-		}
-		if iprep.Public(in.BuyerIP) {
-			ip, _ := netip.ParseAddr(in.BuyerIP)
-			if err := store.NoteCheckoutIP(ctx, tx, p.ID, ip.Unmap().String(), store.CheckoutIPApp, now); err != nil {
-				return err
-			}
-		}
-		return s.emitPayment(ctx, tx, "payment.created", p, "", "")
+	err := s.db.Write(ctx, func(tx store.Tx) (err error) {
+		p, err = s.createPaymentTx(ctx, tx, in, secret, 0)
+		return err
 	})
 	if err != nil {
 		return CreatedPayment{}, err
 	}
 	return CreatedPayment{Payment: p, ClientSecret: secret}, nil
+}
+
+// createPaymentTx stores a validated payment and emits payment.created. With a
+// ttl the payment is one an operator records by hand: it lives that long and
+// needs no route to a provider. With 0 the payment_ttl setting applies.
+func (s *Service) createPaymentTx(ctx context.Context, tx store.Tx, in CreatePaymentInput, secret string, ttl time.Duration) (store.Payment, error) {
+	var p store.Payment
+	app, err := store.GetApp(ctx, tx, in.Scope.AppID)
+	if err != nil {
+		return p, mapStoreErr(err, "app")
+	}
+	if len(app.AcceptedCurrencies) > 0 && !slices.Contains(app.AcceptedCurrencies, strings.ToUpper(in.Currency)) {
+		return p, newErr(ErrCurrencyNotAccepted, "this app does not accept %s payments", in.Currency)
+	}
+	var buyer store.Billing
+	if in.Customer != nil {
+		buyer = in.Customer.Billing
+	}
+	manual := ttl > 0
+	// With tax-exclusive pricing the amount given is the taxable value. An
+	// operator gives what the buyer sends, tax included.
+	if !manual {
+		if in.Amount, err = s.chargeAmount(ctx, tx, app.ID, in.Currency, in.Amount, buyer); err != nil {
+			return p, err
+		}
+	}
+	if s.router != nil && !manual {
+		err := s.router.CheckRoute(ctx, tx, RouteRequest{Scope: in.Scope, Currency: in.Currency, Country: in.Country,
+			Amount: in.Amount, Purpose: "one_time", Metadata: in.Metadata, AllowedConnectors: in.AllowedConnectors})
+		if err != nil {
+			return p, err
+		}
+	}
+	if !manual {
+		v, err := s.policy(ctx, tx, app.ID, "payment_ttl")
+		if err != nil {
+			return p, err
+		}
+		var minutes int64
+		if err := v.Decode(&minutes); err != nil {
+			return p, err
+		}
+		ttl = time.Duration(minutes) * time.Minute
+	}
+	now := s.nowUTC()
+	p = store.Payment{
+		ID: ids.Payment(), OrgID: app.OrgID, AppID: app.ID, Mode: in.Scope.Mode, Kind: in.Kind, Amount: in.Amount,
+		Currency: in.Currency, Status: string(state.PaymentCreated), OrderRef: in.OrderRef, Description: in.Description,
+		Metadata: in.Metadata, ReturnURL: in.ReturnURL, ClientSecretHash: hashSecret(secret),
+		ExpiresAt: now.Add(ttl), Version: 1, CreatedAt: now, UpdatedAt: now,
+		AllowedConnectors: in.AllowedConnectors, Country: in.Country,
+	}
+	if p.ReturnURL == "" {
+		p.ReturnURL = app.DefaultReturnURL
+	}
+	if c := in.Customer; c != nil {
+		p.CustomerID, err = store.UpsertCustomer(ctx, tx, store.Customer{ID: ids.New("cus"), OrgID: app.OrgID,
+			AppID: app.ID, Mode: in.Scope.Mode, ExternalRef: c.ExternalRef, Name: c.Name, Email: c.Email,
+			Phone: c.Phone, Billing: c.Billing}, now)
+		if err != nil {
+			return p, err
+		}
+	}
+	if err := store.InsertPayment(ctx, tx, p); err != nil {
+		return p, err
+	}
+	if iprep.Public(in.BuyerIP) {
+		ip, _ := netip.ParseAddr(in.BuyerIP)
+		if err := store.NoteCheckoutIP(ctx, tx, p.ID, ip.Unmap().String(), store.CheckoutIPApp, now); err != nil {
+			return p, err
+		}
+	}
+	return p, s.emitPayment(ctx, tx, "payment.created", p, "", "")
 }
 
 // emitPayment emits a payment.* event for p at its current version.

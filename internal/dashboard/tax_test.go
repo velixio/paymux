@@ -377,3 +377,41 @@ func TestFXRatesPage(t *testing.T) {
 		}
 	})
 }
+
+func TestTaxEntityNextNumber(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		app, ent := e.taxApp("alpha", supplierGSTIN)
+		page := "/dashboard/tax-entities/" + ent.ID
+		admin, viewer := e.roleClient("admin"), e.roleClient("viewer")
+		body := e.pageOK(admin, page)
+		has(t, body, `action="`+page+`/next-number"`, "INV-27-0001", "CN-27-0001")
+		vb := e.pageOK(viewer, page)
+		has(t, vb, "INV-27-0001")
+		lacks(t, vb, `action="`+page+`/next-number"`)
+
+		form := func(tok, next string) map[string][]string {
+			return map[string][]string{"csrf": {tok}, "kind": {"invoice"}, "prefix": {"INV"}, "next": {next}}
+		}
+		if r, _ := e.post(viewer, page+"/next-number", form(csrfOf(t, e.pageOK(viewer, "/dashboard/tax-entities")), "6")); r.StatusCode != 403 {
+			t.Errorf("viewer: %d", r.StatusCode)
+		}
+		tok := csrfOf(t, body)
+		if r, b := e.post(admin, page+"/next-number", form(tok, "six")); r.StatusCode != 400 || !strings.Contains(b, "whole number") {
+			t.Errorf("not a number: %d", r.StatusCode)
+		}
+		if r, b := e.post(admin, page+"/next-number", form(tok, "6")); r.StatusCode != 303 {
+			t.Fatalf("set: %d %s", r.StatusCode, b)
+		}
+		has(t, e.pageOK(admin, page), "INV-27-0006")
+		if n := e.invoicesOf(e.pay(app, 118000, "INR", intraB2C).ID)[0].Number; n != "INV-27-0006" {
+			t.Errorf("number = %s", n)
+		}
+		if r, b := e.post(admin, page+"/next-number", form(tok, "6")); r.StatusCode != 400 || !strings.Contains(b, "above 6") {
+			t.Errorf("used number: %d", r.StatusCode)
+		}
+		if r, _ := e.post(admin, "/dashboard/tax-entities/te_nope/next-number", form(tok, "9")); r.StatusCode != 404 {
+			t.Errorf("unknown entity: %d", r.StatusCode)
+		}
+	})
+}

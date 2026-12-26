@@ -18,6 +18,15 @@
 <dt>Signatory</dt><dd>{{.Signatory}}</dd><dt>Footer</dt><dd>{{.Footer}}</dd>
 </dl>{{end}}
 {{end}}
+{{if .Series}}<h3 id="series">Next numbers</h3>
+<p class="muted">Each series counts up by one. To continue a series you already use elsewhere, stop issuing there first, then set the next number here once.</p>
+<div class="table-scroll"><table><thead><tr><th>Series</th><th>Next document</th><th>Room this year</th>{{if .CanManage}}<th>Set the next number</th>{{end}}</tr></thead><tbody>
+{{range .Series}}<tr><td>{{if eq .Kind "invoice"}}Invoices{{else}}Credit notes{{end}} ({{.Prefix}})</td><td>{{if .Number}}<code>{{.Number}}</code>{{else}}Full{{end}}</td><td>{{.Capacity}}</td>
+{{if $.CanManage}}<td><form method="post" action="/dashboard/tax-entities/{{$.TaxForm.ID}}/next-number">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="prefix" value="{{.Prefix}}">
+<input class="field" name="next" type="number" min="1" max="{{.Capacity}}" value="{{.Next}}" required aria-label="Next number of {{.Prefix}}">
+<button class="btn" type="submit">Set</button></form></td>{{end}}</tr>
+{{end}}</tbody></table></div>{{end}}
 {{with .TaxForm}}<h3 id="dsc">Digital signature</h3>
 {{if .DSCSubject}}<p>PDFs of this entity are digitally signed (PAdES) with the certificate of <strong>{{.DSCSubject}}</strong>, valid until {{.DSCNotAfter}}.</p>
 {{if .DSCSoon}}<p class="error" role="alert">This certificate expires within 30 days. After that, documents go out with the signatory note only, until a new one is uploaded.</p>{{end}}

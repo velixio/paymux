@@ -27,6 +27,7 @@ type RegisterPayment struct {
 	SettlementID       string // the provider's settlement id, "" until settled
 	SettlementCurrency string // the currency Fee and FeeTax are in
 	SettledAt          time.Time
+	ReceivedOn         string // the day a recorded bank transfer arrived, "" for other payments
 }
 
 // RegisterPayments lists the succeeded live payments (not mandate setups) of
@@ -88,7 +89,7 @@ func registerPayments(ctx context.Context, q Queryer, entityID, extraWhere strin
 	rows, err := q.QueryContext(ctx, `SELECT p.id, a.id, COALESCE(NULLIF(a.currency_received, ''), p.currency), p.amount, p.amount_received,
 			`+buyerCountrySQL+`, COALESCE(`+ledgerPaidAt+`, a.updated_at),
 			COALESCE(a.method, ''), pa.connector,
-			COALESCE(a.fee, 0), COALESCE(a.fee_tax, 0), COALESCE(s.provider_settlement_id, ''), COALESCE(s.currency, ''), COALESCE(s.settled_at, 0)
+			COALESCE(a.fee, 0), COALESCE(a.fee_tax, 0), COALESCE(s.provider_settlement_id, ''), COALESCE(s.currency, ''), COALESCE(s.settled_at, 0), a.received_on
 		FROM payments p
 		JOIN app_tax_profiles t ON t.app_id = p.app_id AND t.tax_entity_id = ?
 		JOIN `+capturedAttemptJoin+`
@@ -109,7 +110,7 @@ func registerPayments(ctx context.Context, q Queryer, entityID, extraWhere strin
 		var r RegisterPayment
 		var paid, settled int64
 		if err := rows.Scan(&r.PaymentID, &r.AttemptID, &r.Currency, &r.Amount, &r.AmountReceived, &r.Country, &paid,
-			&r.Method, &r.Connector, &r.Fee, &r.FeeTax, &r.SettlementID, &r.SettlementCurrency, &settled); err != nil {
+			&r.Method, &r.Connector, &r.Fee, &r.FeeTax, &r.SettlementID, &r.SettlementCurrency, &settled, &r.ReceivedOn); err != nil {
 			return nil, err
 		}
 		if n := len(out); n > 0 && out[n-1].PaymentID == r.PaymentID {

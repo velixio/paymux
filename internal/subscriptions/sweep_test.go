@@ -87,12 +87,12 @@ func TestStatusSweepSelectsIsolatesAndSparesOtherConnectors(t *testing.T) {
 			connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
 				return nil, errors.New("not built")
 			},
-				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
+				storeBilledConn{managedConn: managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
 		}
 		var mu sync.Mutex
 		var asked, built []string
 		conn := func(panicFor string) sweepConn {
-			return sweepConn{storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}, &mu, &asked, panicFor}
+			return sweepConn{storeBilledConn{managedConn: managedConn{base{name: name, modes: managedMod, r: e.r}}}, &mu, &asked, panicFor}
 		}
 		emitter := events.EmitterFunc(func(context.Context, store.Tx, events.Event) error { return nil })
 		subs := subscriptions.New(subscriptions.Options{DB: db, Core: e.core, Settings: e.set, Jobs: e.q, BaseURL: "https://pay.example.com",
@@ -221,7 +221,7 @@ func TestStatusSweepJobsInterleaveWithOtherJobs(t *testing.T) {
 			connector.Register(name, func(json.RawMessage, connector.Deps) (connector.Connector, error) {
 				return nil, errors.New("not built")
 			},
-				storeBilledConn{managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
+				storeBilledConn{managedConn: managedConn{base{name: name, modes: managedMod, r: e.r}}}.Info())
 		}
 		if err := db.Write(ctx, func(tx store.Tx) error {
 			return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_sw1", OrgID: store.DefaultOrgID, Mode: e.scope.Mode,

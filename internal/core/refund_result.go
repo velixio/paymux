@@ -216,6 +216,14 @@ type ProviderRefund struct {
 	Amount           int64
 	Currency         string
 	FailureReason    string
+	// recorded is set when an operator recorded the refund (RecordBankRefund):
+	// it is theirs, and one beyond the balance is refused rather than flagged.
+	recorded *recordedRefund
+}
+
+type recordedRefund struct {
+	actor  audit.Actor
+	reason string
 }
 
 // ImportedRefund is the outcome of ImportProviderRefund.
@@ -276,10 +284,33 @@ func (s *Service) ImportProviderRefund(ctx context.Context, attemptID string, in
 			return err
 		}
 
+		actor, action, initiatedBy, reason := audit.System, "refund.import", "provider", ""
+		if rec := in.recorded; rec != nil {
+			actor, action, initiatedBy, reason = rec.actor, "refund.bank_recorded", "dashboard", rec.reason
+			// One transfer is one refund. The account is locked because the same
+			// UTR may be recorded on another payment right now.
+			if err := store.LockProviderAccount(ctx, tx, a.ProviderAccountID); err != nil {
+				return err
+			}
+			used, err := store.AccountTransferRecorded(ctx, tx, a.ProviderAccountID, in.ProviderRefundID)
+			if err != nil {
+				return err
+			}
+			if used {
+				return newErr(ErrConflict, "UTR %s is already recorded on this bank account: a refund has a UTR of its own", in.ProviderRefundID)
+			}
+			active, err := store.SumActiveRefunds(ctx, tx, a.ID)
+			if err != nil {
+				return err
+			}
+			if left := a.AmountReceived - active; in.Amount > left {
+				return newErr(ErrRefundExceeds, "refund of %d exceeds the refundable balance of %d", in.Amount, max(left, 0))
+			}
+		}
 		now := s.nowUTC()
-		r = store.Refund{ID: ids.New("ref"), OrgID: p.OrgID, AppID: p.AppID, Mode: p.Mode, PaymentID: p.ID, AttemptID: a.ID,
+		r = store.Refund{ID: ids.New("ref"), OrgID: p.OrgID, AppID: p.AppID, Mode: p.Mode, PaymentID: p.ID, AttemptID: a.ID, Reason: reason, Actor: actor.ID,
 			Amount: in.Amount, Currency: a.CurrencyReceived, Status: string(state.RefundPending), ProviderRef: ids.ProviderRef(),
-			ProviderRefundID: in.ProviderRefundID, InitiatedBy: "provider", CreatedAt: now, UpdatedAt: now}
+			ProviderRefundID: in.ProviderRefundID, InitiatedBy: initiatedBy, CreatedAt: now, UpdatedAt: now}
 		if err := store.InsertRefund(ctx, tx, r); err != nil {
 			return err
 		}
@@ -287,7 +318,7 @@ func (s *Service) ImportProviderRefund(ctx context.Context, attemptID string, in
 			ObjectType: "refund", ObjectID: r.ID, ObjectVersion: 1, Data: ViewRefund(r)}); err != nil {
 			return err
 		}
-		if err := audit.Record(ctx, tx, audit.Entry{OrgID: r.OrgID, Actor: audit.System, Action: "refund.import", Target: r.ID,
+		if err := audit.Record(ctx, tx, audit.Entry{OrgID: r.OrgID, Actor: actor, Action: action, Target: r.ID,
 			After: ViewRefund(r)}); err != nil {
 			return err
 		}

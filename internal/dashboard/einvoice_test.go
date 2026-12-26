@@ -59,7 +59,7 @@ func TestDownloadEInvoiceJSON(t *testing.T) {
 
 		r, body := e.get(viewer, "/dashboard/invoices/"+inv.ID+"/einvoice.json")
 		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") ||
-			!strings.Contains(r.Header.Get("Content-Disposition"), `attachment; filename="einvoice-INV-2627-000001.json"`) {
+			!strings.Contains(r.Header.Get("Content-Disposition"), `attachment; filename="einvoice-INV-27-0001.json"`) {
 			t.Fatalf("download: %d %v", r.StatusCode, r.Header)
 		}
 		if err := einvoice.Validate([]byte(body)); err != nil {

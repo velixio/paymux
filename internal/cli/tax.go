@@ -22,13 +22,15 @@ import (
 const (
 	taxEntityUsage = `usage: paymux tax-entity add --gstin GSTIN --legal-name NAME [--state CODE] [--trade-name N] [--pan PAN]
            [--address TEXT] [--lut NUMBER --lut-from YYYY-MM-DD --lut-to YYYY-MM-DD]
-           [--invoice-prefix INV] [--credit-note-prefix CN] [--number-format '{prefix}/{fy}/{seq:6}']
+           [--invoice-prefix INV] [--credit-note-prefix CN] [--number-format '{prefix}-{yy}-{seq:4}']
            [--series-reset fiscal_year|never] [--signatory NAME] [--footer TEXT] [--support-email EMAIL]`
 	appTaxUsage = `usage: paymux app tax --app SLUG --tax-entity ID|GSTIN [--sac 998315] [--rate 1800] [--inclusive=true]
            [--issue-invoices=true] [--invoice-prefix P] [--credit-note-prefix P]`
 	reportUsage = `usage: paymux report gst --entity ID|GSTIN --month YYYY-MM --out DIR`
 	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--apply]
        paymux tax issue-invoice --payment ID [--country CC] [--apply]
+       paymux tax issue-credit-note --refund ID [--apply]
+       paymux tax set-next --entity ID|GSTIN --kind invoice|credit_note --next N [--prefix P]
        paymux tax fx import FILE.csv   (rows of date,currency,rate: INR per one unit, from FBIL's archive)`
 	fxUsage = `usage: paymux fx set --currency USD --date YYYY-MM-DD --rate 83.2500 [--source manual|provider]`
 )
@@ -95,7 +97,7 @@ func runTaxEntity(ctx context.Context, args []string, env func(string) (string, 
 	fs.StringVar(&lutTo, "lut-to", "", "LUT valid to (YYYY-MM-DD)")
 	fs.StringVar(&in.InvoicePrefix, "invoice-prefix", "", "invoice number prefix (default INV)")
 	fs.StringVar(&in.CreditNotePrefix, "credit-note-prefix", "", "credit note number prefix (default CN)")
-	fs.StringVar(&in.NumberFormat, "number-format", "", "document number format: {prefix}, {fy}, {seq:N} (default {prefix}/{fy}/{seq:6})")
+	fs.StringVar(&in.NumberFormat, "number-format", "", "document number format: {prefix}, a year ({yy} 27, {fy} 2627, {start_year} 2026, {end_year} 2027), {seq:N} (default {prefix}-{yy}-{seq:4})")
 	fs.StringVar(&in.SeriesReset, "series-reset", "", "fiscal_year (default: restart at 1 each April) or never")
 	fs.StringVar(&in.SignatoryName, "signatory", "", "authorised signatory printed on documents")
 	fs.StringVar(&in.FooterNote, "footer", "", "footer note")
@@ -263,6 +265,12 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	if len(args) > 0 && args[0] == "issue-invoice" {
 		return runTaxIssueInvoice(ctx, args[1:], env, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "issue-credit-note" {
+		return runTaxIssueCreditNote(ctx, args[1:], env, stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "set-next" {
+		return runTaxSetNext(ctx, args[1:], env, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "backfill-invoices" {
 		fmt.Fprintln(stderr, taxUsage)
 		return 2
@@ -349,6 +357,88 @@ func runTaxIssueInvoice(ctx context.Context, args []string, env func(string) (st
 		r.Number, verb, r.PaymentID, r.Currency, r.Amount, r.Supply, r.Country, r.IssuedAt.In(tax.IST).Format("2006-01-02"))
 	if !apply {
 		fmt.Fprintln(stdout, "dry run: nothing was written; add --apply to issue it")
+	}
+	return 0
+}
+
+// runTaxIssueCreditNote implements "paymux tax issue-credit-note": the credit
+// note of one refund that got none because its series was full.
+func runTaxIssueCreditNote(ctx context.Context, args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("paymux tax issue-credit-note", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	refund := fs.String("refund", "", "id of the succeeded refund")
+	apply := fs.Bool("apply", false, "issue the credit note (default: a dry run that writes nothing)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 || *refund == "" {
+		fmt.Fprintln(stderr, taxUsage)
+		return 2
+	}
+	svc, db, ok := openInvoice(ctx, env, "tax issue-credit-note", stderr)
+	if !ok {
+		return 1
+	}
+	defer db.Close()
+	r, err := svc.IssueLateCreditNote(ctx, cliActor, *refund, *apply)
+	if err != nil {
+		return fail(stderr, "tax issue-credit-note", err)
+	}
+	verb := "would be issued"
+	if *apply {
+		verb = "issued"
+	}
+	fmt.Fprintf(stdout, "credit note %s %s for refund %s of payment %s: %s %s, dated %s (IST)\n",
+		r.Number, verb, r.RefundID, r.PaymentID, r.Currency, r.Amount, r.IssuedAt.In(tax.IST).Format("2006-01-02"))
+	if !*apply {
+		fmt.Fprintln(stdout, "dry run: nothing was written; add --apply to issue it")
+	}
+	return 0
+}
+
+// runTaxSetNext implements "paymux tax set-next": the number a series takes
+// next, to continue one already used elsewhere.
+func runTaxSetNext(ctx context.Context, args []string, env func(string) (string, bool), stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("paymux tax set-next", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var entity, kind, prefix string
+	var next int64
+	fs.StringVar(&entity, "entity", "", "tax entity id or GSTIN")
+	fs.StringVar(&kind, "kind", "", "invoice or credit_note")
+	fs.StringVar(&prefix, "prefix", "", "series prefix (default: the entity's own)")
+	fs.Int64Var(&next, "next", 0, "the number the series takes next")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 || entity == "" || kind == "" || next == 0 {
+		fmt.Fprintln(stderr, taxUsage)
+		return 2
+	}
+	svc, db, ok := openInvoice(ctx, env, "tax set-next", stderr)
+	if !ok {
+		return 1
+	}
+	defer db.Close()
+	ent, err := svc.FindTaxEntity(ctx, entity)
+	if err != nil {
+		return fail(stderr, "tax set-next", err)
+	}
+	if prefix == "" {
+		if prefix = ent.InvoicePrefix; kind == "credit_note" {
+			prefix = ent.CreditNotePrefix
+		}
+	}
+	if err := svc.SetNextNumber(ctx, cliActor, ent.ID, kind, prefix, next); err != nil {
+		return fail(stderr, "tax set-next", err)
+	}
+	all, err := svc.ListSeries(ctx, ent.ID)
+	if err != nil {
+		return fail(stderr, "tax set-next", err)
+	}
+	for _, x := range all {
+		if x.Kind == kind && x.Prefix == prefix {
+			fmt.Fprintf(stdout, "the next %s of %s is %s\n", kind, ent.GSTIN, x.Number)
+		}
 	}
 	return 0
 }

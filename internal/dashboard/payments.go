@@ -127,6 +127,10 @@ type payDetail struct {
 	// lists them all when there are more than shown.
 	Others     []otherPayment
 	OthersHref string
+	// Bank is set for a bank transfer an operator records.
+	Bank *bankPanel
+	// Docs are the invoices and credit notes issued for the payment.
+	Docs []docLink
 }
 
 // moneyView is the payment's money: Fee, FeeTax and Net are "" while
@@ -320,7 +324,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		}
 		v.Rows = append(v.Rows, row)
 	}
-	v.Filter, v.Tags = f, payTags
+	v.Filter, v.Tags, v.CanManage = f, payTags, s.can(authz.PaymentCreate)
 	for _, st := range state.AllPaymentStatuses {
 		v.Statuses = append(v.Statuses, string(st))
 	}
@@ -362,6 +366,7 @@ func checkoutFlag(ips []store.CheckoutIP, infos map[string]iprep.Info) (flag, ti
 
 func paymentProviderMark(name string) string {
 	marks := map[string]string{
+		"bank":      "BK",
 		"cashfree":  "CF",
 		"paddle":    "PD",
 		"payu":      "PU",
@@ -540,7 +545,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			activeRefunds[rf.AttemptID] += rf.Amount
 		}
 	}
-	anyStore := false
+	anyStore, synced := false, false
 	for _, a := range attempts {
 		name := provider[a.ProviderAccountID]
 		if name == "" {
@@ -554,6 +559,11 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			anyStore = anyStore || storeBilled
 			minimum = max(info.MinRefundMinor[strings.ToUpper(a.CurrencyReceived)], minimum)
 		}
+		if isManual(connectorOf[a.ProviderAccountID]) { // the operator moves the money, and records it
+			det.Bank = d.bankPanel(s, r.PostForm, p, a, remaining)
+			continue
+		}
+		synced = true
 		if a.Status == string(state.AttemptCaptured) && !a.Duplicate && remaining >= minimum && !storeBilled {
 			det.Pickable = append(det.Pickable, attemptOpt{ID: a.ID, Label: a.ID + " - " + fmtMoney(remaining, a.CurrencyReceived) + " refundable via " + name})
 		}
@@ -562,7 +572,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		}
 	}
 	det.CanRefund = s.can(authz.RefundCreate) && len(det.Pickable) > 0
-	det.CanSync = s.can(authz.PaymentCancel) && d.o.PaymentSync != nil && len(attempts) > 0
+	det.CanSync = s.can(authz.PaymentCancel) && d.o.PaymentSync != nil && synced
 	det.CanApprove = s.can(authz.PaymentCancel) && core.Approvable(p)
 	det.Held, det.HeldBy = core.Held(p), d.heldBy(p)
 	det.CanReject = det.Held && s.can(authz.PaymentCancel)
@@ -602,6 +612,9 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 	if anyStore { // the store reports no fee: the amount is what the customer paid
 		det.Money.FeeNote = "Customer price; Apple's commission not shown"
 	}
+	if det.Bank != nil { // no provider will ever report one
+		det.Money.FeeNote = ""
+	}
 	if det.Customer != nil {
 		det.CustomerFlag, det.CustomerFlagTitle = countryFlag(cust.Billing.Country)
 	}
@@ -620,7 +633,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		Events: events, Deliveries: dels, Targets: targets, Provider: provider, Audit: auditRows, Users: users, FmtTime: d.fmtTimeStep}
 	det.Glance, det.Timeline, det.Webhooks = buildGlance(timeline), buildTimeline(timeline), buildWebhooks(timeline)
 	det.Alerts = paymentAlerts(p, events, det.Glance)
-	det.RiskPanel, det.NoTries = buildRiskPanel(timeline), noTries(timeline)
+	det.RiskPanel, det.NoTries = buildRiskPanel(timeline), noTries(timeline) && det.Bank == nil
 	if det.RiskPanel != nil {
 		_, account := latestRisk(timeline)
 		det.RiskPanel.Provider = connectorOf[account]
@@ -646,6 +659,10 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		det.Card = cardCountry(a, ips, infos, p.Country)
 	}
 	if det.CryptoInvoices, err = d.cryptoInvoices(ctx, p.ID); err != nil {
+		d.fail(w, err)
+		return
+	}
+	if det.Docs, err = d.paymentDocuments(ctx, p.ID); err != nil {
 		d.fail(w, err)
 		return
 	}

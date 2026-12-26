@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/velixio/paymux/connectors/bank"
 	"github.com/velixio/paymux/internal/audit"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/housekeeping"
@@ -246,10 +247,12 @@ func (e *env) event(account, id string, verified bool, at time.Time) {
 	}
 }
 
-func (e *env) account(id string) {
+func (e *env) account(id string) { e.t.Helper(); e.accountOf(id, "razorpay") }
+
+func (e *env) accountOf(id, conn string) {
 	e.t.Helper()
 	err := e.db.Write(ctx, func(tx store.Tx) error {
-		return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: id, OrgID: store.DefaultOrgID, Mode: "test", Connector: "razorpay",
+		return store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: id, OrgID: store.DefaultOrgID, Mode: "test", Connector: conn,
 			Name: "main", Status: "active", ConfigEnc: []byte{1}, CreatedAt: e.clk.Now()})
 	})
 	if err != nil {
@@ -264,7 +267,9 @@ func TestSilenceDetector(t *testing.T) {
 		e.account("pa_idle")
 		e.account("pa_forged")
 		e.account("pa_abandoned")
+		e.accountOf("pa_bank", "bank") // an operator records its money; no webhook ever comes
 		now := e.clk.Now()
+		e.attemptOn("pa_bank", now.Add(-4*time.Hour))
 		e.attemptOn("pa_silent", now.Add(-2*time.Hour))
 		e.attemptOn("pa_ok", now.Add(-2*time.Hour+time.Second))
 		e.event("pa_ok", "e1", true, now.Add(-time.Hour))

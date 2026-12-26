@@ -39,7 +39,7 @@ func supplier(t *testing.T) Party {
 func base(t *testing.T) Document {
 	return Document{Kind: KindInvoice, Number: "AN/2627/000042", IssueDate: issued,
 		Supplier: supplier(t), TemplateVersion: Version1,
-		PaymentMethod: "UPI", PaymentRef: "pay_9X2KQ7", SignatoryName: "A. Rao",
+		PaymentMethod: "UPI", Reference: "pay_9X2KQ7", PaymentRef: "UTR123", SignatoryName: "A. Rao",
 		FooterNote: "Thank you for your business."}
 }
 
@@ -253,9 +253,9 @@ func TestFixtureNumbersMatchDocumentNumber(t *testing.T) {
 		for _, c := range rest[5:] {
 			seq = seq*10 + int64(c-'0')
 		}
-		n, err := tax.DocumentNumber(prefix, "2627", seq)
+		n, err := tax.FormatDocumentNumber("{prefix}/{fy}/{seq:6}", prefix, "2627", seq)
 		if err != nil || n != want || got != want {
-			t.Errorf("fixture %q vs DocumentNumber %q (%v)", got, n, err)
+			t.Errorf("fixture %q vs the formatted number %q (%v)", got, n, err)
 		}
 	}
 }
@@ -301,5 +301,22 @@ func TestLogoDoesNotOverlapSupplierText(t *testing.T) {
 	_, l, _ = render(d, Options{})
 	if l.Logo.W != 0 || l.SupplierTextX >= 14 {
 		t.Errorf("no-logo layout %+v", l)
+	}
+}
+
+// Every document names the payment it belongs to, so an order, its invoice and
+// its credit notes are matched by one reference.
+func TestReferenceOnEveryDocument(t *testing.T) {
+	for name, d := range map[string]Document{"invoice": intraB2C(t), "credit note": creditNote(t)} {
+		b, err := Render(d, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := text(t, b)
+		for _, want := range []string{"Reference: pay_9X2KQ7", "Transaction reference: UTR123"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s lacks %q:\n%s", name, want, got)
+			}
+		}
 	}
 }

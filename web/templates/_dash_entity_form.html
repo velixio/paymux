@@ -10,10 +10,11 @@
 <label>Valid from<input class="field" name="lut_from" type="date" value="{{.LUTFrom}}"></label>
 <label>Valid to<input class="field" name="lut_to" type="date" value="{{.LUTTo}}"></label>
 </fieldset>
-<label>Invoice prefix<input class="field" name="invoice_prefix" value="{{.InvoicePrefix}}" maxlength="5"></label>
-<label>Credit note prefix<input class="field" name="credit_note_prefix" value="{{.CreditNotePrefix}}" maxlength="5"></label>
-<label>Number format<input class="field" name="number_format" value="{{.NumberFormat}}" maxlength="40" placeholder="{prefix}/{fy}/{seq:6}"></label>
-<p class="muted">{prefix} is the series prefix, {fy} the fiscal year (2627), {seq:4} the number padded to 4 digits. {prefix}-{seq:4} gives INV-0001. At most 16 characters. Changes apply to documents issued from now on.</p>
+<label>Invoice prefix<input class="field" name="invoice_prefix" value="{{.InvoicePrefix}}" maxlength="8"></label>
+<label>Credit note prefix<input class="field" name="credit_note_prefix" value="{{.CreditNotePrefix}}" maxlength="8"></label>
+<label>Number format<input class="field" name="number_format" value="{{.NumberFormat}}" maxlength="40" placeholder="{prefix}-{yy}-{seq:4}"></label>
+{{if .Sample}}<p>Sample invoice number: <code>{{.Sample}}</code>. Room for {{.Capacity}} documents a year.</p>{{end}}
+<p class="muted">{prefix} is the series prefix and {seq:4} the number padded to 4 digits. For the year use one of {yy} (27, the year the financial year ends), {fy} (2627), {start_year} (2026) or {end_year} (2027). {prefix}-{yy}-{seq:4} with prefix ABC-INV gives ABC-INV-27-0001. At most 16 characters of letters, digits, / and -. Changes apply to documents issued from now on.</p>
 <label>Numbering restarts<select class="field" name="series_reset">
 <option value="fiscal_year"{{if ne .SeriesReset "never"}} selected{{end}}>Every fiscal year (1 April)</option>
 <option value="never"{{if eq .SeriesReset "never"}} selected{{end}}>Never: one running count</option>
