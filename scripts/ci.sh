@@ -108,7 +108,18 @@ s_js_sdk() {
 	bun install --cwd sdk/js --frozen-lockfile
 	bun run --cwd sdk/js typecheck
 	bun run --cwd sdk/js test
+	# Build into an empty directory, so that a committed file which the build no
+	# longer produces counts as a difference too.
+	rm -rf sdk/js/dist
 	bun run --cwd sdk/js build
+	# sdk/js/dist is committed: it must be what the source builds.
+	local drift
+	drift="$(git status --porcelain --untracked-files=all --ignored -- sdk/js/dist)"
+	if [ -n "$drift" ]; then
+		printf '%s\n' "$drift" >&2
+		echo "the committed sdk/js/dist differs from a fresh build: run 'bun run --cwd sdk/js build' and commit sdk/js/dist" >&2
+		exit 1
+	fi
 }
 
 s_apisnap() {

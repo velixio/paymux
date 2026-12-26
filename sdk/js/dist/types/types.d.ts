@@ -116,6 +116,8 @@ export interface Payment {
     livemode: boolean;
     status: PaymentStatus;
     kind: string;
+    subscription_id?: string;
+    provider_payment_id?: string;
     amount: number;
     currency: string;
     amount_received: number;
