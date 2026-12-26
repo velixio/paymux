@@ -78,7 +78,7 @@ var info = connector.Info{
 	ConfigSchema:  json.RawMessage(configSchema),
 	// Two-decimal currencies only; Whop settles in the organisation currency,
 	// so the core records the FX separately.
-	Currencies: []string{"USD", "EUR", "GBP", "CAD", "AUD", "NZD", "SGD", "HKD", "CHF", "SEK", "NOK", "DKK", "PLN",
+	Currencies: []string{"USD", "EUR", "GBP", "CAD", "AUD", "NZD", "SGD", "HKD", "CNY", "CHF", "SEK", "NOK", "DKK", "PLN",
 		"CZK", "BRL", "MXN", "ZAR", "AED", "SAR", "TRY", "THB", "MYR", "PHP", "IDR", "INR", "BDT", "PKR", "NGN", "KES", "EGP"},
 	Methods:          []string{"card", "wallet"},
 	MerchantOfRecord: true,
