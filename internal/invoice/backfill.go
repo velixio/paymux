@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -52,8 +53,8 @@ func (r *BackfillReport) add(row BackfillRow) {
 // errDryRun rolls a dry run's transaction back.
 var errDryRun = errors.New("invoice: dry run")
 
-// Backfill issues the invoices of the live payments paid at or after from that
-// have none, in the order they were paid, each dated by the day it was paid
+// Backfill issues the invoices of the live payments paid in [from, to) that
+// have none (a zero to is no end), in the order they were paid, each dated by the day it was paid
 // (IssuedAt is the capture time of its attempt). It goes through the same
 // issuance path as live issuance, with the same rules: no test mode, no
 // merchant-of-record accounts, no duplicates, one invoice per payment, except
@@ -69,13 +70,16 @@ var errDryRun = errors.New("invoice: dry run")
 // With apply true each payment is issued in a transaction of its own and the
 // run stops at the first error, returning the rows so far; the run is audited
 // as invoice.backfill.
-func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from time.Time, apply bool) (BackfillReport, error) {
+func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time.Time, apply bool) (BackfillReport, error) {
 	var cands []store.PaidPayment
 	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
 		cands, err = store.PaidLivePayments(ctx, q, from)
 		return
 	}); err != nil {
 		return BackfillReport{}, err
+	}
+	if !to.IsZero() {
+		cands = slices.DeleteFunc(cands, func(c store.PaidPayment) bool { return !c.PaidAt.Before(to) })
 	}
 	var rep BackfillReport
 	if !apply {
@@ -108,6 +112,9 @@ func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from time.Tim
 	auditErr := s.db.Write(ctx, func(tx store.Tx) error {
 		after := map[string]string{"from": istDate(from), "issued": strconv.Itoa(rep.Issued), "skipped": strconv.Itoa(rep.Skipped),
 			"exceptions": strconv.Itoa(rep.Exceptions), "complete": strconv.FormatBool(runErr == nil)}
+		if !to.IsZero() {
+			after["before"] = istDate(to)
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: store.DefaultOrgID, Actor: actor, Action: "invoice.backfill", Target: "invoices", After: after})
 	})
 	return rep, errors.Join(runErr, auditErr)

@@ -54,7 +54,7 @@ func (e *env) payAt(at time.Time, cust *core.CustomerInput, providerAccount stri
 
 func (e *env) backfill(from time.Time, apply bool) invoice.BackfillReport {
 	e.t.Helper()
-	rep, err := e.inv.Backfill(ctx, audit.System, from, apply)
+	rep, err := e.inv.Backfill(ctx, audit.System, from, time.Time{}, apply)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestBackfillStopsAtTheFirstError(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		rep, err := e.inv.Backfill(ctx, audit.System, from1, true)
+		rep, err := e.inv.Backfill(ctx, audit.System, from1, time.Time{}, true)
 		if err == nil || !strings.Contains(err.Error(), p2.ID) {
 			t.Fatalf("err = %v", err)
 		}
@@ -453,6 +453,29 @@ func TestBackfillNeverNumbersAnOlderPaymentAfterALaterInvoice(t *testing.T) {
 		})
 		if next != 2 || only(t, e, late.ID).Number != "INV/2627/000001" {
 			t.Errorf("next number = %d", next)
+		}
+	})
+}
+
+// An end date leaves later payments out entirely, so one month can be invoiced
+// without numbering the next. The end is exclusive.
+func TestBackfillStopsBeforeTheEndDate(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		end := time.Date(2026, 11, 1, 0, 0, 0, 0, tax.IST)
+		last := e.payAt(end.Add(-time.Minute), intraB2C, "pa_1")
+		next := e.payAt(end, intraB2C, "pa_1")
+		for _, apply := range []bool{false, true} {
+			rep, err := e.inv.Backfill(ctx, audit.System, from1, end, apply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.Issued != 1 || len(rep.Rows) != 1 || rep.Rows[0].PaymentID != last.ID {
+				t.Errorf("apply=%t: report = %+v", apply, rep)
+			}
+		}
+		if len(e.invoices(last.ID)) != 1 || len(e.invoices(next.ID)) != 0 {
+			t.Error("the end date did not bound the invoices")
 		}
 	})
 }
