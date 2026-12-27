@@ -27,7 +27,7 @@ const (
 	appTaxUsage = `usage: paymux app tax --app SLUG --tax-entity ID|GSTIN [--sac 998315] [--rate 1800] [--inclusive=true]
            [--issue-invoices=true] [--invoice-prefix P] [--credit-note-prefix P]`
 	reportUsage = `usage: paymux report gst --entity ID|GSTIN --month YYYY-MM --out DIR`
-	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--apply]
+	taxUsage    = `usage: paymux tax backfill-invoices --from YYYY-MM-DD [--to YYYY-MM-DD] [--apply]
        paymux tax issue-invoice --payment ID [--country CC] [--apply]
        paymux tax issue-credit-note --refund ID [--apply]
        paymux tax set-next --entity ID|GSTIN --kind invoice|credit_note --next N [--prefix P]
@@ -277,9 +277,10 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	}
 	fs := flag.NewFlagSet("paymux tax backfill-invoices", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var from string
+	var from, to string
 	var apply bool
 	fs.StringVar(&from, "from", "", "backfill payments paid on or after this IST date, YYYY-MM-DD")
+	fs.StringVar(&to, "to", "", "the last IST date to backfill, YYYY-MM-DD (default: no end)")
 	fs.BoolVar(&apply, "apply", false, "issue the invoices (default: a dry run that writes nothing)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -292,6 +293,16 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	if err != nil {
 		return fail(stderr, "tax backfill-invoices", err)
 	}
+	end, err := parseDay(to)
+	if err != nil {
+		return fail(stderr, "tax backfill-invoices", err)
+	}
+	if !end.IsZero() {
+		if end.Before(start) {
+			return fail(stderr, "tax backfill-invoices", fmt.Errorf("%w: --to is before --from", invoice.ErrInvalid))
+		}
+		end = end.AddDate(0, 0, 1) // the whole last day
+	}
 	svc, db, ok := openInvoice(ctx, env, "tax backfill-invoices", stderr)
 	if !ok {
 		return 1
@@ -299,7 +310,7 @@ func runTax(ctx context.Context, args []string, env func(string) (string, bool),
 	defer db.Close()
 	fmt.Fprintln(stdout, "Keep live invoice issuance switched off (paymux app tax --issue-invoices=false) until the backfill has run,")
 	fmt.Fprintln(stdout, "so no invoice is numbered in between; switch it on again afterwards.")
-	rep, err := svc.Backfill(ctx, cliActor, start, apply)
+	rep, err := svc.Backfill(ctx, cliActor, start, end, apply)
 	fmt.Fprintf(stdout, "%-16s %-10s %-12s %-4s %12s  %-18s %s\n", "PAYMENT", "PAID", "SUPPLY", "CUR", "AMOUNT", "NUMBER", "REASON")
 	for _, r := range rep.Rows {
 		fmt.Fprintf(stdout, "%-16s %-10s %-12s %-4s %12s  %-18s %s\n", r.PaymentID, r.PaidAt, r.Supply, r.Currency, r.Amount, r.Number, r.Reason)

@@ -12,6 +12,7 @@ import (
 	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/internal/tax"
 )
 
 // newBankEnv is newEnv with two bank accounts linked to app_1. The clock is
@@ -363,6 +364,36 @@ func TestRegisterShowsTheDayReceived(t *testing.T) {
 			if w, ok := want[r["payment_id"]]; ok && r["received_on"] != w {
 				t.Errorf("%s received_on = %q want %q", r["provider"], r["received_on"], w)
 			}
+		}
+	})
+}
+
+// A transfer typed in weeks later is still money of the day it arrived: the
+// backfill numbers it in that place, with that date.
+func TestBackfillDatesABankTransferByTheDayItArrived(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBankEnv(t, db)
+		e.invoicingOff()
+		start := e.clock()
+		before := e.payAt(time.Date(2026, 10, 14, 6, 0, 0, 0, time.UTC), intraB2C, "pa_1")
+		after := e.payAt(time.Date(2026, 10, 16, 6, 0, 0, 0, time.UTC), intraB2C, "pa_1")
+		e.setNow(start.AddDate(0, 2, 0))
+		bank := e.bankPayment("pa_bank", 11800)
+		if _, err := e.core.MarkBankReceived(ctx, e.receipt(bank, 11800, "UTR123")); err != nil {
+			t.Fatal(err)
+		}
+		if len(e.invoices(bank.ID)) != 0 {
+			t.Fatal("invoiced while issuance is off")
+		}
+		rep, err := e.inv.Backfill(ctx, operator, from1, time.Date(2026, 11, 1, 0, 0, 0, 0, tax.IST), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Rows) != 3 || rep.Rows[0].PaymentID != before.ID || rep.Rows[1].PaymentID != bank.ID || rep.Rows[2].PaymentID != after.ID {
+			t.Fatalf("report = %+v", rep)
+		}
+		if d := only(t, e, bank.ID).IssuedAt.In(tax.IST).Format("2006-01-02"); d != "2026-10-15" {
+			t.Errorf("invoice dated %s", d)
 		}
 	})
 }

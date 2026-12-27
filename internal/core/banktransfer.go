@@ -84,6 +84,16 @@ type BankReceipt struct {
 type bankReceipt struct {
 	actor      audit.Actor
 	receivedOn string
+	at         time.Time // when the money counts as paid
+}
+
+// receivedAt is when money that arrived on day counts as paid: now if that is
+// today, else noon of that day (IST), as a bank statement gives no time.
+func receivedAt(day, now time.Time) time.Time {
+	if noon := day.Add(12 * time.Hour); now.Sub(day) >= 24*time.Hour {
+		return noon.UTC()
+	}
+	return now
 }
 
 // MarkBankReceived records the transfer that pays a bank payment. It settles
@@ -133,7 +143,7 @@ func (s *Service) MarkBankReceived(ctx context.Context, in BankReceipt) (ApplyRe
 		return s.settledReceipt(ctx, a.ID, in, utr)
 	}
 	res, err := s.ApplyAttemptSnapshot(ctx, a.ID, Snapshot{Status: state.AttemptCaptured, Amount: in.Amount, Currency: p.Currency,
-		Method: "bank_transfer", ProviderPaymentID: utr, receipt: &bankReceipt{actor: in.Actor, receivedOn: in.ReceivedOn}})
+		Method: "bank_transfer", ProviderPaymentID: utr, receipt: &bankReceipt{actor: in.Actor, receivedOn: in.ReceivedOn, at: receivedAt(day, s.nowUTC())}})
 	if err != nil {
 		return ApplyResult{}, err
 	}

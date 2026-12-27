@@ -96,6 +96,8 @@ func TestTaxCommandsRejectBadInput(t *testing.T) {
 		{"report usage", []string{"report", "gst"}, 2, "usage"},
 		{"backfill usage", []string{"tax", "backfill-invoices"}, 2, "usage"},
 		{"backfill bad date", []string{"tax", "backfill-invoices", "--from", "1/10/2026"}, 2, "YYYY-MM-DD"},
+		{"backfill bad end", []string{"tax", "backfill-invoices", "--from", "2026-10-01", "--to", "31/10/2026"}, 2, "YYYY-MM-DD"},
+		{"backfill end before start", []string{"tax", "backfill-invoices", "--from", "2026-10-02", "--to", "2026-10-01"}, 2, "before"},
 		{"issue-invoice usage", []string{"tax", "issue-invoice"}, 2, "usage"},
 		{"issue-invoice unknown payment", []string{"tax", "issue-invoice", "--payment", "pay_nope"}, 2, "no payment"},
 		{"issue-invoice bad country", []string{"tax", "issue-invoice", "--payment", "pay_nope", "--country", "USA"}, 2, "two-letter"},
