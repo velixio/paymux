@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/velixio/paymux/internal/audit"
@@ -23,7 +24,7 @@ type BackfillRow struct {
 	Number    string // the invoice number, empty when none was issued
 	// Reason is empty for a newly issued invoice (or fx_pending when it was
 	// issued without its exchange rate). Otherwise: already_invoiced,
-	// merchant_of_record (skipped); no_country, after_series (exceptions).
+	// merchant_of_record, left_out (skipped); no_country, after_series (exceptions).
 	Reason string
 }
 
@@ -50,6 +51,9 @@ func (r *BackfillReport) add(row BackfillRow) {
 	}
 }
 
+// reasonLeftOut marks a payment the operator told the backfill to skip.
+const reasonLeftOut = "left_out"
+
 // errDryRun rolls a dry run's transaction back.
 var errDryRun = errors.New("invoice: dry run")
 
@@ -70,7 +74,11 @@ var errDryRun = errors.New("invoice: dry run")
 // With apply true each payment is issued in a transaction of its own and the
 // run stops at the first error, returning the rows so far; the run is audited
 // as invoice.backfill.
-func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time.Time, apply bool) (BackfillReport, error) {
+//
+// The payments in skip get no invoice and take no number: the operator's own
+// tests, say. One that is not among the payments to backfill is refused before
+// anything is issued, as it is likely mistyped.
+func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time.Time, apply bool, skip ...string) (BackfillReport, error) {
 	var cands []store.PaidPayment
 	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
 		cands, err = store.PaidLivePayments(ctx, q, from)
@@ -81,11 +89,19 @@ func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time
 	if !to.IsZero() {
 		cands = slices.DeleteFunc(cands, func(c store.PaidPayment) bool { return !c.PaidAt.Before(to) })
 	}
+	for _, id := range skip {
+		if !slices.ContainsFunc(cands, func(c store.PaidPayment) bool { return c.PaymentID == id }) {
+			return BackfillReport{}, invalid("payment %q to skip is not a paid payment in this backfill", id)
+		}
+	}
+	one := func(tx store.Tx, c store.PaidPayment) (BackfillRow, error) {
+		return s.backfillOne(ctx, tx, c, slices.Contains(skip, c.PaymentID))
+	}
 	var rep BackfillReport
 	if !apply {
 		err := s.db.Write(ctx, func(tx store.Tx) error {
 			for _, c := range cands {
-				row, err := s.backfillOne(ctx, tx, c)
+				row, err := one(tx, c)
 				if err != nil {
 					return err
 				}
@@ -102,7 +118,7 @@ func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time
 	for _, c := range cands {
 		var row BackfillRow
 		if runErr = s.db.Write(ctx, func(tx store.Tx) (err error) {
-			row, err = s.backfillOne(ctx, tx, c)
+			row, err = one(tx, c)
 			return
 		}); runErr != nil {
 			break
@@ -115,13 +131,16 @@ func (s *Service) Backfill(ctx context.Context, actor audit.Actor, from, to time
 		if !to.IsZero() {
 			after["before"] = istDate(to)
 		}
+		if len(skip) > 0 {
+			after["left_out"] = strings.Join(skip, ",")
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: store.DefaultOrgID, Actor: actor, Action: "invoice.backfill", Target: "invoices", After: after})
 	})
 	return rep, errors.Join(runErr, auditErr)
 }
 
-// backfillOne handles one payment inside tx.
-func (s *Service) backfillOne(ctx context.Context, tx store.Tx, c store.PaidPayment) (BackfillRow, error) {
+// backfillOne handles one payment inside tx; with skip it only reports it.
+func (s *Service) backfillOne(ctx context.Context, tx store.Tx, c store.PaidPayment, skip bool) (BackfillRow, error) {
 	fail := func(err error) (BackfillRow, error) {
 		return BackfillRow{}, fmt.Errorf("invoice backfill: payment %s: %w", c.PaymentID, err)
 	}
@@ -142,6 +161,10 @@ func (s *Service) backfillOne(ctx context.Context, tx store.Tx, c store.PaidPaym
 	}
 	cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
 	row := BackfillRow{PaymentID: p.ID, PaidAt: istDate(c.PaidAt), Currency: cur, Amount: minorStr(p.AmountReceived, cur)}
+	if skip {
+		row.Reason = reasonLeftOut
+		return row, nil
+	}
 	inv, reason, err := s.issueForPayment(ctx, tx, p, a, cust, c.PaidAt.UTC(), true)
 	if err != nil {
 		return fail(err)
