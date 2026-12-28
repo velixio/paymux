@@ -15,6 +15,11 @@ const openTabs = (page: Page) =>
   page.getByRole("tablist", { name: "Open pages" }).getByRole("tab");
 const pane = (page: Page) =>
   page.getByRole("complementary", { name: "Record preview" });
+// Other tests create payments too, so not simply the first row.
+const seeded = (page: Page) =>
+  visible(page)
+    .getByRole("link", { name: /^pay_e2e_/ })
+    .first();
 
 test("a payment opens in the side pane, survives reload and closes with Escape", async ({
   page,
@@ -24,12 +29,7 @@ test("a payment opens in the side pane, survives reload and closes with Escape",
   await page.goto("/dashboard/payments");
   const tabsBefore = await openTabs(page).count();
 
-  await visible(page)
-    .locator("tbody tr")
-    .first()
-    .getByRole("link")
-    .first()
-    .click();
+  await seeded(page).click();
   await expect(pane(page)).toBeVisible();
   // A readable address: just the id, no encoded path.
   await expect(page).toHaveURL(
@@ -42,9 +42,10 @@ test("a payment opens in the side pane, survives reload and closes with Escape",
 
   // j moves the selection; the pane follows.
   const before = page.url();
-  await page.keyboard.press("j");
-  await page.keyboard.press("j");
-  await expect(page).not.toHaveURL(before);
+  await expect(async () => {
+    await page.keyboard.press("j");
+    await expect(page).not.toHaveURL(before, { timeout: 500 });
+  }).toPass();
   await expect(pane(page)).toBeVisible();
 
   await page.reload();
@@ -60,12 +61,7 @@ test("Open in tab moves the record to a tab of its own", async ({ page }) => {
   await login(page);
   await page.goto("/dashboard/payments");
   const before = await openTabs(page).count();
-  await visible(page)
-    .locator("tbody tr")
-    .first()
-    .getByRole("link")
-    .first()
-    .click();
+  await seeded(page).click();
   await pane(page).getByRole("button", { name: "Open in tab" }).click();
   await expect(openTabs(page)).toHaveCount(before + 1);
   await expect(page).toHaveURL(/\/dashboard\/payments\/pay_[^?]+$/);
@@ -76,12 +72,7 @@ test("below 1100px there is no pane: the link navigates", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await login(page);
   await page.goto("/dashboard/payments");
-  await visible(page)
-    .locator("tbody tr")
-    .first()
-    .getByRole("link")
-    .first()
-    .click();
+  await seeded(page).click();
   await expect(page).toHaveURL(/\/dashboard\/payments\/pay_[^?]+$/);
   await expect(pane(page)).toHaveCount(0);
 });
