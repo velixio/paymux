@@ -409,7 +409,7 @@ func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.I
 	if inv.IRN != "" {
 		d.EInvoice = &render.EInvoiceInfo{IRN: inv.IRN, AckNo: inv.AckNo, AckDate: inv.AckDate, QR: inv.SignedQR}
 	}
-	if d.OwnCurrency = own; own {
+	if d.OwnCurrency = own; own && inv.DueOn != "" {
 		if d.Due, err = due(inv); err != nil {
 			return docParts{}, err
 		}

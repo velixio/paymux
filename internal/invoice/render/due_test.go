@@ -50,3 +50,16 @@ func TestUnpaidInvoiceInOtherAmounts(t *testing.T) {
 	in.Due = unpaidExport(t).Due
 	wantAll(t, text(t, mustRender(t, in)), "Amount due: ₹", "Total in words")
 }
+
+// A paid sale to a buyer abroad is in the currency they paid, with no rupees.
+func TestPaidExportIsInItsOwnCurrency(t *testing.T) {
+	d := unpaidExport(t)
+	d.Due, d.PaymentMethod, d.FXRate = nil, "card", "94.3996"
+	got := text(t, mustRender(t, d))
+	wantAll(t, got, "TAX INVOICE", "USD 7,700.00", "Payment method: card", "LUT No")
+	for _, not := range []string{"₹", "INR", "Rupees", "Amount due", "Due Date"} {
+		if strings.Contains(got, not) {
+			t.Errorf("prints %q", not)
+		}
+	}
+}

@@ -17,8 +17,9 @@ import (
 // them; old versions must keep rendering identically.
 const Version1 = "v1"
 
-// Version2 is an invoice issued before it is paid, and its credit notes: the
-// amounts are in the invoice's own currency, and Due says how to pay.
+// Version2 is an invoice to a buyer abroad who pays in a foreign currency, or
+// one issued before it is paid, and their credit notes: the amounts are in the
+// invoice's own currency, and Due, when set, says how to pay.
 const Version2 = "v2"
 
 // Due is what an unpaid invoice asks of the client.

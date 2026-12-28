@@ -327,3 +327,33 @@ func TestGaplessUnder20ConcurrentIssuers(t *testing.T) {
 		}
 	})
 }
+
+// A sale to a buyer abroad is printed in the currency they paid. With no tax on
+// it no rupee rate is needed, so the PDF does not wait for one; with IGST it does.
+func TestExportsKeepTheirOwnCurrency(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		p, _ := e.pay(5000, "USD", usBuyer, "pa_1")
+		home, _ := e.pay(118000, "INR", noState, "pa_1")
+		e.runJobs()
+		if inv := only(t, e, p.ID); inv.TemplateVersion != "v2" || inv.PDFBlobID == "" || !inv.HasFlag("fx_pending") {
+			t.Errorf("export: template %s, pdf %q, flags %v", inv.TemplateVersion, inv.PDFBlobID, inv.Flags)
+		}
+		if inv := only(t, e, home.ID); inv.TemplateVersion != "v1" || inv.PDFBlobID == "" {
+			t.Errorf("domestic: template %s, pdf %q", inv.TemplateVersion, inv.PDFBlobID)
+		}
+	})
+}
+
+func TestExportWithIGSTWaitsForTheRate(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db, func(en *store.TaxEntity, _ *store.AppTaxProfile) {
+			en.LUTValidTo = time.Date(2026, 9, 30, 0, 0, 0, 0, tax.IST)
+		})
+		p, _ := e.pay(5000, "USD", usBuyer, "pa_1")
+		e.runJobs()
+		if inv := only(t, e, p.ID); inv.TemplateVersion != "v2" || inv.PDFBlobID != "" {
+			t.Errorf("template %s, pdf %q", inv.TemplateVersion, inv.PDFBlobID)
+		}
+	})
+}
