@@ -1,6 +1,7 @@
 package invoice_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -476,6 +477,34 @@ func TestBackfillStopsBeforeTheEndDate(t *testing.T) {
 		}
 		if len(e.invoices(last.ID)) != 1 || len(e.invoices(next.ID)) != 0 {
 			t.Error("the end date did not bound the invoices")
+		}
+	})
+}
+
+// The operator's own test payments get no invoice and leave no gap.
+func TestBackfillLeavesOutPayments(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newBackfillEnv(t, db)
+		day := func(d int) time.Time { return time.Date(2026, 10, d, 6, 0, 0, 0, time.UTC) }
+		e.payAt(day(5), intraB2C, "pa_1")
+		test := e.payAt(day(6), intraB2C, "pa_1")
+		e.payAt(day(7), intraB2C, "pa_1")
+		e.setNow(day(20))
+		for _, apply := range []bool{false, true} {
+			if _, err := e.inv.Backfill(ctx, audit.System, day(1), time.Time{}, apply, test.ID, "mistyped"); !errors.Is(err, invoice.ErrInvalid) {
+				t.Fatalf("unknown payment: %v", err)
+			}
+			if n := e.countInvoices(); n != 0 {
+				t.Fatalf("%d invoices after a refused run", n)
+			}
+		}
+		rep, err := e.inv.Backfill(ctx, audit.System, day(1), time.Time{}, true, test.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Issued != 2 || rep.Skipped != 1 || rep.Rows[1].Reason != "left_out" || rep.Rows[1].Number != "" ||
+			!strings.HasSuffix(rep.Rows[0].Number, "1") || !strings.HasSuffix(rep.Rows[2].Number, "2") {
+			t.Errorf("report %+v", rep)
 		}
 	})
 }
