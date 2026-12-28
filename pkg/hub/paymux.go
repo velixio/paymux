@@ -24,6 +24,7 @@ import (
 	"github.com/velixio/paymux/internal/apidocs"
 	"github.com/velixio/paymux/internal/checkout"
 	"github.com/velixio/paymux/internal/clientip"
+	"github.com/velixio/paymux/internal/clients"
 	"github.com/velixio/paymux/internal/config"
 	"github.com/velixio/paymux/internal/connectors"
 	"github.com/velixio/paymux/internal/core"
@@ -303,8 +304,10 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	// GST invoicing: documents are issued by hooks inside the transaction in
 	// which a payment or refund succeeds.
+	_, noMail := mailer.(notify.NoopMailer)
+	senders := &clients.Senders{DB: db, Box: box, Default: mailer, HasDefault: !noMail, AllowPrivate: a.cfg.AllowPrivateWebhooks}
 	inv := invoice.New(invoice.Options{DB: db, Box: box, Settings: set, Jobs: q, Emitter: emitter, Mailer: mailer,
-		BaseURL: customerURL})
+		BaseURL: customerURL, Senders: senders})
 	inv.RegisterJobs(q)
 	// Ops alerts (PAYMUX_OPS_EMAILS and PAYMUX_OPS_WEBHOOK_URL) go through one
 	// rate-limited sender shared by every component that raises them.
@@ -333,7 +336,12 @@ func (a *App) Start(ctx context.Context) error {
 		return links.OnPaymentSucceeded(ctx, tx, p, at)
 	}
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: emitter, Router: rt, Alerts: alerts,
-		OnPaymentSucceeded: onPaymentSucceeded, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: ipLookup(a.cfg)})
+		OnPaymentSucceeded: onPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: ipLookup(a.cfg)})
+	inv.SetPayPage(svc.OpenPayPage)
+	clientSvc := clients.New(clients.Options{DB: db, Core: svc, Invoice: inv, Senders: senders, Alerts: alerts})
+	if err := clientSvc.RegisterJobs(q); err != nil {
+		return err
+	}
 	links = paylinks.New(paylinks.Options{DB: db, Core: svc, Emitter: emitter, Settings: set, BaseURL: customerURL})
 	disp := disputes.New(disputes.Options{DB: db, Settings: set, Emitter: emitter, Alerts: alerts, Credit: inv, Conns: conns, Core: svc,
 		Logger: a.log, CutoffErr: invoice.ErrCreditNoteCutoff})
@@ -496,6 +504,7 @@ func (a *App) Start(ctx context.Context) error {
 		pay.Register(paypage.StdMux(m))
 		m.Handle("POST "+web.CSPReportPath, cspReports)
 		m.HandleFunc("GET /i/{id}", inv.ServeHosted)
+		m.HandleFunc("POST /i/{id}/pay", inv.ServePay)
 		m.HandleFunc("GET /l/{slug}", linkPages.Show)
 		m.HandleFunc("POST /l/{slug}", linkPages.Submit)
 		m.HandleFunc("GET /s/{id}", subs.ServeHosted)
@@ -554,7 +563,7 @@ func (a *App) Start(ctx context.Context) error {
 	dash, err := dashboard.New(dashboard.Options{Geo: geo, OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, APIReference: apiDocs.Groups(), DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
 		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
-		Subscriptions: subs, PaymentLinks: links, Alerts: alertCenter, Location: a.cfg.Location,
+		Subscriptions: subs, PaymentLinks: links, Clients: clientSvc, Alerts: alertCenter, Location: a.cfg.Location,
 		OIDC: a.oidcClient(), OIDCAllowedDomains: a.cfg.OIDCAllowedDomains, OIDCDefaultRole: a.cfg.OIDCDefaultRole})
 	if err != nil {
 		return err
@@ -564,6 +573,7 @@ func (a *App) Start(ctx context.Context) error {
 	subs.SetPages(renderer)
 	subs.SetTemplates(overlay)
 	srv.HandleFunc("GET /i/{id}", inv.ServeHosted)
+	srv.HandleFunc("POST /i/{id}/pay", inv.ServePay)
 	srv.HandleFunc("GET /l/{slug}", linkPages.Show)
 	srv.HandleFunc("POST /l/{slug}", linkPages.Submit)
 	srv.HandleFunc("GET /s/{id}", subs.ServeHosted)

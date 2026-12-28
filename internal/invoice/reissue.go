@@ -97,7 +97,7 @@ func (s *Service) ReissueInvoice(ctx context.Context, actor audit.Actor, invoice
 		if err != nil {
 			return err
 		}
-		ni, err := s.issue(ctx, tx, p, a, c, prof, now, []string{FlagReissued})
+		ni, err := s.issue(ctx, tx, p, a, c, prof, now, []string{FlagReissued}, upFrontOf(inv, p))
 		if err != nil {
 			return err
 		}

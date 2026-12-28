@@ -211,7 +211,10 @@ func TestSetNextNumber(t *testing.T) {
 			aud, err = store.ListAudit(ctx, q, store.DefaultOrgID, "tax_series.next_number", 10)
 			return
 		})
-		if len(aud) != 2 || !strings.Contains(aud[0].Before, "600") || !strings.Contains(aud[0].After, `"next_number":6`) {
+		// Both rows can carry the same millisecond, so their order is not checked.
+		if len(aud) != 2 || !slices.ContainsFunc(aud, func(a store.AuditRow) bool {
+			return strings.Contains(a.Before, `"next_number":600,`) && strings.Contains(a.After, `"next_number":6,`)
+		}) {
 			t.Errorf("audit = %+v", aud)
 		}
 	})

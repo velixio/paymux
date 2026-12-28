@@ -646,7 +646,7 @@ func (d *Dashboard) brandingSave(w http.ResponseWriter, r *http.Request, s *sess
 	name := strings.TrimSpace(r.PostForm.Get("display_name"))
 	accent := strings.TrimSpace(r.PostForm.Get("accent"))
 	ret := strings.TrimSpace(r.PostForm.Get("return_url"))
-	currencies := upperList(r.PostForm.Get("accepted_currencies"))
+	currencies := upperList(strings.Join(r.PostForm["accepted_currencies"], ","))
 	for _, currency := range currencies {
 		if !currencyRE.MatchString(currency) {
 			reject("Accepted currencies must be 3-letter ISO codes such as INR, USD or EUR.")

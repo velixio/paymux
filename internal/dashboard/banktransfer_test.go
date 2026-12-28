@@ -3,16 +3,15 @@ package dashboard
 import (
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
 	_ "github.com/velixio/paymux/connectors/bank"
+	"github.com/velixio/paymux/internal/audit"
+	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
 )
-
-const bankNew = "/dashboard/payments/bank-transfer"
 
 // bankAccount adds a live bank account linked to the apps.
 func (e *env) bankAccount(id string, apps ...store.App) {
@@ -34,20 +33,17 @@ func (e *env) bankAccount(id string, apps ...store.App) {
 	}
 }
 
-func bankForm(app store.App, tok string) url.Values {
-	return url.Values{"account": {app.ID + "|pa_bank"}, "name": {"Asha Rao"}, "email": {"asha@example.com"}, "country": {"IN"}, "state_code": {"27"},
-		"amount": {"1,180.00"}, "currency": {"INR"}, "order_ref": {"PO-7"}, "description": {"Annual plan"}, "csrf": {tok}}
-}
-
-// createBank creates a waiting bank payment through the form and returns its id.
-func (e *env) createBank(c *http.Client, app store.App) string {
+// createBank creates a waiting bank payment that has no invoice yet, as earlier
+// versions recorded them, and returns its id.
+func (e *env) createBank(app store.App) string {
 	e.t.Helper()
-	r, body := e.post(c, bankNew, bankForm(app, csrfOf(e.t, e.pageOK(c, bankNew))))
-	id, ok := strings.CutPrefix(r.Header.Get("Location"), "/dashboard/payments/")
-	if r.StatusCode != 303 || !ok {
-		e.t.Fatalf("create: %d %s\n%s", r.StatusCode, r.Header.Get("Location"), body)
+	p, err := e.core.CreateBankPayment(ctx, core.BankPaymentInput{Scope: core.Scope{AppID: app.ID, Mode: "live"}, Actor: audit.Actor{Type: audit.ActorUser, ID: "usr_test"},
+		ProviderAccountID: "pa_bank", Amount: 118000, Currency: "INR", OrderRef: "PO-7", Description: "Annual plan", Country: "IN",
+		Customer: &core.CustomerInput{Name: "Asha Rao", Email: "asha@example.com", Billing: store.Billing{Country: "IN", StateCode: "27"}}})
+	if err != nil {
+		e.t.Fatal(err)
 	}
-	return id
+	return p.ID
 }
 
 func (e *env) istToday() string {
@@ -60,9 +56,12 @@ func TestBankTransferEndToEnd(t *testing.T) {
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.bankAccount("pa_bank", app)
 		op := e.roleClient("operator")
-		has(t, e.pageOK(op, "/dashboard/payments"), `href="`+bankNew+`"`)
+		// A bank transfer starts from an invoice; there is no form of its own.
+		if r, _ := e.get(op, "/dashboard/payments/bank-transfer"); r.StatusCode != 404 {
+			t.Errorf("the old form: %d", r.StatusCode)
+		}
 
-		id := e.createBank(op, app)
+		id := e.createBank(app)
 		page := "/dashboard/payments/" + id
 		body := e.pageOK(op, page)
 		tok := csrfOf(t, body)
@@ -109,7 +108,7 @@ func TestBankTransferUTRAlreadyRecorded(t *testing.T) {
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.bankAccount("pa_bank", app)
 		op := e.roleClient("operator")
-		one, two := e.createBank(op, app), e.createBank(op, app)
+		one, two := e.createBank(app), e.createBank(app)
 		tok := csrfOf(t, e.pageOK(op, "/dashboard/payments/"+two))
 		form := url.Values{"received_amount": {"1180.00"}, "received_on": {"2027-01-02"}, "received_utr": {"UTR123"}, "csrf": {tok}}
 		if r, body := e.post(op, "/dashboard/payments/"+one+"/bank-received", form); r.StatusCode != 303 {
@@ -138,7 +137,7 @@ func TestBankTransferCancel(t *testing.T) {
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.bankAccount("pa_bank", app)
 		op := e.roleClient("operator")
-		id := e.createBank(op, app)
+		id := e.createBank(app)
 		page := "/dashboard/payments/" + id
 		body := e.pageOK(op, page)
 		tok := csrfOf(t, body)
@@ -166,45 +165,13 @@ func TestBankTransferCancel(t *testing.T) {
 	})
 }
 
-func TestBankTransferFormChecksTheBuyer(t *testing.T) {
-	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db)
-		app, _ := e.taxApp("alpha", supplierGSTIN)
-		e.bankAccount("pa_bank", app)
-		op := e.roleClient("operator")
-		tok := csrfOf(t, e.pageOK(op, bankNew))
-		payments := e.count("SELECT COUNT(*) FROM payments")
-		for name, set := range map[string][2]string{
-			"no name":       {"name", ""},
-			"no state":      {"state_code", ""},
-			"bad GSTIN":     {"gstin", "27ABC"},
-			"no address":    {"amount", "50000"}, // Rs 50,000 and up needs the buyer's address
-			"zero":          {"amount", "0"},
-			"bad currency":  {"currency", "XXQ"},
-			"unknown state": {"state_code", "00"},
-		} {
-			f := bankForm(app, tok)
-			f.Set(set[0], set[1])
-			r, body := e.post(op, bankNew, f)
-			if r.StatusCode != 400 {
-				t.Errorf("%s: %d", name, r.StatusCode)
-				continue
-			}
-			has(t, body, `role="alert"`, `value="PO-7"`, `value="Annual plan"`)
-		}
-		if n := e.count("SELECT COUNT(*) FROM payments"); n != payments {
-			t.Errorf("%d payments created", n-payments)
-		}
-	})
-}
-
 func TestBankTransferPermissions(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		other, _ := e.taxApp("beta", supplierGSTIN)
 		e.bankAccount("pa_bank", app, other)
-		id := e.createBank(e.roleClient("operator"), app)
+		id := e.createBank(app)
 		page := "/dashboard/payments/" + id
 		received := url.Values{"received_amount": {"1180.00"}, "received_on": {"2027-01-02"}, "received_utr": {"UTR123"}}
 		refund := url.Values{"refund_amount": {"1"}, "refund_utr": {"R1"}}
@@ -212,14 +179,9 @@ func TestBankTransferPermissions(t *testing.T) {
 		viewer := e.roleClient("viewer")
 		body := e.pageOK(viewer, page)
 		lacks(t, body, "bank-received", "bank-refund")
-		lacks(t, e.pageOK(viewer, "/dashboard/payments"), bankNew)
 		tok := csrfOf(t, body)
-		if r, _ := e.get(viewer, bankNew); r.StatusCode != 403 {
-			t.Errorf("viewer form: %d", r.StatusCode)
-		}
 		scoped := e.scopedTo("scoped@example.com", "operator", other.ID)
-		stok := csrfOf(t, e.pageOK(scoped, bankNew))
-		lacks(t, e.pageOK(scoped, bankNew), app.ID)
+		stok := csrfOf(t, e.pageOK(scoped, "/dashboard/payments"))
 		payments := e.count("SELECT COUNT(*) FROM payments")
 		for _, c := range []struct {
 			who  *http.Client
@@ -228,8 +190,8 @@ func TestBankTransferPermissions(t *testing.T) {
 			form url.Values
 			want int
 		}{
-			{viewer, tok, bankNew, bankForm(app, tok), 403}, {viewer, tok, page + "/bank-received", received, 403}, {viewer, tok, page + "/bank-refund", refund, 403},
-			{scoped, stok, bankNew, bankForm(app, stok), 404}, {scoped, stok, page + "/bank-received", received, 404}, {scoped, stok, page + "/bank-refund", refund, 404},
+			{viewer, tok, page + "/bank-received", received, 403}, {viewer, tok, page + "/bank-refund", refund, 403},
+			{scoped, stok, page + "/bank-received", received, 404}, {scoped, stok, page + "/bank-refund", refund, 404},
 		} {
 			c.form.Set("csrf", c.tok)
 			if r, _ := e.post(c.who, c.path, c.form); r.StatusCode != c.want {
@@ -255,8 +217,6 @@ func TestBankTransferFormsOnlyOnBankPayments(t *testing.T) {
 			"received_utr": {"U1"}, "csrf": {csrfOf(t, body)}}); r.StatusCode != 400 {
 			t.Errorf("a card payment marked received: %d", r.StatusCode)
 		}
-		// Without a bank account the page says what to do.
-		has(t, e.pageOK(op, bankNew), "No bank account yet")
 	})
 }
 

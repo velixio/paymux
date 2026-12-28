@@ -1,0 +1,36 @@
+{{define "title"}}Email senders - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>Email senders</h1>
+<p class="muted">The addresses invoices are emailed from. Give each app its own, so a customer hears from the product they bought.</p>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Clients}}
+{{if not .Default}}<p class="notice" role="status">The server has no mail settings of its own. An app without a sender here cannot email its invoices.</p>{{end}}
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>From</th><th>Server</th><th>User name</th><th>Apps</th><th></th></tr></thead>
+<tbody>{{range .Senders}}<tr><td>{{.From}}</td><td>{{.Host}}</td><td>{{.Username}}</td><td>{{.Apps}}</td><td>{{if $.Clients.CanEdit}}<a href="/dashboard/email-senders?edit={{.ID}}">Edit</a> <form method="post" action="/dashboard/email-senders/{{.ID}}/test" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="linkbtn" type="submit">Send me a test</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No senders yet.</td></tr>{{end}}</tbody>
+</table></div>
+{{if and .CanEdit .Senders}}<h3>Which app uses which</h3>
+{{range .SenderApps}}{{$app := .}}<form method="post" action="/dashboard/email-senders/apps" class="filters">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="app" value="{{.ID}}">
+<label>{{.Name}} <select name="sender"><option value="">{{if $.Clients.Default}}The server's own{{else}}None{{end}}</option>{{range $.Clients.Senders}}<option value="{{.ID}}"{{if eq .ID $app.Sender}} selected{{end}}>{{.From}}</option>{{end}}</select></label>
+<button class="btn small" type="submit">Save</button>
+</form>{{end}}{{end}}
+{{if .CanEdit}}<h3>{{if .S.ID}}Edit the sender{{else}}Add a sender{{end}}</h3>
+<form method="post" action="/dashboard/email-senders" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.S.ID}}">
+<label>From
+<input class="field" name="from" value="{{.S.From}}" placeholder="Accounts &lt;accounts@example.com&gt;" required autocomplete="off"></label>
+<label>SMTP server
+<input class="field" name="host" value="{{.S.Host}}" placeholder="smtp.example.com" required autocomplete="off"></label>
+<label>Port (STARTTLS)
+<input class="field" name="port" type="number" min="1" max="65535" value="{{.S.Port}}" required></label>
+<label>User name
+<input class="field" name="username" value="{{.S.Username}}" autocomplete="off"></label>
+<label>Password{{if .S.ID}} (leave empty to keep the stored one){{end}}
+<input class="field" name="password" type="password" autocomplete="new-password"></label>
+<button class="btn" type="submit">{{if .S.ID}}Save{{else}}Add the sender{{end}}</button>
+</form>{{end}}{{end}}
+{{template "dash_close" .}}{{end}}

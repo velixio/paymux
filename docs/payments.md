@@ -100,16 +100,35 @@ allowances on the storefront.
 
 Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links` or the dashboard. The API reference defines the exact shape and limits.
 
-## Record a bank transfer
+## Invoice a customer before they pay
 
-For a buyer who pays straight into your bank account, outside every provider.
+Some customers need the tax invoice before their bank sends the money. For an app that issues GST invoices:
 
-1. Once: under **Providers**, add an account with the connector **Bank transfer** (account holder, bank and the last four digits; no credentials) and link it to the app. Paymux never routes a checkout or a subscription to it.
-2. **Payments > Record bank transfer**: choose the app and bank account, the total the buyer sends (GST included, also when the app's prices exclude it), and the buyer's details. The payment gets its ID now. That ID is the reference to give the buyer; it is printed on every document. No invoice is issued yet, and the payment waits up to 90 days.
-3. When the money arrives, open the payment, enter the date, the amount and the UTR, and choose **Mark received**. The payment succeeds, your app gets `payment.succeeded`, and the invoice is issued with the next number of the same series as every other payment. The invoice is dated the day you record the money; the payment itself counts from the day the money arrived, in reports and in the accountant register (`received_on`). While the app's invoice issuance is off, no invoice is issued then, and the [invoice backfill](runbook.md) later dates it by the day the money arrived.
-4. To refund, send the money back from your bank first, then choose **Record refund** with its UTR. The credit note is issued then.
+1. Once: under **Providers**, add a **Bank transfer** account for each bank account, with the full account number or IBAN, and link it to the app. The details are encrypted and are printed on the invoices that use the account.
+2. **Customers > New customer**: name, email, billing address, GSTIN if any, the bank account they pay into and their days to pay. **Also offer Pay online** adds a button to the invoice's page that takes the app's own providers, never a merchant of record, which would invoice the buyer itself.
+3. **Invoices > New invoice**: choose the customer, then the amount (GST included), currency and description. The invoice takes the next number of the series, is dated today and is emailed with its PDF.
+4. When the money arrives, open the payment and choose **Mark received**. No second invoice is issued. To undo an unpaid invoice choose **Cancel this payment**: a full credit note is issued.
 
-A UTR can be recorded once per bank account, as a payment or as a refund. If one transfer refunded several payments, add a suffix to tell them apart (`UTR123-1`, `UTR123-2`). An amount other than the payment's is refused and nothing is recorded: correct a slip, or choose **Cancel this payment** and create one for what arrived. If the buyer deducted TDS, ask your accountant first, because an invoice for the smaller amount is not the same thing. The refund API refuses bank transfers, because Paymux cannot send the money.
+A **monthly invoice** on the customer's page is issued and emailed by itself on the day you choose (1 to 28), from 9:00 IST. `{month}` in the description becomes the month. If one cannot be issued an alert is raised and it is tried again every hour; it is then dated the day it goes out. Months missed while it was paused are not issued.
+
+An invoice number and date never go backwards. Issue the invoices of past months ([backfill](runbook.md)) before the first of these.
+
+**Email senders** holds the SMTP account each app's invoices are sent from (STARTTLS, usually port 587). An app without one uses the server's `PAYMUX_SMTP_*` settings; with neither, the invoice is issued, marked not sent and an alert is raised.
+
+## Payout vouchers
+
+**Payout vouchers** records money received from a payment provider, for sales already invoiced to the buyers. The PDF is headed "PAYOUT RECEIVED VOUCHER - Not a tax invoice". It has its own numbers (`PRV-27-0001`), charges no GST and is in no GST report. The invoices it covers must exist first. Ask your accountant before relying on it.
+
+## Receive a bank transfer
+
+Every bank transfer starts from an [invoice](#invoice-a-customer-before-they-pay), so the app must issue GST invoices. Paymux never routes a checkout or a subscription to a bank account.
+
+1. When the money arrives, open the invoice's payment, enter the date, the amount and the UTR, and choose **Mark received**. The payment succeeds and your app gets `payment.succeeded`. It counts from the day the money arrived, in reports and in the accountant register (`received_on`).
+2. To refund, send the money back from your bank first, then choose **Record refund** with its UTR. The credit note is issued then.
+
+A UTR can be recorded once per bank account, as a payment or as a refund. If one transfer refunded several payments, add a suffix to tell them apart (`UTR123-1`, `UTR123-2`). An amount other than the payment's is refused and nothing is recorded: correct a slip, or choose **Cancel this payment** and issue a new invoice for what arrived. If the buyer deducted TDS, ask your accountant first, because an invoice for the smaller amount is not the same thing. The refund API refuses bank transfers, because Paymux cannot send the money.
+
+A bank payment recorded without an invoice by an earlier version is invoiced when you mark it received. If the app's invoice issuance is off then, the [invoice backfill](runbook.md) later dates it by the day the money arrived.
 
 ## Cancel an unpaid payment
 

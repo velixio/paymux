@@ -21,6 +21,7 @@ import (
 
 	"github.com/velixio/paymux/internal/alertcenter"
 	"github.com/velixio/paymux/internal/auth"
+	"github.com/velixio/paymux/internal/clients"
 	"github.com/velixio/paymux/internal/connectors"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/disputes"
@@ -105,13 +106,18 @@ func newEnv(t *testing.T, db *store.DB, opts ...envOpt) *env {
 	out.Register()
 	core.RegisterJobs(q)
 	rec := &recMailer{}
+	senders := &clients.Senders{DB: db, Box: box, Default: rec, HasDefault: true, New: func(c notify.SMTPConfig) notify.Mailer {
+		return fromMailer{rec, c.From}
+	}}
 	inv := invoice.New(invoice.Options{DB: db, Box: box, Settings: set, Jobs: q, Emitter: out, Mailer: rec, BaseURL: "https://pay.example.com", Now: clk.Now,
-		IsMerchantOfRecord: func(string) bool { return false }})
+		IsMerchantOfRecord: func(string) bool { return false }, Senders: senders})
 	inv.RegisterJobs(q)
 	conns := connectors.New(connectors.Options{DB: db, Box: box, BaseURL: base, Now: clk.Now})
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: out, Now: clk.Now,
-		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnRefundSucceeded: inv.OnRefundSucceeded})
+		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded})
 	alertCenter := alertcenter.New(db, clk.Now)
+	inv.SetPayPage(svc.OpenPayPage)
+	clientSvc := clients.New(clients.Options{DB: db, Core: svc, Invoice: inv, Senders: senders, Now: clk.Now})
 	links := paylinks.New(paylinks.Options{DB: db, Core: svc, Emitter: out, Settings: set, BaseURL: "https://pay.example.com", Now: clk.Now})
 	disp := disputes.New(disputes.Options{DB: db, Settings: set, Emitter: out, Credit: inv, CutoffErr: invoice.ErrCreditNoteCutoff, Conns: conns, Now: clk.Now})
 	reco := reconcile.New(reconcile.Options{DB: db, Core: svc, Conns: conns, Settings: set, Loc: time.UTC, Logger: slog.New(slog.DiscardHandler), Now: clk.Now})
@@ -119,7 +125,7 @@ func newEnv(t *testing.T, db *store.DB, opts ...envOpt) *env {
 		t.Fatal(err)
 	}
 	o := Options{DB: db, Box: box, Renderer: rend, MasterKey: make([]byte, 32), BaseURL: base,
-		Logger: slog.New(slog.DiscardHandler), Now: clk.Now, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: reco, Jobs: q, PaymentLinks: links, Alerts: alertCenter, PageSize: 2}
+		Logger: slog.New(slog.DiscardHandler), Now: clk.Now, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: reco, Jobs: q, PaymentLinks: links, Clients: clientSvc, Alerts: alertCenter, PageSize: 2}
 	for _, f := range opts {
 		f(&o)
 	}
@@ -810,7 +816,21 @@ func TestEveryLoginIssuesAFreshToken(t *testing.T) {
 	})
 }
 
+// fromMailer is a configured sender: it notes the address each message left from.
+type fromMailer struct {
+	*recMailer
+	from string
+}
+
+func (m fromMailer) Send(ctx context.Context, msg notify.Message) error {
+	m.mu.Lock()
+	m.recMailer.from = append(m.recMailer.from, m.from)
+	m.mu.Unlock()
+	return m.recMailer.Send(ctx, msg)
+}
+
 type recMailer struct {
+	from []string // of configured senders
 	mu   sync.Mutex
 	sent []notify.Message
 	err  error

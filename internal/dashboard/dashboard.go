@@ -29,6 +29,7 @@ import (
 	"github.com/velixio/paymux/internal/auth"
 	"github.com/velixio/paymux/internal/authz"
 	"github.com/velixio/paymux/internal/clientip"
+	"github.com/velixio/paymux/internal/clients"
 	"github.com/velixio/paymux/internal/connectors"
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/disputes"
@@ -143,6 +144,9 @@ type Options struct {
 	OIDCDefaultRole    string
 	// PaymentLinks serves the payment links page.
 	PaymentLinks *paylinks.Service
+	// Clients serves the customer, new invoice, email sender and payout voucher
+	// pages (nil: they are not there).
+	Clients *clients.Service
 	// Alerts keeps the ops alerts shown on the Alerts page and in the nav badge.
 	Alerts *alertcenter.Service
 	// OAuth is the OAuth authorization server whose consent page the dashboard
@@ -257,11 +261,11 @@ var sections = []navItem{
 // navItems is the full menu; built pages and placeholders interleaved.
 var navItems = []navItem{
 	{"overview", "Overview", prefix + "/overview"}, {"payments", "Payments", prefix + "/payments"}, {"payment-links", "Payment links", prefix + "/payment-links"},
-	{"subscriptions", "Subscriptions", prefix + "/subscriptions"}, {"invoices", "Invoices", prefix + "/invoices"},
+	{"subscriptions", "Subscriptions", prefix + "/subscriptions"}, {"invoices", "Invoices", prefix + "/invoices"}, {"customers", "Customers", prefix + "/customers"}, {"payout-vouchers", "Payout vouchers", prefix + "/payout-vouchers"},
 	{"disputes", "Disputes", prefix + "/disputes"}, {"reconciliation", "Reconciliation", prefix + "/reconciliation"}, {"analytics", "Analytics", prefix + "/analytics"}, {"reports", "Reports", prefix + "/reports"}, {"alerts", "Alerts", prefix + "/alerts"}, {"audit", "Audit", prefix + "/audit"}, {"logs", "Logs", prefix + "/logs"},
 	{"apps", "Apps", prefix + "/apps"}, {"webhooks", "Webhooks", webhooksPath}, {"providers", "Providers", prefix + "/providers"},
 	{"api", "API", prefix + "/api"},
-	{"settings", "Settings", prefix + "/settings"}, {"tax-entities", "Tax entities", prefix + "/tax-entities"}, {"fx", "FX rates", prefix + "/fx"}, {"appearance", "Appearance", prefix + "/appearance"}, {"users", "Users", prefix + "/users"}, {"roles", "Roles", prefix + "/roles"}, {"update", "Update", prefix + "/update"},
+	{"settings", "Settings", prefix + "/settings"}, {"tax-entities", "Tax entities", prefix + "/tax-entities"}, {"fx", "FX rates", prefix + "/fx"}, {"email-senders", "Email senders", prefix + "/email-senders"}, {"appearance", "Appearance", prefix + "/appearance"}, {"users", "Users", prefix + "/users"}, {"roles", "Roles", prefix + "/roles"}, {"update", "Update", prefix + "/update"},
 }
 
 type navItem struct{ Key, Label, Href string }
@@ -783,7 +787,7 @@ func (d *Dashboard) orgWide(h authedHandler) authedHandler {
 
 // scopedHiddenNav are the menu entries that are org-wide, hidden from scoped sessions.
 var scopedHiddenNav = []string{"reconciliation", "reports", "alerts", "audit", "providers", "settings",
-	"tax-entities", "fx", "appearance", "users", "roles", "update", "apps"}
+	"tax-entities", "fx", "appearance", "users", "roles", "update", "apps", "email-senders", "payout-vouchers"}
 
 func (s *session) csrf() string { return auth.CSRFToken(s.CSRFKey, s.ID) }
 
@@ -924,6 +928,9 @@ func (d *Dashboard) shell(r *http.Request, s *session, active, title string) vie
 	v := view{Title: title, Nav: navItems, Active: active, User: &u, CSRF: s.csrf(), Self: u.ID,
 		Mode: d.mode(r, s), Path: r.URL.RequestURI(), CanLogs: s.can(authz.LogsRead), Scoped: s.Scoped}
 	v.Nav = slices.DeleteFunc(slices.Clone(navItems), func(n navItem) bool {
+		if d.o.Clients == nil && slices.Contains([]string{"customers", "payout-vouchers", "email-senders"}, n.Key) {
+			return true
+		}
 		return n.Key == "logs" && !v.CanLogs || s.Scoped && slices.Contains(scopedHiddenNav, n.Key) || !s.webhooksHome() && n.Key == "webhooks" || n.Key == "update" && (d.o.Updater == nil || !s.can(authz.SystemUpdate))
 	})
 	if !s.Scoped {

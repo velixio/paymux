@@ -13,9 +13,11 @@ import (
 	"net/smtp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/velixio/paymux/internal/config"
+	"github.com/velixio/paymux/pkg/connector"
 )
 
 const (
@@ -30,10 +32,15 @@ type SMTPConfig struct {
 	Username string // empty means no authentication
 	Password string
 	From     string // "Name <addr>" or a bare address
+	// PublicOnly refuses a server at a private address: set for one typed into
+	// the dashboard, which must not reach the hub's own network.
+	PublicOnly bool
 	// TLSConfig optionally customises STARTTLS; ServerName defaults to Host.
 	TLSConfig *tls.Config
 	rootCAs   *x509.CertPool // tests only
 }
+
+var errPrivateServer = errors.New("the mail server is at a private address, which only the server's own PAYMUX_SMTP settings may use")
 
 // SMTPMailer sends mail over SMTP with STARTTLS.
 type SMTPMailer struct{ cfg SMTPConfig }
@@ -95,6 +102,19 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 	}
 
 	d := net.Dialer{Timeout: dialTimeout}
+	if m.cfg.PublicOnly {
+		// Checked on the address dialed, so DNS cannot answer differently.
+		d.Control = func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if ip := net.ParseIP(host); ip == nil || connector.IsPrivateIP(ip) {
+				return errPrivateServer
+			}
+			return nil
+		}
+	}
 	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.cfg.Port))
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {

@@ -6,7 +6,7 @@
 <p class="muted">A payment link is a page you can share. The customer enters their name and email (and the amount, if you let them choose) and is taken to the normal payment page. Links of {{.Mode}} mode are shown; switch the mode in the header to see the others.</p>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 
-{{if .CanManage}}<h3>Create a link</h3>
+{{if .CanManage}}<h3>New payment link</h3>
 <form method="post" action="/dashboard/payment-links" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <fieldset class="rule-card">
@@ -14,7 +14,7 @@
 <label>App
 <select class="field" name="app" required>{{range .AppOpts}}<option value="{{.ID}}"{{if eq .ID $.LinkForm.App}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>Currency
-<input class="field" name="currency" value="{{.LinkForm.Currency}}" maxlength="3" size="4" required></label>
+<select class="field" name="currency" required>{{template "currency_options" .LinkForm.Currency}}</select></label>
 <label>Fixed amount
 <input class="field" name="amount" inputmode="decimal" value="{{.LinkForm.Amount}}" placeholder="499.00"></label>
 <p class="muted">Or leave the amount empty and let the customer choose between a minimum and a maximum:</p>

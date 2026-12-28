@@ -13,7 +13,7 @@
 {{if .CanManage}}
 <form method="post" action="/dashboard/fx" class="filters">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<input name="currency" placeholder="USD" maxlength="3" size="4" aria-label="Currency" required>
+<select name="currency" aria-label="Currency" required><option value="">Currency</option>{{template "currency_options" ""}}</select>
 <input name="date" type="date" value="{{.FXDate}}" aria-label="Day" required>
 <input name="rate" inputmode="decimal" placeholder="83.2500" aria-label="INR per unit" required>
 <button class="btn small" type="submit">Save rate</button>

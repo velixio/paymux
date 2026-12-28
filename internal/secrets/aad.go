@@ -34,6 +34,9 @@ func AADBeneficiary(payoutID string) []byte { return []byte("payouts.beneficiary
 // AADTaxEntityDSC is the additional data of a tax entity's digital signature certificate.
 func AADTaxEntityDSC(entityID string) []byte { return []byte("tax_entities.dsc_enc:" + entityID) }
 
+// AADMailSender is the additional data of a mail sender's SMTP password.
+func AADMailSender(senderID string) []byte { return []byte("mail_senders.password_enc:" + senderID) }
+
 // AADConnectorKV is the additional data of a value a connector keeps for its account.
 func AADConnectorKV(accountID, key string) []byte {
 	return []byte("connector_kv:" + accountID + ":" + key)

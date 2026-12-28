@@ -18,6 +18,11 @@ Place of supply: {{.PlaceOfSupply}}</p>
 <p>{{range .Taxes}}{{.Label}}: {{.Amount}}<br>{{end}}<strong>Total: {{.Total}}</strong></p>
 {{with .TotalWords}}<p class="muted">{{.}}</p>{{end}}
 {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
+{{with .Status}}<p><strong>{{.}}</strong></p>{{end}}
+{{if .DueOn}}<section><h4>Amount due: {{.Total}} by {{.DueOn}}</h4>
+<div class="table-scroll"><table><tbody>{{range .PayTo}}<tr><td class="muted">{{index . 0}}</td><td><strong>{{index . 1}}</strong></td></tr>{{end}}</tbody></table></div>
+{{with .PayNote}}<p class="muted">{{.}}</p>{{end}}
+{{with .PayURL}}<form method="post" action="{{.}}"><button class="btn" type="submit">Pay online</button></form>{{end}}</section>{{end}}
 {{with .EInvoice}}<section class="einvoice"><h4>e-Invoice</h4>
 {{if .QRPath}}<svg class="qr" viewBox="0 0 {{.QRBox}} {{.QRBox}}" role="img" aria-label="e-invoice QR code" shape-rendering="crispEdges"><rect width="{{.QRBox}}" height="{{.QRBox}}" fill="#fff"/><path d="{{.QRPath}}" fill="#000"/></svg>{{end}}
 <p class="muted">IRN: <code class="wrap">{{.IRN}}</code><br>Ack No: {{.AckNo}}<br>Ack Date: {{.AckDate}}</p></section>{{end}}

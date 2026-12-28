@@ -138,7 +138,10 @@ type Options struct {
 	// OnPaymentSucceeded and OnRefundSucceeded are optional hooks (the GST
 	// invoicing lane uses them). Nil means none.
 	OnPaymentSucceeded PaymentHook
-	OnRefundSucceeded  RefundHook
+	// OnPaymentCanceled runs in the transaction that cancels a payment; an
+	// invoice issued before the payment is credited there. Its attempt is empty.
+	OnPaymentCanceled PaymentHook
+	OnRefundSucceeded RefundHook
 	// IPLookup tells a VPN, proxy or Tor IP and an IP's country, for the
 	// review_vpn and review_ip_mismatch rules. Nil means no lookups.
 	IPLookup iprep.Looker
@@ -182,6 +185,7 @@ type Service struct {
 	now      func() time.Time
 
 	onPaymentSucceeded PaymentHook
+	onPaymentCanceled  PaymentHook
 	onRefundSucceeded  RefundHook
 	syncer             AttemptSyncer
 	ipLookup           iprep.Looker
@@ -213,7 +217,7 @@ func NewService(o Options) *Service {
 		o.Now = time.Now
 	}
 	return &Service{db: o.DB, settings: o.Settings, jobs: o.Jobs, router: o.Router, alerts: o.Alerts, emitter: o.Emitter, now: o.Now,
-		onPaymentSucceeded: o.OnPaymentSucceeded, onRefundSucceeded: o.OnRefundSucceeded, ipLookup: o.IPLookup}
+		onPaymentSucceeded: o.OnPaymentSucceeded, onPaymentCanceled: o.OnPaymentCanceled, onRefundSucceeded: o.OnRefundSucceeded, ipLookup: o.IPLookup}
 }
 
 func (s *Service) nowUTC() time.Time { return s.now().UTC() }

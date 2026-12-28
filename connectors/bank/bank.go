@@ -10,10 +10,6 @@ package bank
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"regexp"
-	"strings"
 
 	"github.com/velixio/paymux/pkg/connector"
 )
@@ -24,12 +20,19 @@ const Name = "bank"
 const configSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["account_name", "bank_name", "last4"],
+  "required": ["account_name", "bank_name"],
   "additionalProperties": false,
   "properties": {
     "account_name": {"type": "string", "title": "Account holder", "minLength": 1, "maxLength": 200},
     "bank_name": {"type": "string", "title": "Bank", "minLength": 1, "maxLength": 100},
-    "last4": {"type": "string", "title": "Last four digits of the account number", "pattern": "^[0-9]{4}$"}
+    "account_number": {"type": "string", "title": "Account number (printed in full on invoices)", "maxLength": 50},
+    "iban": {"type": "string", "title": "IBAN (euro and other accounts that have one)", "maxLength": 50},
+    "ifsc": {"type": "string", "title": "IFSC (accounts in India)", "maxLength": 20},
+    "routing_number": {"type": "string", "title": "Routing number (US clients)", "maxLength": 20},
+    "swift": {"type": "string", "title": "SWIFT/BIC (clients in other countries)", "maxLength": 20},
+    "bank_address": {"type": "string", "title": "Bank address", "maxLength": 300},
+    "note": {"type": "string", "title": "Note for the client, printed under the bank details", "maxLength": 300},
+    "last4": {"type": "string", "title": "Last four digits (only if you leave the full number out)", "maxLength": 4}
   }
 }`
 
@@ -45,27 +48,12 @@ var info = connector.Info{
 
 func init() { connector.Register(Name, New, info) }
 
-type config struct {
-	AccountName string `json:"account_name"`
-	BankName    string `json:"bank_name"`
-	Last4       string `json:"last4"`
-}
-
-var last4RE = regexp.MustCompile(`^[0-9]{4}$`)
-
 type conn struct{}
 
 // New builds the connector.
 func New(raw json.RawMessage, _ connector.Deps) (connector.Connector, error) {
-	var cfg config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("bank: config: %w", err)
-	}
-	if strings.TrimSpace(cfg.AccountName) == "" || strings.TrimSpace(cfg.BankName) == "" {
-		return nil, errors.New("bank: account_name and bank_name are required")
-	}
-	if !last4RE.MatchString(cfg.Last4) {
-		return nil, errors.New("bank: last4 must be the last four digits of the account number")
+	if _, err := ParseDetails(raw); err != nil {
+		return nil, err
 	}
 	return conn{}, nil
 }

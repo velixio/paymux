@@ -22,6 +22,7 @@ import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { startSigninWait } from "./signin-wait";
 import {
   ArrowUpRight,
+  Mail,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -129,7 +130,10 @@ const sections = [
     name: "Workspace",
     keys: ["overview", "payments", "payment-links", "webhooks"],
   },
-  { name: "Billing", keys: ["subscriptions", "invoices"] },
+  {
+    name: "Billing",
+    keys: ["subscriptions", "invoices", "customers", "payout-vouchers"],
+  },
   {
     name: "Operations",
     keys: [
@@ -146,7 +150,15 @@ const sections = [
   { name: "Developers", keys: ["api"] },
   {
     name: "Administration",
-    keys: ["settings", "tax-entities", "fx", "appearance", "users", "roles"],
+    keys: [
+      "settings",
+      "tax-entities",
+      "fx",
+      "email-senders",
+      "appearance",
+      "users",
+      "roles",
+    ],
   },
 ];
 const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
@@ -156,6 +168,9 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   "payment-links": LinkIcon,
   subscriptions: Repeat,
   invoices: FileText,
+  customers: Users,
+  "payout-vouchers": ScrollText,
+  "email-senders": Mail,
   disputes: ShieldCheck,
   apps: Code,
   api: BookOpen,

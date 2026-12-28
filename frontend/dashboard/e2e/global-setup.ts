@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,44 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     "83.2500",
   ]);
   run(seedBin, []);
+  // A company that invoices, with a bank account, for the client invoice pages.
+  const gstin = "27AAPFU0939F1ZV";
+  run(bin, ["app", "create", "--name", "Consulting", "--slug", "consulting"]);
+  run(bin, [
+    "tax-entity",
+    "add",
+    "--gstin",
+    gstin,
+    "--legal-name",
+    "Example Software Pvt Ltd",
+    "--address",
+    "1 MG Road, Mumbai 400001",
+  ]);
+  run(bin, ["app", "tax", "--app", "consulting", "--tax-entity", gstin]);
+  const bank = join(dataDir, "bank.json");
+  writeFileSync(
+    bank,
+    JSON.stringify({
+      account_name: "Example Software Pvt Ltd",
+      bank_name: "Sample Bank",
+      account_number: "001234567890",
+      ifsc: "SMPL0001234",
+    }),
+  );
+  run(bin, [
+    "provider",
+    "add",
+    "--connector",
+    "bank",
+    "--name",
+    "Main account",
+    "--mode",
+    "live",
+    "--config-file",
+    bank,
+    "--app",
+    "consulting",
+  ]);
 
   const server: ChildProcess = spawn(bin, ["serve"], {
     cwd: root,

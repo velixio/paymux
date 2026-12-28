@@ -89,7 +89,7 @@ describe("rank", () => {
   const items = [
     it("1", "Open payments", "go to payments list"),
     it("2", "Payment links"),
-    it("3", "Create payment link", "links"),
+    it("3", "New payment link", "links"),
     it("4", "Toggle theme", "dark mode pay"),
   ];
 

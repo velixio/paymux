@@ -71,6 +71,11 @@ type Options struct {
 	// Mailer delivers documents when invoice_delivery is paymux or both. Nil
 	// means notify.NoopMailer.
 	Mailer notify.Mailer
+	// Senders picks the mailer of an app. Nil means Mailer for every app.
+	Senders Senders
+	// PayPage opens the pay page of an invoiced payment and returns its client
+	// secret (core.Service.OpenPayPage). Nil offers no online payment.
+	PayPage func(ctx context.Context, paymentID string) (string, error)
 	// BaseURL is the origin of hosted document URLs (PAYMUX_BASE_URL).
 	BaseURL string
 	Now     func() time.Time
@@ -81,6 +86,12 @@ type Options struct {
 	Pages *web.Renderer
 }
 
+// Senders picks the mailer an app's documents go out with. configured is false
+// when there is nowhere to send from: the mailer then discards everything.
+type Senders interface {
+	For(ctx context.Context, appID string) (m notify.Mailer, configured bool, err error)
+}
+
 // Service issues and serves documents.
 type Service struct {
 	db       *store.DB
@@ -88,6 +99,8 @@ type Service struct {
 	jobs     Enqueuer
 	emitter  events.Emitter
 	mailer   notify.Mailer
+	senders  Senders
+	payPage  func(ctx context.Context, paymentID string) (string, error)
 	alerter  Alerter
 	box      *secrets.Box
 	baseURL  string
@@ -102,6 +115,11 @@ type Service struct {
 
 // SetAlerter sets the ops alert sender when it is built after the service (call before serving).
 func (s *Service) SetAlerter(a Alerter) { s.alerter = a }
+
+// SetPayPage sets Options.PayPage when the core is built after the service (call before serving).
+func (s *Service) SetPayPage(f func(ctx context.Context, paymentID string) (string, error)) {
+	s.payPage = f
+}
 
 // SetPages sets the HTML renderer of the hosted views (call before serving).
 func (s *Service) SetPages(r *web.Renderer) { s.pagesOpt = r }
@@ -132,7 +150,7 @@ func New(o Options) *Service {
 			return ok && info.MerchantOfRecord
 		}
 	}
-	return &Service{db: o.DB, settings: o.Settings, jobs: o.Jobs, emitter: o.Emitter, mailer: o.Mailer, alerter: o.Alerter, box: o.Box,
+	return &Service{db: o.DB, settings: o.Settings, jobs: o.Jobs, emitter: o.Emitter, mailer: o.Mailer, senders: o.Senders, payPage: o.PayPage, alerter: o.Alerter, box: o.Box,
 		baseURL: strings.TrimRight(o.BaseURL, "/"), now: o.Now, isMoR: o.IsMerchantOfRecord, pagesOpt: o.Pages}
 }
 
@@ -323,7 +341,7 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 			return nil, reasonAfterSeries, nil
 		}
 	}
-	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil)
+	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil, nil)
 	if errors.Is(err, errSeriesFull) {
 		return nil, reasonSeriesFull, nil // the payment stands; the alert is queued
 	}
@@ -445,7 +463,7 @@ func (s *Service) prorationLines(ctx context.Context, tx store.Tx, p store.Payme
 // calls it once per payment; ReissueInvoice calls it again with corrected
 // billing details.
 func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
-	prof store.AppTaxProfile, issued time.Time, extraFlags []string) (*store.Invoice, error) {
+	prof store.AppTaxProfile, issued time.Time, extraFlags []string, uf *upFront) (*store.Invoice, error) {
 	ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
@@ -454,6 +472,9 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	issued = issued.UTC()
 	cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
 	received := p.AmountReceived
+	if uf != nil && received == 0 {
+		received = p.Amount // nothing came yet: the invoice asks for all of it
+	}
 	if received <= 0 {
 		return nil, fmt.Errorf("invoice: payment %s has no received amount", p.ID)
 	}
@@ -558,6 +579,17 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: payRef,
 		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
 	}
+	if uf != nil {
+		var d payDetails
+		if err := json.Unmarshal(uf.payTo, &d); err != nil {
+			return nil, err
+		}
+		d.URL, _ = s.invoiceURLs(inv.ID, token)
+		d.Online = len(p.AllowedConnectors) > 1
+		inv.PaymentRef = "" // no money has a reference yet
+		inv.DueOn, inv.TemplateVersion = uf.dueOn, render.Version2
+		inv.PayTo, _ = json.Marshal(d)
+	}
 	if cls.SupplyType == tax.ExportLUT {
 		inv.LUTNumber = ent.LUTNumber
 	}
@@ -648,7 +680,8 @@ func (c creditSource) matches(n store.CreditNote) bool {
 }
 
 // IssueCreditNote issues the credit note of a succeeded refund inside tx. It
-// returns nil, nil when none is due (the payment has no invoice), when the
+// returns nil, nil when none is due (the payment has no invoice, or only ones
+// credited in full already), when the
 // series is full (alerted), or when the cutoff
 // passed (the refund then gets the credit_note_cutoff_passed flag). It is
 // idempotent per refund.
@@ -670,20 +703,28 @@ func (s *Service) issueCredit(ctx context.Context, tx store.Tx, src creditSource
 	if err != nil || len(invs) == 0 {
 		return nil, err
 	}
-	inv := invs[0]
+	// The invoice that still stands: one credited in full, when it was reissued
+	// or canceled, has nothing left to credit.
+	var inv store.Invoice
+	var prior []store.CreditNote
 	for _, i := range invs {
-		if i.AttemptID == a.ID {
-			inv = i
+		notes, err := store.CreditNotesForInvoice(ctx, tx, i.ID)
+		if err != nil {
+			return nil, err
+		}
+		var credited int64
+		for n := range notes {
+			if src.matches(notes[n]) {
+				return &notes[n], nil
+			}
+			credited += notes[n].Total
+		}
+		if credited < i.Total && (inv.ID == "" || i.AttemptID == a.ID) {
+			inv, prior = i, notes
 		}
 	}
-	prior, err := store.CreditNotesForInvoice(ctx, tx, inv.ID)
-	if err != nil {
-		return nil, err
-	}
-	for i := range prior {
-		if src.matches(prior[i]) {
-			return &prior[i], nil
-		}
+	if inv.ID == "" {
+		return nil, nil
 	}
 	now := s.now().UTC()
 	deadline, hasCutoff, err := s.creditNoteDeadline(ctx, tx, inv.OrgID, inv.IssuedAt)
@@ -765,7 +806,7 @@ func (s *Service) insertCreditNote(ctx context.Context, tx store.Tx, inv store.I
 		PaymentID: refs.PaymentID, RefundID: refs.RefundID, DisputeID: refs.DisputeID, Number: number, Seq: seq, SeriesPrefix: prefix, FiscalYear: fy, IssuedAt: now,
 		Reason: reason, Currency: inv.Currency, Lines: linesJSON,
 		Taxable: split.Taxable, CGST: split.CGST, SGST: split.SGST, IGST: split.IGST, Total: split.Total,
-		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
+		TemplateVersion: inv.TemplateVersion, AccessTokenHash: tokenHash,
 	}
 	if err := store.InsertCreditNote(ctx, tx, cn); err != nil {
 		return nil, err

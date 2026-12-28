@@ -39,6 +39,12 @@ type docPage struct {
 	PDFURL                                          string
 	// EInvoice is set once the operator has recorded the portal's answer.
 	EInvoice *eInvoicePage
+	// An invoice issued before payment.
+	Status  string // "Paid", "Canceled" or "" while it is due
+	DueOn   string
+	PayTo   [][2]string // the bank details
+	PayNote string
+	PayURL  string // where to pay online, when that is offered
 }
 
 // eInvoicePage is the e-invoice block of the hosted page: the QR code is an
@@ -147,6 +153,9 @@ func (s *Service) ServeHosted(w http.ResponseWriter, r *http.Request) {
 	if blobID != "" {
 		page.PDFURL = "/i/" + id + ".pdf?t=" + url.QueryEscape(token)
 	}
+	if page.PayURL != "" {
+		page.PayURL += "?t=" + url.QueryEscape(token)
+	}
 	pages, err := s.pages()
 	if err == nil {
 		var buf bytes.Buffer
@@ -185,6 +194,33 @@ func (s *Service) invoicePage(ctx context.Context, q store.Queryer, inv store.In
 		}
 		p.EInvoice = e
 	}
+	if inv.DueOn != "" {
+		d, err := due(inv)
+		if err != nil {
+			return docPage{}, err
+		}
+		pay, err := store.GetPayment(ctx, q, inv.PaymentID)
+		if err != nil {
+			return docPage{}, err
+		}
+		notes, err := store.CreditNotesForInvoice(ctx, q, inv.ID)
+		if err != nil {
+			return docPage{}, err
+		}
+		switch {
+		case pay.Status == "canceled" || len(notes) > 0 && pay.AmountReceived == 0:
+			p.Status = "Canceled"
+		case pay.AmountReceived > 0:
+			p.Status = "Paid"
+		case pay.Status == "processing" || pay.Status == "needs_review":
+			p.Status = "Payment being checked"
+		default:
+			p.DueOn, p.PayTo, p.PayNote = d.On.Format("02 Jan 2006"), d.Details, d.Note
+			if s.payPage != nil && payOnline(inv) {
+				p.PayURL = "/i/" + inv.ID + "/pay"
+			}
+		}
+	}
 	s.branding(ctx, q, inv.AppID, &p)
 	return p, nil
 }
@@ -198,6 +234,7 @@ func (s *Service) creditNotePage(ctx context.Context, q store.Queryer, cn store.
 	if err != nil {
 		return docPage{}, err
 	}
+	p.Status, p.DueOn, p.PayTo, p.PayNote, p.PayURL = "", "", nil, "", ""
 	p.EInvoice = nil // the IRN belongs to the invoice
 	p.Title, p.Number, p.Date = "Credit note", cn.Number, cn.IssuedAt.In(tax.IST).Format("02 Jan 2006")
 	p.OriginalNumber, p.OriginalDate, p.Reason = inv.Number, inv.IssuedAt.In(tax.IST).Format("02 Jan 2006"), cn.Reason

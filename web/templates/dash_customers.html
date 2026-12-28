@@ -1,0 +1,12 @@
+{{define "title"}}Customers - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>Customers <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+<p class="muted">The customers you invoice yourself: their billing details, the bank account they pay into and any monthly invoice. Buyers who pay at a checkout are not listed here.</p>
+{{with .Clients}}{{if .CanEdit}}<p><a class="btn small" href="/dashboard/customers/new">New customer</a>{{if .Rows}} <a class="btn small" href="/dashboard/invoices/new">New invoice</a>{{end}}</p>{{end}}
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>Name</th><th>Email</th><th>App</th><th>Pays into</th><th>Country</th></tr></thead>
+<tbody>{{range .Rows}}<tr><td><a href="/dashboard/customers/{{.ID}}">{{.Name}}</a></td><td>{{.Email}}</td><td>{{.App}}</td><td>{{.Account}}</td><td>{{.Country}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No customers yet.</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+{{template "dash_close" .}}{{end}}

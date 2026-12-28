@@ -94,6 +94,9 @@ func (s *Service) CancelOpenOrderPayments(ctx context.Context, tx store.Tx, appI
 		if err := s.emitPayment(ctx, tx, "payment.canceled", p, "payment_link_spent", ""); err != nil {
 			return n, err
 		}
+		if err := s.canceled(ctx, tx, p); err != nil {
+			return n, err
+		}
 		n++
 	}
 	return n, nil

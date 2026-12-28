@@ -39,7 +39,7 @@ func newInvoiceFixture(t *testing.T, db *store.DB) *invoiceFixture {
 		IsMerchantOfRecord: func(string) bool { return false }})
 	inv.RegisterJobs(q)
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q,
-		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnRefundSucceeded: inv.OnRefundSucceeded})
+		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded})
 	f := &fixture{t: t, db: db, svc: svc, pa: "pa_live"}
 	now := time.Now()
 	var err error

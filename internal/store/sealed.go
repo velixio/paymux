@@ -47,6 +47,7 @@ var sealedSpecs = []sealedSpec{
 	{"users.signin_pin_enc", "users", "signin_pin_enc", []string{"id"}, func(k []string) []byte { return secrets.AADSigninPIN(k[0]) }},
 	{"payouts.beneficiary_enc", "payouts", "beneficiary_enc", []string{"id"}, func(k []string) []byte { return secrets.AADBeneficiary(k[0]) }},
 	{"tax_entities.dsc_enc", "tax_entities", "dsc_enc", []string{"id"}, func(k []string) []byte { return secrets.AADTaxEntityDSC(k[0]) }},
+	{"mail_senders.password_enc", "mail_senders", "password_enc", []string{"id"}, func(k []string) []byte { return secrets.AADMailSender(k[0]) }},
 	{"connector_kv.value_enc", "connector_kv", "value_enc", []string{"provider_account_id", "key"}, func(k []string) []byte { return secrets.AADConnectorKV(k[0], k[1]) }},
 	{"idempotency_keys.response_enc", "idempotency_keys", "response_enc", []string{"app_id", "mode", "key"}, func(k []string) []byte { return secrets.AADIdempotency(k[0], k[1], k[2]) }},
 	{"notification_channels.telegram_token_enc", "notification_channels", "telegram_token_enc", []string{"org_id", "mode"}, func(k []string) []byte { return secrets.AADNotificationTelegram(k[0], k[1]) }},
