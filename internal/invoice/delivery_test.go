@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/internal/tax"
 )
 
 func pdfOf(t *testing.T, e *env, blobID string) []byte {
@@ -124,7 +126,10 @@ func TestFailedSendIsRecordedAndRetried(t *testing.T) {
 
 func TestFXPendingInvoiceRendersOnceTheRateIsEntered(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db)
+		// IGST is due in rupees, so an export that carries it waits for the rate.
+		e := newEnv(t, db, func(en *store.TaxEntity, _ *store.AppTaxProfile) {
+			en.LUTValidTo = time.Date(2026, 9, 30, 0, 0, 0, 0, tax.IST)
+		})
 		p, _ := e.pay(5000, "USD", usBuyer, "pa_1")
 		e.runJobs()
 		inv := only(t, e, p.ID)

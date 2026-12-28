@@ -11,6 +11,7 @@ import (
 	"github.com/velixio/paymux/internal/invoice"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/internal/tax"
 )
 
 var operator = audit.Actor{Type: audit.ActorUser, ID: "usr_op"}
@@ -162,13 +163,15 @@ func TestResendDocument(t *testing.T) {
 
 func TestResendNeedsAnEmailAndAKnownRate(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db)
+		e := newEnv(t, db, func(en *store.TaxEntity, _ *store.AppTaxProfile) {
+			en.LUTValidTo = time.Date(2026, 9, 30, 0, 0, 0, 0, tax.IST)
+		})
 		p, _ := e.pay(118000, "INR", noEmail(), "pa_1")
 		e.runJobs()
 		if _, err := e.inv.ResendDocument(ctx, operator, "invoice", only(t, e, p.ID).ID); !errors.Is(err, invoice.ErrInvalid) {
 			t.Fatalf("no email: %v", err)
 		}
-		// a foreign-currency invoice without its INR rate cannot be rendered yet
+		// an export with IGST cannot be rendered without its INR rate
 		pu, _ := e.pay(1200, "USD", usBuyer, "pa_1")
 		e.runJobs()
 		if _, err := e.inv.ResendDocument(ctx, operator, "invoice", only(t, e, pu.ID).ID); !errors.Is(err, invoice.ErrInvalid) {

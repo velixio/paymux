@@ -369,7 +369,9 @@ func (r *renderer) totals() {
 func (r *renderer) notes() {
 	d := r.d
 	if r.own() {
-		if d.FXRate != "" {
+		// The rate gives the rupee value of the tax; an invoice without tax
+		// needs none, and the GST reports have it.
+		if d.FXRate != "" && d.Totals.Tax() != 0 {
 			r.y += r.para(marginX, r.y, contentW, "", 8.5, "Exchange rate for GST: 1 "+d.Currency+" = INR "+d.FXRate) + 1
 		}
 	} else if d.Currency != "" {

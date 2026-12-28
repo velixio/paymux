@@ -579,6 +579,9 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: payRef,
 		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
 	}
+	if cur != "INR" && cls.PlaceOfSupply == tax.PlaceOutsideIndia {
+		inv.TemplateVersion = render.Version2 // a buyer abroad sees the currency they paid
+	}
 	if uf != nil {
 		var d payDetails
 		if err := json.Unmarshal(uf.payTo, &d); err != nil {
