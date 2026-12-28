@@ -325,14 +325,6 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		v.Rows = append(v.Rows, row)
 	}
 	v.Filter, v.Tags, v.CanManage = f, payTags, s.can(authz.PaymentCreate)
-	if v.CanManage {
-		accounts, err := d.bankAccounts(r, s, true)
-		if err != nil {
-			d.fail(w, err)
-			return
-		}
-		v.RecordTransfer = len(accounts) > 0
-	}
 	for _, st := range state.AllPaymentStatuses {
 		v.Statuses = append(v.Statuses, string(st))
 	}

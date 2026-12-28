@@ -47,7 +47,7 @@
 </form>{{end}}
 </section>
 {{end}}
-{{if .Manual}}<p class="muted">You record the money yourself: use Record bank transfer on the <a href="/dashboard/payments">Payments</a> page.</p>
+{{if .Manual}}<p class="muted">You record the money yourself: issue a <a href="/dashboard/invoices/new">new invoice</a>, then open its payment and choose Mark received.</p>
 {{else}}<section class="webhook-config" aria-labelledby="provider-webhook-title">
 <h3 id="provider-webhook-title">{{if .StoreBilled}}App Store Server Notifications URL (Version 2){{else}}Webhook{{end}}</h3>
 <div class="webhook-url"><code class="wrap">{{.Webhook}}</code><button type="button" class="btn small" data-copy="{{.Webhook}}">Copy</button></div>

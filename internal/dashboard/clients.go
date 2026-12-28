@@ -236,7 +236,7 @@ func (d *Dashboard) usualCurrency(ctx context.Context, c store.Customer) string 
 // renderCustomer shows the page of c, or the form of a new one when c is zero.
 func (d *Dashboard) renderCustomer(w http.ResponseWriter, r *http.Request, s *session, status int, c store.Customer, f clientForm, m monthlyForm, errMsg string) {
 	ctx := r.Context()
-	accounts, err := d.bankAccounts(r, s, false)
+	accounts, err := d.bankAccounts(r, s)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -327,7 +327,7 @@ func accountsOf(all []appOpt, appID string) []appOpt {
 
 // pickedAccount splits an app and bank account choice the user may make.
 func (d *Dashboard) pickedAccount(r *http.Request, s *session, choice string) (appID, accountID string, ok bool, err error) {
-	accounts, err := d.bankAccounts(r, s, false)
+	accounts, err := d.bankAccounts(r, s)
 	if err != nil {
 		return "", "", false, err
 	}
@@ -466,7 +466,7 @@ func (d *Dashboard) orderPage(w http.ResponseWriter, r *http.Request, s *session
 }
 
 func (d *Dashboard) renderOrder(w http.ResponseWriter, r *http.Request, s *session, status int, c store.Customer, f orderForm, errMsg string) {
-	accounts, err := d.bankAccounts(r, s, false)
+	accounts, err := d.bankAccounts(r, s)
 	if err != nil {
 		d.fail(w, err)
 		return

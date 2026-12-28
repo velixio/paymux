@@ -84,8 +84,6 @@ type Page struct {
 	LinkForm   linkFormValues
 
 	// recording a bank transfer
-	Bank           *bankFormView
-	RecordTransfer bool // the payments page offers it: some app with a bank account issues no invoices
 
 	// customers, new invoice, email senders and payout vouchers
 	Clients *clientsView

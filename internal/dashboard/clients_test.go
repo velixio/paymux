@@ -126,7 +126,7 @@ func TestInvoiceCanBeCanceledAfterAnOnlineTry(t *testing.T) {
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.payableBank("pa_bank", app)
 		op := e.roleClient("operator")
-		id := e.createBank(op, app)
+		id := e.createBank(app)
 		for _, st := range []string{"requires_action", "failed"} {
 			if err := db.Write(ctx, func(tx store.Tx) error {
 				_, err := tx.ExecContext(ctx, "UPDATE payments SET status = ? WHERE id = ?", st, id)
