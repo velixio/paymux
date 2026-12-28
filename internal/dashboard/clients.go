@@ -174,7 +174,7 @@ func (d *Dashboard) clientRows(r *http.Request, s *session) ([]clientRow, error)
 				return err
 			}
 			for _, c := range list {
-				out = append(out, clientRow{ID: c.ID, Name: c.Name, Email: c.Email, App: a.Name, Account: names[c.BankAccountID], Country: c.Billing.Country})
+				out = append(out, clientRow{ID: c.ID, Name: c.Name, Email: c.Email, App: a.Name, Account: names[c.BankAccountID], Country: countryName(c.Billing.Country)})
 			}
 		}
 		return nil

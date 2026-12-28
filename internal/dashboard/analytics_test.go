@@ -58,12 +58,12 @@ func TestAnalyticsPageSeparatesModesAndRanksCountries(t *testing.T) {
 		}
 
 		body := e.pageOK(viewer, "/dashboard/analytics?range=7d&currency=USD")
-		for _, want := range []string{"Payments intelligence", "Country ranking", "Provider performance", "Top failure reasons", "US", "IN", "35.00 USD", "Payments", "simulator", "CARD", "declined", "Card declined", "retry_declined", "First retry declined"} {
+		for _, want := range []string{"Payments intelligence", "Country ranking", "Provider performance", "Top failure reasons", ">United States</strong>", ">India</strong>", ">United States</a>", ">India</a>", `<option value="US">United States</option>`, "35.00 USD", "Payments", "simulator", "CARD", "declined", "Card declined", "retry_declined", "First retry declined"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("analytics page missing %q", want)
 			}
 		}
-		if strings.Contains(body, ">DE<") || strings.Contains(body, "99.99 USD") {
+		if strings.Contains(body, "Germany") || strings.Contains(body, "99.99 USD") {
 			t.Error("live analytics leaked test-mode payment")
 		}
 		if got := strings.Count(body, `class="analytics-chart-row"`); got != 7 {
@@ -80,7 +80,7 @@ func TestAnalyticsPageSeparatesModesAndRanksCountries(t *testing.T) {
 			t.Fatalf("unexpected country CSV (%d):\n%s", resp.StatusCode, csv)
 		}
 		overview := e.pageOK(viewer, "/dashboard/overview?range=7d&currency=USD")
-		if !strings.Contains(overview, "Payment outcomes") || !strings.Contains(overview, "Top countries") {
+		if !strings.Contains(overview, "Payment outcomes") || !strings.Contains(overview, "Top countries") || !strings.Contains(overview, ">United States</strong>") {
 			t.Error("overview is missing analytics summary")
 		}
 	})
