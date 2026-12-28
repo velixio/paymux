@@ -30,6 +30,10 @@ type Invoice struct {
 	// after the operator uploaded the invoice JSON. Empty until recorded.
 	IRN, AckNo, SignedQR string
 	AckDate, EInvoiceAt  time.Time
+	// Set on an invoice issued before it was paid: the IST day it is due and
+	// the bank details it was issued with (JSON).
+	DueOn string
+	PayTo json.RawMessage
 }
 
 // HasFlag reports whether the invoice carries flag f.
@@ -48,22 +52,25 @@ const invoiceCols = `id, org_id, mode, app_id, tax_entity_id, payment_id, attemp
 	series_prefix, fiscal_year, seq, issued_at, supply_type, place_of_supply, inter_state, currency, supplier, recipient, lines,
 	taxable, cgst, sgst, igst, total, gst_rate_bp, COALESCE(fx_rate_inr,''), COALESCE(fx_source,''), flags, payment_method,
 	payment_ref, COALESCE(lut_number,''), template_version, COALESCE(pdf_blob_id,''), access_token_hash,
-	COALESCE(irn,''), COALESCE(ack_no,''), COALESCE(ack_date,0), COALESCE(signed_qr,''), COALESCE(einvoice_at,0)`
+	COALESCE(irn,''), COALESCE(ack_no,''), COALESCE(ack_date,0), COALESCE(signed_qr,''), COALESCE(einvoice_at,0), due_on, pay_to`
 
 func scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
 	var i Invoice
 	var issued, ackDate, einvAt int64
 	var inter int
-	var sup, rcp, lines, flags string
+	var sup, rcp, lines, flags, payTo string
 	err := row.Scan(&i.ID, &i.OrgID, &i.Mode, &i.AppID, &i.TaxEntityID, &i.PaymentID, &i.AttemptID, &i.SubscriptionID,
 		&i.Number, &i.SeriesPrefix, &i.FiscalYear, &i.Seq, &issued, &i.SupplyType, &i.PlaceOfSupply, &inter, &i.Currency,
 		&sup, &rcp, &lines, &i.Taxable, &i.CGST, &i.SGST, &i.IGST, &i.Total, &i.GSTRateBP, &i.FXRate, &i.FXSource, &flags,
 		&i.PaymentMethod, &i.PaymentRef, &i.LUTNumber, &i.TemplateVersion, &i.PDFBlobID, &i.AccessTokenHash,
-		&i.IRN, &i.AckNo, &ackDate, &i.SignedQR, &einvAt)
+		&i.IRN, &i.AckNo, &ackDate, &i.SignedQR, &einvAt, &i.DueOn, &payTo)
 	if err != nil {
 		return Invoice{}, notFound(err)
 	}
 	i.IssuedAt, i.InterState = fromMS(issued), inter == 1
+	if payTo != "" {
+		i.PayTo = json.RawMessage(payTo)
+	}
 	i.AckDate, i.EInvoiceAt = fromMSZero(ackDate), fromMSZero(einvAt)
 	i.Supplier, i.Recipient, i.Lines = json.RawMessage(sup), json.RawMessage(rcp), json.RawMessage(lines)
 	if err := json.Unmarshal([]byte(flags), &i.Flags); err != nil {
@@ -78,13 +85,13 @@ func InsertInvoice(ctx context.Context, tx Tx, i Invoice) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO invoices (id, org_id, mode, app_id, tax_entity_id, payment_id, attempt_id,
 		subscription_id, number, series_prefix, fiscal_year, seq, issued_at, supply_type, place_of_supply, inter_state, currency,
 		supplier, recipient, lines, taxable, cgst, sgst, igst, total, gst_rate_bp, fx_rate_inr, fx_source, flags,
-		payment_method, payment_ref, lut_number, template_version, pdf_blob_id, access_token_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		payment_method, payment_ref, lut_number, template_version, pdf_blob_id, access_token_hash, due_on, pay_to)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		i.ID, i.OrgID, i.Mode, i.AppID, i.TaxEntityID, i.PaymentID, i.AttemptID, nullIfEmpty(i.SubscriptionID), i.Number,
 		i.SeriesPrefix, i.FiscalYear, i.Seq, ms(i.IssuedAt), i.SupplyType, i.PlaceOfSupply, boolInt(i.InterState), i.Currency,
 		string(i.Supplier), string(i.Recipient), string(i.Lines), i.Taxable, i.CGST, i.SGST, i.IGST, i.Total, i.GSTRateBP,
 		nullIfEmpty(i.FXRate), nullIfEmpty(i.FXSource), string(flags), i.PaymentMethod, i.PaymentRef, nullIfEmpty(i.LUTNumber),
-		i.TemplateVersion, nullIfEmpty(i.PDFBlobID), i.AccessTokenHash)
+		i.TemplateVersion, nullIfEmpty(i.PDFBlobID), i.AccessTokenHash, i.DueOn, string(i.PayTo))
 	return err
 }
 

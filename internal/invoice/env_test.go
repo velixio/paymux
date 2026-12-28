@@ -145,7 +145,7 @@ func newEnv(t *testing.T, db *store.DB, tw ...tweak) *env {
 		Now: e.clock, IsMerchantOfRecord: func(name string) bool { return name == "mor" }})
 	e.inv.RegisterJobs(e.q)
 	e.core = core.NewService(core.Options{DB: db, Settings: e.set, Jobs: e.q, Emitter: emitter, Now: e.clock,
-		OnPaymentSucceeded: e.inv.OnPaymentSucceeded, OnRefundSucceeded: e.inv.OnRefundSucceeded})
+		OnPaymentSucceeded: e.inv.OnPaymentSucceeded, OnPaymentCanceled: e.inv.OnPaymentCanceled, OnRefundSucceeded: e.inv.OnRefundSucceeded})
 
 	ent := store.TaxEntity{ID: "te_1", OrgID: store.DefaultOrgID, LegalName: "Acme Notes Pvt Ltd", TradeName: "Acme Notes",
 		GSTIN: supplierGSTIN, PAN: "AAPFU0939F", Address: "1 MG Road, Mumbai 400001", StateCode: "27",

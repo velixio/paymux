@@ -16,6 +16,13 @@ type Customer struct {
 	// BlockedAt is when the customer was blocked from paying; zero when not.
 	BlockedAt     time.Time
 	BlockedReason string
+	// Managed customers are the ones an operator keeps to send invoices to:
+	// the bank account they usually pay into, the days they have to pay, and
+	// whether they may pay online instead. SetCustomerTerms stores these.
+	Managed       bool
+	BankAccountID string
+	DueDays       int
+	PayOnline     bool
 }
 
 // Billing holds the customer's billing details.
@@ -61,18 +68,19 @@ const customerCols = `id, org_id, app_id, mode, COALESCE(external_ref,''), COALE
 	COALESCE(email,''), COALESCE(phone,''), COALESCE(billing_legal_name,''), COALESCE(billing_gstin,''),
 	COALESCE(billing_line1,''), COALESCE(billing_line2,''), COALESCE(billing_city,''),
 	COALESCE(billing_state_code,''), COALESCE(billing_postal_code,''), COALESCE(billing_country,''), created_at,
-	COALESCE(blocked_at,0), COALESCE(blocked_reason,'')`
+	COALESCE(blocked_at,0), COALESCE(blocked_reason,''), managed, bank_account_id, due_days, pay_online`
 
 func scanCustomer(row interface{ Scan(...any) error }) (Customer, error) {
 	var c Customer
 	var created, blocked int64
+	var managed, online int
 	err := row.Scan(&c.ID, &c.OrgID, &c.AppID, &c.Mode, &c.ExternalRef, &c.Name, &c.Email, &c.Phone, &c.Billing.LegalName,
 		&c.Billing.GSTIN, &c.Billing.Line1, &c.Billing.Line2, &c.Billing.City, &c.Billing.StateCode,
-		&c.Billing.PostalCode, &c.Billing.Country, &created, &blocked, &c.BlockedReason)
+		&c.Billing.PostalCode, &c.Billing.Country, &created, &blocked, &c.BlockedReason, &managed, &c.BankAccountID, &c.DueDays, &online)
 	if err != nil {
 		return Customer{}, notFound(err)
 	}
-	c.CreatedAt = fromMS(created)
+	c.CreatedAt, c.Managed, c.PayOnline = fromMS(created), managed == 1, online == 1
 	if blocked != 0 {
 		c.BlockedAt = fromMS(blocked)
 	}
@@ -82,6 +90,31 @@ func scanCustomer(row interface{ Scan(...any) error }) (Customer, error) {
 // GetCustomer loads a customer by id.
 func GetCustomer(ctx context.Context, q Queryer, id string) (Customer, error) {
 	return scanCustomer(q.QueryRowContext(ctx, "SELECT "+customerCols+" FROM customers WHERE id = ?", id))
+}
+
+// SetCustomerTerms makes c a managed customer with its bank account and terms.
+func SetCustomerTerms(ctx context.Context, tx Tx, c Customer, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE customers SET managed = 1, bank_account_id = ?, due_days = ?, pay_online = ?, updated_at = ? WHERE id = ?`,
+		c.BankAccountID, c.DueDays, boolInt(c.PayOnline), ms(now), c.ID)
+	return err
+}
+
+// ManagedCustomers lists the managed customers of an app and mode by name.
+func ManagedCustomers(ctx context.Context, q Queryer, appID, mode string) ([]Customer, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+customerCols+" FROM customers WHERE app_id = ? AND mode = ? AND managed = 1 ORDER BY name, id", appID, mode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Customer
+	for rows.Next() {
+		c, err := scanCustomer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // SetCustomerBlock blocks the customer from paying (reason set) or unblocks

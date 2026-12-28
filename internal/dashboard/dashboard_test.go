@@ -110,7 +110,7 @@ func newEnv(t *testing.T, db *store.DB, opts ...envOpt) *env {
 	inv.RegisterJobs(q)
 	conns := connectors.New(connectors.Options{DB: db, Box: box, BaseURL: base, Now: clk.Now})
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: out, Now: clk.Now,
-		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnRefundSucceeded: inv.OnRefundSucceeded})
+		OnPaymentSucceeded: inv.OnPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded})
 	alertCenter := alertcenter.New(db, clk.Now)
 	links := paylinks.New(paylinks.Options{DB: db, Core: svc, Emitter: out, Settings: set, BaseURL: "https://pay.example.com", Now: clk.Now})
 	disp := disputes.New(disputes.Options{DB: db, Settings: set, Emitter: out, Credit: inv, CutoffErr: invoice.ErrCreditNoteCutoff, Conns: conns, Now: clk.Now})

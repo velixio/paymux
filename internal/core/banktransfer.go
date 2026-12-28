@@ -31,13 +31,23 @@ type BankPaymentInput struct {
 	Description       string
 	Customer          *CustomerInput
 	Country           string
+	// CustomerID bills a stored customer of the app instead of Customer.
+	CustomerID string
+	// Then runs in the same transaction, once the payment exists: the invoice
+	// of a client who needs it before paying is issued here. Such a payment
+	// waits until it is paid or canceled.
+	Then PaymentHook
 }
+
+// invoicedPaymentTTL is how long a payment invoiced up front waits: an unpaid
+// invoice stands until an operator cancels it.
+const invoicedPaymentTTL = 10 * 365 * 24 * time.Hour
 
 // CreateBankPayment creates a payment that waits for a bank transfer. Nothing
 // is asked of a provider and no route is needed: an operator marks it received.
 func (s *Service) CreateBankPayment(ctx context.Context, in BankPaymentInput) (store.Payment, error) {
 	cp := CreatePaymentInput{Scope: in.Scope, Amount: in.Amount, Currency: in.Currency, OrderRef: in.OrderRef,
-		Description: in.Description, Customer: in.Customer, Country: in.Country}
+		Description: in.Description, Customer: in.Customer, Country: in.Country, customerID: in.CustomerID}
 	if err := ValidateCreatePaymentInput(&cp); err != nil {
 		return store.Payment{}, err
 	}
@@ -57,13 +67,23 @@ func (s *Service) CreateBankPayment(ctx context.Context, in BankPaymentInput) (s
 		}
 		// Only its bank account can take the payment, so no checkout can.
 		cp.AllowedConnectors = []string{pa.Connector}
-		if p, err = s.createPaymentTx(ctx, tx, cp, newClientSecret(), bankPaymentTTL); err != nil {
+		ttl := bankPaymentTTL
+		if in.Then != nil {
+			ttl = invoicedPaymentTTL
+		}
+		if p, err = s.createPaymentTx(ctx, tx, cp, newClientSecret(), ttl); err != nil {
 			return err
 		}
-		if err := store.InsertAttempt(ctx, tx, store.Attempt{ID: ids.New("att"), OrgID: p.OrgID, Mode: p.Mode, PaymentID: p.ID,
+		a := store.Attempt{ID: ids.New("att"), OrgID: p.OrgID, Mode: p.Mode, PaymentID: p.ID,
 			ProviderAccountID: pa.ID, ProviderRef: ids.ProviderRef(), Status: string(state.AttemptCreated), FinishBy: p.ExpiresAt,
-			CreatedAt: p.CreatedAt, UpdatedAt: p.CreatedAt}); err != nil {
+			CreatedAt: p.CreatedAt, UpdatedAt: p.CreatedAt}
+		if err := store.InsertAttempt(ctx, tx, a); err != nil {
 			return err
+		}
+		if in.Then != nil {
+			if err := in.Then(ctx, tx, p, a); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: in.Actor, Action: "payment.bank_create", Target: p.ID, After: ViewPayment(p)})
 	})

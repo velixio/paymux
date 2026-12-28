@@ -323,7 +323,7 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 			return nil, reasonAfterSeries, nil
 		}
 	}
-	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil)
+	inv, err = s.issue(ctx, tx, p, a, c, prof, issued, nil, nil)
 	if errors.Is(err, errSeriesFull) {
 		return nil, reasonSeriesFull, nil // the payment stands; the alert is queued
 	}
@@ -445,7 +445,7 @@ func (s *Service) prorationLines(ctx context.Context, tx store.Tx, p store.Payme
 // calls it once per payment; ReissueInvoice calls it again with corrected
 // billing details.
 func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a store.Attempt, c store.Customer,
-	prof store.AppTaxProfile, issued time.Time, extraFlags []string) (*store.Invoice, error) {
+	prof store.AppTaxProfile, issued time.Time, extraFlags []string, uf *upFront) (*store.Invoice, error) {
 	ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("invoice: tax entity %s of app %s: %w", prof.TaxEntityID, p.AppID, err)
@@ -454,6 +454,9 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 	issued = issued.UTC()
 	cur := firstNonEmpty(a.CurrencyReceived, p.Currency)
 	received := p.AmountReceived
+	if uf != nil && received == 0 {
+		received = p.Amount // nothing came yet: the invoice asks for all of it
+	}
 	if received <= 0 {
 		return nil, fmt.Errorf("invoice: payment %s has no received amount", p.ID)
 	}
@@ -557,6 +560,16 @@ func (s *Service) issue(ctx context.Context, tx store.Tx, p store.Payment, a sto
 		Taxable: amts.Taxable, CGST: amts.CGST, SGST: amts.SGST, IGST: amts.IGST, Total: amts.Total, GSTRateBP: appliedBP,
 		FXRate: fx, FXSource: fxSource, Flags: flags, PaymentMethod: a.Method, PaymentRef: payRef,
 		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
+	}
+	if uf != nil {
+		var d payDetails
+		if err := json.Unmarshal(uf.payTo, &d); err != nil {
+			return nil, err
+		}
+		d.URL, _ = s.invoiceURLs(inv.ID, token)
+		inv.PaymentRef = "" // no money has a reference yet
+		inv.DueOn, inv.TemplateVersion = uf.dueOn, render.Version2
+		inv.PayTo, _ = json.Marshal(d)
 	}
 	if cls.SupplyType == tax.ExportLUT {
 		inv.LUTNumber = ent.LUTNumber
@@ -765,7 +778,7 @@ func (s *Service) insertCreditNote(ctx context.Context, tx store.Tx, inv store.I
 		PaymentID: refs.PaymentID, RefundID: refs.RefundID, DisputeID: refs.DisputeID, Number: number, Seq: seq, SeriesPrefix: prefix, FiscalYear: fy, IssuedAt: now,
 		Reason: reason, Currency: inv.Currency, Lines: linesJSON,
 		Taxable: split.Taxable, CGST: split.CGST, SGST: split.SGST, IGST: split.IGST, Total: split.Total,
-		TemplateVersion: render.Version1, AccessTokenHash: tokenHash,
+		TemplateVersion: inv.TemplateVersion, AccessTokenHash: tokenHash,
 	}
 	if err := store.InsertCreditNote(ctx, tx, cn); err != nil {
 		return nil, err

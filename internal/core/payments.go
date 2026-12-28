@@ -55,7 +55,8 @@ type CreatePaymentInput struct {
 	AllowedConnectors []string
 	// BuyerIP is the buyer's IP as the app saw it at its own order page,
 	// for the IP review rules. "" when unknown; a private address is ignored.
-	BuyerIP string
+	BuyerIP    string
+	customerID string // a stored customer of the app, in place of Customer
 }
 
 // CreatedPayment is the result of CreatePayment. ClientSecret is shown once;
@@ -230,6 +231,16 @@ func (s *Service) createPaymentTx(ctx context.Context, tx store.Tx, in CreatePay
 		if err != nil {
 			return p, err
 		}
+	}
+	if in.customerID != "" {
+		c, err := store.GetCustomer(ctx, tx, in.customerID)
+		if err != nil {
+			return p, mapStoreErr(err, "customer")
+		}
+		if c.AppID != app.ID || c.Mode != in.Scope.Mode {
+			return p, newErr(ErrNotFound, "customer not found")
+		}
+		p.CustomerID, p.Country = c.ID, firstSet(p.Country, c.Billing.Country)
 	}
 	if err := store.InsertPayment(ctx, tx, p); err != nil {
 		return p, err
@@ -408,6 +419,11 @@ func (s *Service) CancelPayment(ctx context.Context, sc Scope, actor audit.Actor
 		if err := s.emitPayment(ctx, tx, "payment.canceled", p, "", ""); err != nil {
 			return err
 		}
+		if s.onPaymentCanceled != nil {
+			if err := s.onPaymentCanceled(ctx, tx, p, store.Attempt{}); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.cancel",
 			Target: p.ID, Before: before, After: ViewPayment(p)})
 	})
@@ -542,4 +558,11 @@ func (s *Service) RecordCheckout(ctx context.Context, attemptID, providerOrderID
 		a.ProviderOrderID = providerOrderID
 		return store.UpdateAttempt(ctx, tx, a, s.nowUTC())
 	})
+}
+
+func firstSet(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

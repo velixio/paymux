@@ -17,6 +17,18 @@ import (
 // them; old versions must keep rendering identically.
 const Version1 = "v1"
 
+// Version2 is an invoice issued before it is paid, and its credit notes: the
+// amounts are in the invoice's own currency, and Due says how to pay.
+const Version2 = "v2"
+
+// Due is what an unpaid invoice asks of the client.
+type Due struct {
+	On      time.Time   // the day it is due
+	Details [][2]string // label and value of each bank detail, in print order
+	URL     string      // where the client sees the invoice online
+	Note    string
+}
+
 // Kind is the document type.
 type Kind string
 
@@ -90,6 +102,11 @@ type Document struct {
 	ForeignAmount int64
 	FXRate        string
 
+	// OwnCurrency (Version2) prints Lines and Totals in minor units of Currency
+	// instead of paise. FXRate may then be empty: no rupee value is printed.
+	OwnCurrency bool
+	Due         *Due
+
 	SignatoryName string
 	// SignedBy, when set, says the PDF is going to be digitally signed by this
 	// name (the Signer of Options does it); the page then reads "Digitally
@@ -148,7 +165,7 @@ func (d Document) validate() error {
 	if d.SupplyType == tax.ExportLUT && d.LUTNumber == "" {
 		add("export under LUT needs the LUT number")
 	}
-	if d.TemplateVersion != Version1 {
+	if d.TemplateVersion != Version1 && d.TemplateVersion != Version2 {
 		add("unknown template version %q", d.TemplateVersion)
 	}
 	var sum tax.Amounts

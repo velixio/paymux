@@ -11,6 +11,7 @@ import (
 
 	"github.com/velixio/paymux/internal/qrcode"
 	"github.com/velixio/paymux/internal/tax"
+	"github.com/velixio/paymux/pkg/connector/money"
 )
 
 // Noto Sans (SIL OFL 1.1, see fonts/OFL.txt) carries the rupee sign U+20B9.
@@ -156,6 +157,9 @@ func (r *renderer) draw() error {
 	r.totals()
 	r.notes()
 	r.signature()
+	if r.err != nil {
+		return r.err
+	}
 	return p.Error()
 }
 
@@ -225,6 +229,9 @@ func (r *renderer) metaBlock(x, y, w float64) float64 {
 	} else {
 		row("Invoice No", d.Number)
 		row("Invoice Date", fmtDate(d))
+		if d.Due != nil {
+			row("Due Date", d.Due.On.In(tax.IST).Format("02-01-2006"))
+		}
 	}
 	row("Place of Supply", d.PlaceOfSupply)
 	row("Whether tax is payable on reverse charge", "No")
@@ -287,11 +294,11 @@ func (r *renderer) table() {
 	cols := r.columns()
 	r.tableHeader(cols)
 	for _, l := range r.d.Lines {
-		cells := []string{l.Description, l.SAC, fmt.Sprintf("%d %s", l.Qty, l.Unit), formatINR(l.Taxable)}
+		cells := []string{l.Description, l.SAC, fmt.Sprintf("%d %s", l.Qty, l.Unit), r.money(l.Taxable)}
 		if r.d.InterState {
-			cells = append(cells, formatRate(l.IGSTRateBP), formatINR(l.IGST))
+			cells = append(cells, formatRate(l.IGSTRateBP), r.money(l.IGST))
 		} else {
-			cells = append(cells, formatRate(l.CGSTRateBP), formatINR(l.CGST), formatRate(l.SGSTRateBP), formatINR(l.SGST))
+			cells = append(cells, formatRate(l.CGSTRateBP), r.money(l.CGST), formatRate(l.SGSTRateBP), r.money(l.SGST))
 		}
 		r.font("", 8)
 		lines := r.p.SplitText(cells[0], cols[0].w-2)
@@ -334,13 +341,13 @@ func (r *renderer) totals() {
 	if d.Kind == KindCreditNote {
 		totalLabel = "Total credit note value"
 	}
-	rows := [][2]string{{valLabel, formatINR(d.Totals.Taxable)}}
+	rows := [][2]string{{valLabel, r.money(d.Totals.Taxable)}}
 	if d.InterState {
-		rows = append(rows, [2]string{"IGST", formatINR(d.Totals.IGST)})
+		rows = append(rows, [2]string{"IGST", r.money(d.Totals.IGST)})
 	} else {
-		rows = append(rows, [2]string{"CGST", formatINR(d.Totals.CGST)}, [2]string{"SGST", formatINR(d.Totals.SGST)})
+		rows = append(rows, [2]string{"CGST", r.money(d.Totals.CGST)}, [2]string{"SGST", r.money(d.Totals.SGST)})
 	}
-	rows = append(rows, [2]string{taxLabel, formatINR(d.Totals.Tax())})
+	rows = append(rows, [2]string{taxLabel, r.money(d.Totals.Tax())})
 	x, w := marginX+contentW-80, 80.0
 	for _, row := range rows {
 		r.font("", 8.5)
@@ -352,14 +359,20 @@ func (r *renderer) totals() {
 	r.font("B", 10)
 	r.p.SetXY(x, r.y)
 	r.p.CellFormat(w/2, 6.5, totalLabel, "B", 0, "L", false, 0, "")
-	r.p.CellFormat(w/2, 6.5, formatINR(d.Totals.Total), "B", 0, "R", false, 0, "")
+	r.p.CellFormat(w/2, 6.5, r.money(d.Totals.Total), "B", 0, "R", false, 0, "")
 	r.y += 8
-	r.y += r.para(marginX, r.y, contentW, "B", 8.5, "Total in words: "+tax.AmountInWordsINR(d.Totals.Total)) + 2
+	if !r.own() {
+		r.y += r.para(marginX, r.y, contentW, "B", 8.5, "Total in words: "+tax.AmountInWordsINR(d.Totals.Total)) + 2
+	}
 }
 
 func (r *renderer) notes() {
 	d := r.d
-	if d.Currency != "" {
+	if r.own() {
+		if d.FXRate != "" {
+			r.y += r.para(marginX, r.y, contentW, "", 8.5, "Exchange rate for GST: 1 "+d.Currency+" = INR "+d.FXRate) + 1
+		}
+	} else if d.Currency != "" {
 		r.y += r.para(marginX, r.y, contentW, "", 8.5, fmt.Sprintf("Amount received: %s %s at exchange rate 1 %s = INR %s",
 			d.Currency, formatMinor(d.ForeignAmount), d.Currency, d.FXRate)) + 1
 	}
@@ -381,8 +394,78 @@ func (r *renderer) notes() {
 		}
 		r.y += r.para(marginX, r.y, contentW, "", 8.5, s) + 1
 	}
+	r.payTo()
 	r.eInvoice()
 	r.y += 4
+}
+
+// own reports whether amounts are in a currency other than the rupee.
+func (r *renderer) own() bool { return r.d.OwnCurrency && r.d.Currency != "" && r.d.Currency != "INR" }
+
+// money prints an amount of the document: paise, or minor units of its own
+// currency ("USD 7,700.00").
+func (r *renderer) money(minor int64) string {
+	if !r.own() {
+		return formatINR(minor)
+	}
+	s, err := money.FormatDecimal(minor, r.d.Currency)
+	if err != nil {
+		r.err = err
+		return ""
+	}
+	sign, whole := "", s
+	if strings.HasPrefix(whole, "-") {
+		sign, whole = "-", whole[1:]
+	}
+	whole, frac, cut := strings.Cut(whole, ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if cut {
+		whole += "." + frac
+	}
+	return r.d.Currency + " " + sign + whole
+}
+
+// payTo prints how to pay an invoice issued before the money came.
+func (r *renderer) payTo() {
+	d := r.d
+	if d.Due == nil || d.Kind != KindInvoice {
+		return
+	}
+	const labelW = 38.0
+	valueW := contentW - labelW - 4
+	r.font("", 8.5)
+	h := 14.0
+	for _, kv := range d.Due.Details {
+		h += float64(len(r.p.SplitText(kv[1], valueW)))*lineH + 0.4
+	}
+	for _, s := range []string{d.Due.Note, d.Due.URL} {
+		if s != "" {
+			h += float64(len(r.p.SplitText(s, contentW-4)))*lineH + 1.5
+		}
+	}
+	if r.y+h+4 > pageLimit {
+		r.p.AddPage()
+		r.y = 12
+	}
+	top := r.y + 2
+	r.y = top + 2
+	r.y += r.para(marginX+2, r.y, contentW-4, "B", 10, "Amount due: "+r.money(d.Totals.Total)+" by "+d.Due.On.In(tax.IST).Format("02-01-2006")) + 1.5
+	for _, kv := range d.Due.Details {
+		r.para(marginX+2, r.y, labelW, "", 8.5, kv[0])
+		r.y += r.para(marginX+2+labelW, r.y, valueW, "B", 8.5, kv[1]) + 0.4
+	}
+	if d.Due.Note != "" {
+		r.y += r.para(marginX+2, r.y+0.5, contentW-4, "", 8.5, d.Due.Note) + 1
+	}
+	if d.Due.URL != "" {
+		uh := r.para(marginX+2, r.y+0.5, contentW-4, "", 7.5, "View online: "+d.Due.URL)
+		r.p.LinkString(marginX+2, r.y+0.5, contentW-4, uh, d.Due.URL)
+		r.y += uh + 1
+	}
+	r.y += 1.5
+	r.p.Rect(marginX, top, contentW, r.y-top, "D")
 }
 
 // qrModule is the side of one QR module in millimetres. The portal's signed

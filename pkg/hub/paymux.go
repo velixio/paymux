@@ -333,7 +333,7 @@ func (a *App) Start(ctx context.Context) error {
 		return links.OnPaymentSucceeded(ctx, tx, p, at)
 	}
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: emitter, Router: rt, Alerts: alerts,
-		OnPaymentSucceeded: onPaymentSucceeded, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: ipLookup(a.cfg)})
+		OnPaymentSucceeded: onPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: ipLookup(a.cfg)})
 	links = paylinks.New(paylinks.Options{DB: db, Core: svc, Emitter: emitter, Settings: set, BaseURL: customerURL})
 	disp := disputes.New(disputes.Options{DB: db, Settings: set, Emitter: emitter, Alerts: alerts, Credit: inv, Conns: conns, Core: svc,
 		Logger: a.log, CutoffErr: invoice.ErrCreditNoteCutoff})

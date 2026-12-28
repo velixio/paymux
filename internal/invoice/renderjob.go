@@ -327,7 +327,9 @@ func (s *Service) loadParts(ctx context.Context, q store.Queryer, kind, id strin
 	d.Kind, d.Number, d.IssueDate = render.KindCreditNote, cn.Number, cn.IssuedAt
 	d.OriginalNumber, d.OriginalDate, d.Reason = inv.Number, inv.IssuedAt, cn.Reason
 	d.TemplateVersion = cn.TemplateVersion
-	lines, totals, err := docLines(cn.Lines, cn.Currency, inv.FXRate, amountsOf(cn.Taxable, cn.CGST, cn.SGST, cn.IGST, cn.Total))
+	d.Due = nil
+	cur, rate := docMoney(inv)
+	lines, totals, err := docLines(cn.Lines, cur, rate, amountsOf(cn.Taxable, cn.CGST, cn.SGST, cn.IGST, cn.Total))
 	if err != nil {
 		return docParts{}, err
 	}
@@ -358,7 +360,9 @@ func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.I
 	} else if rcp.Country != "" {
 		pos = fmt.Sprintf("Outside India (%s)", firstNonEmpty(rcp.CountryName, rcp.Country))
 	}
-	lines, totals, err := docLines(inv.Lines, inv.Currency, inv.FXRate, amountsOf(inv.Taxable, inv.CGST, inv.SGST, inv.IGST, inv.Total))
+	own := inv.TemplateVersion == render.Version2
+	cur, rate := docMoney(inv)
+	lines, totals, err := docLines(inv.Lines, cur, rate, amountsOf(inv.Taxable, inv.CGST, inv.SGST, inv.IGST, inv.Total))
 	if err != nil {
 		return docParts{}, err
 	}
@@ -381,8 +385,23 @@ func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.I
 	if inv.IRN != "" {
 		d.EInvoice = &render.EInvoiceInfo{IRN: inv.IRN, AckNo: inv.AckNo, AckDate: inv.AckDate, QR: inv.SignedQR}
 	}
+	if d.OwnCurrency = own; own {
+		if d.Due, err = due(inv); err != nil {
+			return docParts{}, err
+		}
+	}
 	return docParts{doc: d, number: inv.Number, pdfBlobID: inv.PDFBlobID, paymentID: inv.PaymentID, entityID: inv.TaxEntityID, appID: inv.AppID,
-		pending: inv.Currency != "INR" && inv.FXRate == ""}, nil
+		pending: inv.Currency != "INR" && inv.FXRate == "" && (!own || inv.CGST+inv.SGST+inv.IGST != 0)}, nil
+}
+
+// docMoney is the currency and rate docLines prints inv's amounts with. A
+// Version2 document keeps its own currency, so nothing is converted; the
+// rupees GST needs come from the rate, which the reports use.
+func docMoney(inv store.Invoice) (currency, rate string) {
+	if inv.TemplateVersion == render.Version2 {
+		return "INR", ""
+	}
+	return inv.Currency, inv.FXRate
 }
 
 // docLines turns stored lines (document currency) into render lines in paise,
