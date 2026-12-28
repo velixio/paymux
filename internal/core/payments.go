@@ -403,7 +403,12 @@ func (s *Service) CancelPayment(ctx context.Context, sc Scope, actor audit.Actor
 		if p.AppID != sc.AppID || p.Mode != sc.Mode {
 			return newErr(ErrNotFound, "payment not found")
 		}
-		out := state.PaymentNext(state.PaymentStatus(p.Status), state.EvCancel)
+		from := state.PaymentStatus(p.Status)
+		if from == state.PaymentFailed && slices.ContainsFunc(p.AllowedConnectors, isManual) {
+			// An online try failed, but the bank transfer is still awaited.
+			from = state.PaymentCreated
+		}
+		out := state.PaymentNext(from, state.EvCancel)
 		switch out.Action {
 		case state.Ignore:
 			return nil
@@ -419,15 +424,22 @@ func (s *Service) CancelPayment(ctx context.Context, sc Scope, actor audit.Actor
 		if err := s.emitPayment(ctx, tx, "payment.canceled", p, "", ""); err != nil {
 			return err
 		}
-		if s.onPaymentCanceled != nil {
-			if err := s.onPaymentCanceled(ctx, tx, p, store.Attempt{}); err != nil {
-				return err
-			}
+		if err := s.canceled(ctx, tx, p); err != nil {
+			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.cancel",
 			Target: p.ID, Before: before, After: ViewPayment(p)})
 	})
 	return p, err
+}
+
+// canceled runs the hook of a payment that was just canceled, which credits an
+// invoice issued before payment. Every path that cancels calls it.
+func (s *Service) canceled(ctx context.Context, tx store.Tx, p store.Payment) error {
+	if s.onPaymentCanceled == nil {
+		return nil
+	}
+	return s.onPaymentCanceled(ctx, tx, p, store.Attempt{})
 }
 
 // BillingInput is what the pay page collects about the payer.

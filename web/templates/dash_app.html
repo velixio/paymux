@@ -48,7 +48,7 @@
 <label>Display name<input class="field" name="display_name" value="{{.Brand.Name}}" maxlength="100"></label>
 <label>Accent colour<input class="field" name="accent" value="{{.Brand.Accent}}" placeholder="#2563eb"></label>
 <label>Default return URL<input class="field" name="return_url" type="url" value="{{.Brand.ReturnURL}}"></label>
-<label>Accepted currencies<input class="field" name="accepted_currencies" value="{{.Brand.Currencies}}" placeholder="INR, USD, EUR" autocomplete="off"><small class="muted">Comma-separated ISO currency codes. Leave blank to accept any currency supported by the selected provider route.</small></label>
+<label>Accepted currencies<select class="field" name="accepted_currencies" multiple size="8">{{template "currency_options" .Brand.Currencies}}</select><small class="muted">Hold Ctrl or Cmd to choose several. Choose none to accept any currency supported by the selected provider route.</small></label>
 {{if .Brand.HasLogo}}<p>Current logo:<br><img src="/dashboard/apps/{{.ID}}/logo" alt="Logo" class="logo-preview"></p>
 <label><input type="checkbox" name="remove_logo" value="1"> Remove the logo</label>{{end}}
 <label>Logo (PNG or JPEG, up to 512 KB)<input class="field" type="file" name="logo" accept="image/png,image/jpeg"></label>

@@ -1,0 +1,1 @@
+{{define "invoice_state"}}<span class="status status-{{if eq . "unpaid"}}pending{{else if eq . "overdue"}}failed{{else if eq . "credited"}}canceled{{else}}{{.}}{{end}}">{{.}}</span>{{end}}

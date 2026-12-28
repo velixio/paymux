@@ -1,0 +1,49 @@
+{{define "title"}}Payout vouchers - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<h1>Payout vouchers <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+<p class="muted">A record of money received from a payment provider for sales already invoiced to the buyers. It is not a tax invoice: it has its own numbers, charges no GST and is in no GST report. Issue the buyers' invoices first.</p>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Clients}}
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>Number</th><th>Received</th><th>From</th><th>Payout reference</th><th>Net</th><th>Invoices</th><th></th></tr></thead>
+<tbody>{{range .Vouchers}}<tr><td>{{.Number}}{{if .Void}} <span class="flag">void</span>{{end}}</td><td>{{.ReceivedOn}}</td><td>{{.Payer}}</td><td>{{.Reference}}</td><td>{{.Net}}</td><td>{{.Invoices}}</td><td><a href="/dashboard/payout-vouchers/{{.ID}}/pdf">PDF</a>{{if and $.Clients.CanEdit (not .Void)}} <form method="post" action="/dashboard/payout-vouchers/{{.ID}}/void" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="linkbtn" type="submit">Void</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="7" class="muted">No vouchers yet.</td></tr>{{end}}</tbody>
+</table></div>
+{{if .CanEdit}}<h3>New voucher</h3>
+<form method="post" action="/dashboard/payout-vouchers" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset class="rule-card">
+<legend>The payout</legend>
+<label>Received by
+<select class="field" name="entity" required>{{range $.Entities}}<option value="{{.ID}}"{{if eq .ID $.Clients.V.Entity}} selected{{end}}>{{.Name}} ({{.GSTIN}})</option>{{end}}</select></label>
+<label>Date received
+<input class="field" name="received_on" type="date" max="{{.Today}}" value="{{.V.ReceivedOn}}" required></label>
+<label>Received from
+<input class="field" name="payer" value="{{.V.Payer}}" maxlength="300" required autocomplete="off"></label>
+<label>Their address (optional)
+<input class="field" name="payer_address" value="{{.V.PayerAddress}}" maxlength="300" autocomplete="off"></label>
+<label>Their payout reference
+<input class="field" name="reference" value="{{.V.Reference}}" maxlength="300" required autocomplete="off"></label>
+<label>Bank reference, such as the FIRA number (optional)
+<input class="field" name="bank_ref" value="{{.V.BankRef}}" maxlength="300" autocomplete="off"></label>
+</fieldset>
+<fieldset class="rule-card">
+<legend>The amounts</legend>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .V.Currency}}</select></label>
+<label>Gross sales
+<input class="field" name="gross" inputmode="decimal" value="{{.V.Gross}}" placeholder="2,500.00" required autocomplete="off"></label>
+<label>Refunds and disputes (optional)
+<input class="field" name="refunds" inputmode="decimal" value="{{.V.Refunds}}" autocomplete="off"></label>
+<label>Their fees (optional)
+<input class="field" name="fees" inputmode="decimal" value="{{.V.Fees}}" autocomplete="off"></label>
+<label>First invoice number covered
+<input class="field" name="invoice_from" value="{{.V.InvoiceFrom}}" required autocomplete="off"></label>
+<label>Last invoice number covered
+<input class="field" name="invoice_to" value="{{.V.InvoiceTo}}" required autocomplete="off"></label>
+</fieldset>
+<button class="btn" type="submit">Create the voucher</button>
+</form>{{end}}{{end}}
+{{template "dash_close" .}}{{end}}

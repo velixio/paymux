@@ -4,7 +4,7 @@
 {{define "content"}}{{template "dash_open" .}}
 <p><a href="/dashboard/payments">&larr; Payments</a></p>
 <h1>Record a bank transfer <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
-<p class="muted">For a buyer who pays straight into your bank account. The payment gets its reference number now and waits. When the money arrives, open it and choose Mark received: the invoice is issued then.</p>
+<p class="muted">For a buyer who pays straight into your bank account. The payment gets its reference number now and waits. When the money arrives, open it and choose Mark received. Apps that issue GST invoices use <a href="/dashboard/invoices/new">New invoice</a> instead.</p>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{with .Bank}}{{if .Accounts}}<form method="post" action="/dashboard/payments/bank-transfer" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -15,7 +15,7 @@
 <label>Total the buyer sends, GST included
 <input class="field" name="amount" inputmode="decimal" value="{{.F.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
 <label>Currency
-<input class="field" name="currency" value="{{.F.Currency}}" maxlength="3" size="4" required></label>
+<select class="field" name="currency" required>{{template "currency_options" .F.Currency}}</select></label>
 <label>Order reference (optional)
 <input class="field" name="order_ref" value="{{.F.OrderRef}}" maxlength="255" autocomplete="off"></label>
 <label>Description (optional, printed on the invoice)
@@ -28,7 +28,7 @@
 <label>Email (optional; the invoice is sent here)
 <input class="field" name="email" type="email" value="{{.F.Email}}" autocomplete="off"></label>
 <label>Country
-<input class="field" name="country" value="{{.F.Country}}" maxlength="2" size="4" required autocomplete="off"></label>
+<select class="field" name="country" required>{{template "country_options" .F.Country}}</select></label>
 <label>State (buyers in India)
 <select class="field" name="state_code"><option value="">Choose a state</option>{{range .States}}<option value="{{.ID}}"{{if eq .ID $.Bank.F.StateCode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>GSTIN (if registered)
@@ -43,5 +43,5 @@
 <input class="field" name="postal_code" value="{{.F.PostalCode}}" maxlength="20" autocomplete="off"></label>
 </fieldset>
 <button class="btn" type="submit">Create the payment</button>
-</form>{{else}}<p>No bank account yet. Add one under <a href="/dashboard/providers">Providers</a> with the connector <strong>Bank transfer</strong>, link it to an app, then come back.</p>{{end}}{{end}}
+</form>{{else if .Invoiced}}<p>Your apps issue GST invoices, so a bank transfer starts with one: choose the customer under <a href="/dashboard/invoices/new">New invoice</a>, then mark its payment received.</p>{{else}}<p>No bank account yet. Add one under <a href="/dashboard/providers">Providers</a> with the connector <strong>Bank transfer</strong>, link it to an app, then come back.</p>{{end}}{{end}}
 {{template "dash_close" .}}{{end}}

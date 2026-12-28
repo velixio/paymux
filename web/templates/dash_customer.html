@@ -1,0 +1,89 @@
+{{define "title"}}{{.Title}} - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<p><a href="/dashboard/customers">&larr; Customers</a></p>
+<h1>{{.Title}} <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Clients}}
+{{if not .New}}{{if .CanEdit}}<p><a class="btn small" href="/dashboard/invoices/new?customer={{.ID}}">New invoice</a></p>{{end}}
+<dl class="facts">
+<dt>Email</dt><dd>{{.Email}}</dd>
+<dt>App</dt><dd>{{.AppName}}</dd>
+<dt>Pays into</dt><dd>{{with .AccountName}}{{.}}{{else}}<span class="flag">choose another bank account: this one is off or no longer linked to the app</span>{{end}}, {{.DueDays}} days to pay</dd>
+</dl>
+<h3>Invoices</h3>
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>Number</th><th>Issued</th><th>Due</th><th>Total</th><th>State</th></tr></thead>
+<tbody>{{range .Invoices}}<tr><td><a href="{{.Href}}">{{.Number}}</a></td><td>{{.Date}}</td><td>{{.DueOn}}</td><td>{{.Total}}</td><td>{{template "invoice_state" .Status}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No invoices yet.</td></tr>{{end}}</tbody>
+</table></div>
+
+<h3>Monthly invoices</h3>
+<p class="muted">Issued and emailed on the day you choose, from 9 in the morning (India).</p>
+<div class="table-scroll"><table class="grid">
+<thead><tr><th>Description</th><th>Amount</th><th>Day</th><th>Next</th><th>Last month issued</th><th>Ends</th><th></th></tr></thead>
+<tbody>{{range .Monthly}}<tr><td>{{.Description}}</td><td>{{.Amount}}</td><td>{{.Day}}</td><td>{{if .Paused}}paused{{else if .Next}}{{.Next}}{{else}}ended{{end}}</td><td>{{.Last}}</td><td>{{.End}}</td>
+<td>{{if $.Clients.CanEdit}}<form method="post" action="/dashboard/customers/{{$.Clients.ID}}/monthly/{{.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}"><button class="linkbtn" type="submit">{{if .Paused}}Resume{{else}}Pause{{end}}</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="7" class="muted">None.</td></tr>{{end}}</tbody>
+</table></div>
+{{if .CanEdit}}<form method="post" action="/dashboard/customers/{{.ID}}/monthly" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset class="rule-card">
+<legend>Add a monthly invoice</legend>
+<label>Bank account
+<select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Clients.M.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Amount each month, GST included
+<input class="field" name="amount" inputmode="decimal" value="{{.M.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .M.Currency}}</select></label>
+<label>Description (printed on the invoice; {month} becomes the month, such as January 2027)
+<input class="field" name="description" value="{{.M.Description}}" maxlength="900" placeholder="Support, {month}" required></label>
+<label>Day of the month (1 to 28)
+<input class="field" name="day" type="number" min="1" max="28" value="{{.M.Day}}" required></label>
+<label>Start on
+<input class="field" name="start_on" type="date" min="{{.Today}}" value="{{.M.StartOn}}" required></label>
+<label>End on (optional)
+<input class="field" name="end_on" type="date" value="{{.M.EndOn}}"></label>
+</fieldset>
+<button class="btn" type="submit">Start the monthly invoice</button>
+</form>{{end}}{{end}}
+
+{{if .CanEdit}}{{if .Accounts}}{{if not .New}}<h3>Billing details</h3>
+<p class="muted">Changes apply to new invoices. Those already issued keep what they say.</p>{{end}}
+<form method="post" action="/dashboard/customers{{if not .New}}/{{.ID}}{{end}}" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset class="rule-card">
+<legend>Customer</legend>
+<label>Name
+<input class="field" name="name" value="{{.F.Name}}" maxlength="200" required autocomplete="off"></label>
+<label>Email (invoices are sent here)
+<input class="field" name="email" type="email" value="{{.F.Email}}" required autocomplete="off"></label>
+<label>Country
+<select class="field" name="country" required>{{template "country_options" .F.Country}}</select></label>
+<label>State (customers in India)
+<select class="field" name="state_code"><option value="">Choose a state</option>{{range .States}}<option value="{{.ID}}"{{if eq .ID $.Clients.F.StateCode}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>GSTIN (if registered)
+<input class="field" name="gstin" value="{{.F.GSTIN}}" maxlength="15" autocomplete="off"></label>
+<label>Legal name (with a GSTIN)
+<input class="field" name="legal_name" value="{{.F.LegalName}}" maxlength="200" autocomplete="off"></label>
+<label>Address
+<input class="field" name="line1" value="{{.F.Line1}}" maxlength="200" required autocomplete="off"></label>
+<label>Address, second line (optional)
+<input class="field" name="line2" value="{{.F.Line2}}" maxlength="200" autocomplete="off"></label>
+<label>City
+<input class="field" name="city" value="{{.F.City}}" maxlength="100" autocomplete="off"></label>
+<label>PIN or postal code
+<input class="field" name="postal_code" value="{{.F.PostalCode}}" maxlength="20" autocomplete="off"></label>
+</fieldset>
+<fieldset class="rule-card">
+<legend>How they pay</legend>
+<label>{{if .New}}App and bank account{{else}}Bank account{{end}}
+<select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Clients.F.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Days to pay
+<input class="field" name="due_days" type="number" min="0" max="180" value="{{.F.DueDays}}" required></label>
+<label><input type="checkbox" name="pay_online" value="1"{{if .F.PayOnline}} checked{{end}}> Also offer Pay online on the invoice's page, with the app's own providers</label>
+</fieldset>
+<button class="btn" type="submit">{{if .New}}Add the customer{{else}}Save{{end}}</button>
+</form>{{else}}<p>No bank account yet. Add one under <a href="/dashboard/providers">Providers</a> with the connector <strong>Bank transfer</strong>, link it to an app, then come back.</p>{{end}}{{end}}
+{{end}}
+{{template "dash_close" .}}{{end}}

@@ -38,7 +38,7 @@ test("a default currency converts Overview revenue and the setting can be turned
   await login(page);
 
   await page.goto("/dashboard/fx");
-  await page.getByLabel("Currency").fill("USD");
+  await page.locator('main select[name="currency"]').selectOption("USD");
   await page.getByLabel("INR per unit").fill("80");
   await page.getByRole("button", { name: "Save rate" }).click();
   await expect(

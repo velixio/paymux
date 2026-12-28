@@ -91,9 +91,9 @@ export default function CommandBar({
     const actions: Item[] = [
       {
         id: "action:create-link",
-        label: "Create payment link",
-        hint: "/dashboard/links",
-        href: "/dashboard/links",
+        label: "New payment link",
+        hint: "/dashboard/payment-links",
+        href: "/dashboard/payment-links",
       },
       ...(mode
         ? [

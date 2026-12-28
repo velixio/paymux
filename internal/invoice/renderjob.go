@@ -43,6 +43,7 @@ type docParts struct {
 	entityID  string // the tax entity, whose certificate signs the PDF
 	appID     string
 	pending   bool // INR value not yet known (fx_pending)
+	client    bool // of an invoice issued before payment: always mailed
 }
 
 func (s *Service) handleRender(ctx context.Context, raw json.RawMessage) error {
@@ -193,6 +194,9 @@ const sendSuppressed = "suppressed"
 // customer has an email; each attempt is recorded, and a document that was
 // already sent is not sent again.
 func (s *Service) deliver(ctx context.Context, kind, id string, parts docParts, c store.Customer, pdf []byte) error {
+	if parts.client {
+		return s.deliverToClient(ctx, kind, id, parts, c, pdf)
+	}
 	v, err := s.settings.Resolve(ctx, parts.appID, "invoice_delivery")
 	if err != nil {
 		return err
@@ -235,7 +239,27 @@ func (s *Service) send(ctx context.Context, kind, id string, parts docParts, c s
 			firstNonEmpty(c.Name, "customer"), verb, parts.number, supplier),
 		Attachments: []notify.Attachment{{Filename: strings.ReplaceAll(parts.number, "/", "-") + ".pdf", ContentType: "application/pdf", Data: pdf}},
 	}
-	sendErr := s.mailer.Send(ctx, msg)
+	unpaid := false
+	if parts.client && kind == kindInvoice && parts.doc.Due != nil {
+		// A resend once it is paid or canceled must not ask for the money.
+		if err := s.db.Read(ctx, func(q store.Querier) error {
+			p, err := store.GetPayment(ctx, q, parts.paymentID)
+			unpaid = p.AmountReceived == 0 && p.Status != "canceled"
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if unpaid {
+		msg.Text = clientMail(firstNonEmpty(c.Name, "customer"), supplier, parts)
+	}
+	mailer, configured, sendErr := s.mailerFor(ctx, parts.appID)
+	if sendErr == nil && !configured && parts.client {
+		sendErr = errNoSender
+	}
+	if sendErr == nil {
+		sendErr = mailer.Send(ctx, msg)
+	}
 	rec := store.DocumentSend{ID: ids.New("snd"), Kind: kind, DocID: id, Recipient: c.Email, Status: "sent", SentAt: s.now().UTC()}
 	if sendErr != nil {
 		rec.Status, rec.Error = "failed", sendErr.Error()
@@ -335,7 +359,7 @@ func (s *Service) loadParts(ctx context.Context, q store.Queryer, kind, id strin
 	}
 	d.Lines, d.Totals = lines, totals
 	d.ForeignAmount = cn.Total
-	return docParts{doc: d, number: cn.Number, pdfBlobID: cn.PDFBlobID, paymentID: cn.PaymentID, entityID: cn.TaxEntityID, appID: cn.AppID, pending: base.pending}, nil
+	return docParts{doc: d, number: cn.Number, pdfBlobID: cn.PDFBlobID, paymentID: cn.PaymentID, entityID: cn.TaxEntityID, appID: cn.AppID, pending: base.pending, client: base.client}, nil
 }
 
 func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.Invoice) (docParts, error) {
@@ -391,7 +415,7 @@ func (s *Service) invoiceParts(ctx context.Context, q store.Queryer, inv store.I
 		}
 	}
 	return docParts{doc: d, number: inv.Number, pdfBlobID: inv.PDFBlobID, paymentID: inv.PaymentID, entityID: inv.TaxEntityID, appID: inv.AppID,
-		pending: inv.Currency != "INR" && inv.FXRate == "" && (!own || inv.CGST+inv.SGST+inv.IGST != 0)}, nil
+		client: inv.DueOn != "", pending: inv.Currency != "INR" && inv.FXRate == "" && (!own || inv.CGST+inv.SGST+inv.IGST != 0)}, nil
 }
 
 // docMoney is the currency and rate docLines prints inv's amounts with. A

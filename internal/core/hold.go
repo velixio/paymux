@@ -348,6 +348,9 @@ func (s *Service) RejectReviewGuarded(ctx context.Context, actor audit.Actor, pa
 		if err := s.emitPayment(ctx, tx, "payment.canceled", p, FlagRejected, ""); err != nil {
 			return err
 		}
+		if err := s.canceled(ctx, tx, p); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, audit.Entry{OrgID: p.OrgID, Actor: actor, Action: "payment.reject",
 			Target: p.ID, Before: before, After: ViewPayment(p)})
 	})

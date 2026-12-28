@@ -182,3 +182,29 @@ func Fill(data *web.PayPage, c store.Customer, currency string, n Need) {
 		}
 	}
 }
+
+// OperatorProblem words a problem from Parse for an operator, who types
+// the buyer's details rather than their own.
+func OperatorProblem(key string) string {
+	switch strings.TrimPrefix(key, "billing.err.") {
+	case "name":
+		return "Enter the buyer's name."
+	case "email":
+		return "Enter a valid email address, or leave it empty."
+	case "country", "country_required":
+		return "Choose the buyer's country."
+	case "state_invalid", "state_required":
+		return "Choose the buyer's state: it decides the GST on the invoice."
+	case "gstin":
+		return "That GSTIN is not valid."
+	case "legal_name":
+		return "Enter the legal name the GSTIN is registered to."
+	case "gst_state":
+		return "The GSTIN belongs to a different state than the one chosen."
+	case "address":
+		return "Enter the buyer's address: an invoice of this size needs it."
+	case "pin":
+		return "Enter the buyer's six-digit PIN code: an invoice of this size needs it."
+	}
+	return "One of the buyer's details is too long."
+}

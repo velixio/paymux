@@ -390,11 +390,21 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 		if err != nil {
 			return err
 		}
-		otherOpen := false
+		otherOpen, awaitsTransfer, otherAuthorized := false, false, false
 		for _, o := range attempts {
 			switch state.AttemptStatus(o.Status) {
 			case state.AttemptCreated, state.AttemptPending, state.AttemptAuthorized:
 				otherOpen = otherOpen || o.ID != a.ID
+			}
+			if o.ID != a.ID && o.Status == string(state.AttemptAuthorized) {
+				otherAuthorized = true
+			}
+			if o.ID != a.ID && o.Status == string(state.AttemptCreated) && !awaitsTransfer {
+				pa, err := store.GetProviderAccount(ctx, tx, o.ProviderAccountID)
+				if err != nil {
+					return err
+				}
+				awaitsTransfer = isManual(pa.Connector)
 			}
 		}
 
@@ -468,6 +478,14 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 				if err := s.handleDuplicate(ctx, tx, &p, a, snap, now, &alerts); err != nil {
 					return err
 				}
+			}
+		}
+		if snap.Status == state.AttemptFailed && p.Status == string(state.PaymentProcessing) && awaitsTransfer && !otherAuthorized {
+			// An invoice the buyer tried to pay online: nothing is being processed
+			// any more, and it is open again to a transfer, another try or a cancel.
+			p.Status = string(state.PaymentRequiresAction)
+			if err := store.UpdatePayment(ctx, tx, &p, now); err != nil {
+				return err
 			}
 		}
 		if isDecline(snap) {
@@ -600,7 +618,12 @@ func (s *Service) handleDuplicate(ctx context.Context, tx store.Tx, p *store.Pay
 	if err := json.Unmarshal(v.Raw, &action); err != nil {
 		return err
 	}
-	if action == "auto_refund" {
+	pa, err := store.GetProviderAccount(ctx, tx, extra.ProviderAccountID)
+	if err != nil {
+		return err
+	}
+	// Paymux cannot send a bank transfer back: an operator does.
+	if action == "auto_refund" && !isManual(pa.Connector) {
 		// A full refund of the EXTRA attempt only. The duplicate is not a
 		// supply, so it gets no invoice and its refund no credit note.
 		_, err := s.insertRefund(ctx, tx, *p, extra, snap.Amount, "duplicate_payment", "system", "", audit.System)

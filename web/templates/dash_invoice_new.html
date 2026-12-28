@@ -1,0 +1,33 @@
+{{define "title"}}New invoice - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<p><a href="/dashboard/invoices">&larr; Invoices</a></p>
+<h1>New invoice <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Clients}}{{if not .ID}}{{if .Rows}}<form method="get" action="/dashboard/invoices/new" class="stack">
+<label>Customer
+<select class="field" name="customer" required>{{range .Rows}}<option value="{{.ID}}">{{.Name}} - {{.App}}</option>{{end}}</select></label>
+<button class="btn" type="submit">Continue</button>
+</form>
+<p class="muted">Not on the list? <a href="/dashboard/customers/new">Add the customer</a> first.</p>{{else}}<p>No customers yet. <a href="/dashboard/customers/new">Add the customer</a> first.</p>{{end}}
+{{else}}<p class="muted">The invoice gets its number now, is dated today and is emailed to the customer. To undo it, cancel its payment: a credit note is issued, as a number is never taken back.</p>
+<dl class="facts"><dt>Customer</dt><dd><a href="/dashboard/customers/{{.ID}}">{{.F.Name}}</a><br><small>{{.F.Email}}</small></dd></dl>
+<form method="post" action="/dashboard/invoices/new" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="customer" value="{{.ID}}">
+<label>Bank account
+<select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Clients.Order.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Total, GST included
+<input class="field" name="amount" inputmode="decimal" value="{{.Order.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .Order.Currency}}</select></label>
+<label>Description (printed on the invoice)
+<input class="field" name="description" value="{{.Order.Description}}" maxlength="1000" required></label>
+<label>Order reference (optional)
+<input class="field" name="order_ref" value="{{.Order.OrderRef}}" maxlength="255" autocomplete="off"></label>
+<label>Due on
+<input class="field" name="due_on" type="date" min="{{.Today}}" value="{{.Order.DueOn}}" required></label>
+<button class="btn" type="submit">Issue and email the invoice</button>
+</form>{{end}}{{end}}
+{{template "dash_close" .}}{{end}}

@@ -49,7 +49,7 @@
 <form method="post" action="/dashboard/settings/ai-connections/refund-caps" class="stack">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 {{range .CapRows}}<div class="settings-field-grid">
-<label>Currency<input class="field" name="currency" value="{{.Currency}}" maxlength="3" autocomplete="off" placeholder="USD"></label>
+<label>Currency<select class="field" name="currency"><option value="">Choose</option>{{template "currency_options" .Currency}}</select></label>
 <label>Per refund<input class="field" name="per_refund" value="{{.PerRefund}}" inputmode="decimal" autocomplete="off" placeholder="50.00"></label>
 <label>Per 24 hours<input class="field" name="daily" value="{{.Daily}}" inputmode="decimal" autocomplete="off" placeholder="500.00"></label>
 </div>{{end}}

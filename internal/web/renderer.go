@@ -180,6 +180,9 @@ func (g *registry) funcs(themeCSS, lang string) template.FuncMap {
 		"themeCSS": func() string { return themeCSS },
 		"t":        func(key string, args ...any) string { return g.translate(lang, key, args...) },
 		"lang":     func() string { return lang },
+		// The choices of a currency or country field; see _choices.html.
+		"currencies": currencyChoices,
+		"countries":  countryChoices,
 	}
 }
 

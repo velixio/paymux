@@ -427,6 +427,9 @@ func (r *renderer) money(minor int64) string {
 	return r.d.Currency + " " + sign + whole
 }
 
+// AmountDue is what d asks for, as printed on it.
+func AmountDue(d Document) string { return (&renderer{d: d}).money(d.Totals.Total) }
+
 // payTo prints how to pay an invoice issued before the money came.
 func (r *renderer) payTo() {
 	d := r.d

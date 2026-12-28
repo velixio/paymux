@@ -43,8 +43,10 @@ and "may pay online". A Customers page lists managed ones; checkout buyers do
 not appear. Email is required. A customer belongs to one app and mode.
 
 ### 3. New invoice
-Replaces the typed-buyer form. Choose a customer; their bank account is filled
-in and can be changed. Currency is a dropdown of what that account accepts.
+Replaces the typed-buyer form for apps that issue invoices; an app that issues
+none keeps Record bank transfer. Choose a customer; their bank account is filled
+in and can be changed. Currency is a dropdown that starts with one the account
+accepts; another is refused.
 Then amount, description and due date. Issuing creates the payment and its
 invoice in one transaction, then emails it.
 - Mark received finds the existing invoice and issues no second one.
@@ -63,8 +65,8 @@ export with no tax does not wait for the rate; one with tax does, as today.
 
 ### 5. Monthly invoices
 Customer, bank account, amount, currency, description (`{month}` is filled in),
-day 1-28, payment days, start, optional end, pause. A daily job in IST issues
-what is due. One invoice per schedule and month is enforced by a unique key, so
+day 1-28, payment days, start, optional end, pause. A job in IST issues
+what is due, hourly from 9 in the morning. One invoice per schedule and month is enforced by a unique key, so
 a retry or restart cannot send two. A late run is dated the day it runs. A
 failure raises an ops alert and is retried.
 
@@ -76,7 +78,18 @@ SMTP settings are used. A client invoice is always emailed, whatever
 "not sent", with an alert. A resend uses the same sender.
 
 ### 7. Currency fields
-Every dashboard form that takes a currency as text becomes a dropdown.
+Every dashboard form that takes one currency becomes a dropdown, and an app's
+accepted currencies a multiple choice. Routing rules keep their list field.
+
+### 8. Payout vouchers
+"PAYOUT RECEIVED VOUCHER - Not a tax invoice" records money received from a
+payment provider whose sales were invoiced to the buyers. Its own `PRV` numbers
+per company and financial year; no GST; in no GST report. It shows gross,
+refunds, fees and net, the payout and bank references, and the first and last
+invoice covered, which must exist. One live voucher per payout reference; a
+voided number is not used again. It must not be called a receipt voucher, which
+is a GST document for advances (CGST Rules, rule 50). Use it only once the
+accountant and the bank or remittance partner accept it.
 
 ## Order of go-live
 The series never goes back in date. Past months must be invoiced before the

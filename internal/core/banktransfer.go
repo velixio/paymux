@@ -37,6 +37,9 @@ type BankPaymentInput struct {
 	// of a client who needs it before paying is issued here. Such a payment
 	// waits until it is paid or canceled.
 	Then PaymentHook
+	// Online names the connectors the buyer may also pay with, on the hosted
+	// pay page (OpenPayPage). None by default.
+	Online []string
 }
 
 // invoicedPaymentTTL is how long a payment invoiced up front waits: an unpaid
@@ -66,7 +69,7 @@ func (s *Service) CreateBankPayment(ctx context.Context, in BankPaymentInput) (s
 			return newErr(ErrInvalid, "this bank account does not accept %s", cp.Currency)
 		}
 		// Only its bank account can take the payment, so no checkout can.
-		cp.AllowedConnectors = []string{pa.Connector}
+		cp.AllowedConnectors = append([]string{pa.Connector}, in.Online...)
 		ttl := bankPaymentTTL
 		if in.Then != nil {
 			ttl = invoicedPaymentTTL

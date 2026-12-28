@@ -89,7 +89,7 @@ test("lists actions, pages and open tabs with no query", async () => {
   ctrlK();
   await box();
   const names = optionNames().join("|");
-  expect(names).toContain("Create payment link");
+  expect(names).toContain("New payment link");
   expect(names).toContain("Toggle theme");
   expect(names).toContain("Switch to test");
   expect(names).toContain("Apps");
@@ -174,16 +174,16 @@ test("opened items are remembered and listed first next time", async () => {
   await mount();
   ctrlK();
   fireEvent.click(
-    await screen.findByRole("option", { name: /Create payment link/ }),
+    await screen.findByRole("option", { name: /New payment link/ }),
   );
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
   expect(localStorage.getItem("paymux-recent:u@example.com (admin)")).toContain(
-    "Create payment link",
+    "New payment link",
   );
   ctrlK();
   await box();
   expect(screen.getByText("Recent")).toBeTruthy();
-  expect(optionNames()[0]).toContain("Create payment link");
+  expect(optionNames()[0]).toContain("New payment link");
 });
 
 test("free text offers payments and invoices searches", async () => {

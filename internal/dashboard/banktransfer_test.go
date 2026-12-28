@@ -39,9 +39,27 @@ func bankForm(app store.App, tok string) url.Values {
 		"amount": {"1,180.00"}, "currency": {"INR"}, "order_ref": {"PO-7"}, "description": {"Annual plan"}, "csrf": {tok}}
 }
 
-// createBank creates a waiting bank payment through the form and returns its id.
+// invoicing turns an app's invoices on or off.
+func (e *env) invoicing(app store.App, on bool) {
+	e.t.Helper()
+	n := 0
+	if on {
+		n = 1
+	}
+	if err := e.db.Write(ctx, func(tx store.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE app_tax_profiles SET issue_invoices = ? WHERE app_id = ?", n, app.ID)
+		return err
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// createBank creates a waiting bank payment through the form, which only apps
+// that do not invoice have, and returns its id. The app invoices afterwards.
 func (e *env) createBank(c *http.Client, app store.App) string {
 	e.t.Helper()
+	e.invoicing(app, false)
+	defer e.invoicing(app, true)
 	r, body := e.post(c, bankNew, bankForm(app, csrfOf(e.t, e.pageOK(c, bankNew))))
 	id, ok := strings.CutPrefix(r.Header.Get("Location"), "/dashboard/payments/")
 	if r.StatusCode != 303 || !ok {
@@ -60,6 +78,9 @@ func TestBankTransferEndToEnd(t *testing.T) {
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.bankAccount("pa_bank", app)
 		op := e.roleClient("operator")
+		lacks(t, e.pageOK(op, "/dashboard/payments"), `href="`+bankNew+`"`)
+		has(t, e.pageOK(op, bankNew), "choose the customer under")
+		e.invoicing(app, false)
 		has(t, e.pageOK(op, "/dashboard/payments"), `href="`+bankNew+`"`)
 
 		id := e.createBank(op, app)
@@ -171,6 +192,7 @@ func TestBankTransferFormChecksTheBuyer(t *testing.T) {
 		e := newEnv(t, db)
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.bankAccount("pa_bank", app)
+		e.invoicing(app, false)
 		op := e.roleClient("operator")
 		tok := csrfOf(t, e.pageOK(op, bankNew))
 		payments := e.count("SELECT COUNT(*) FROM payments")

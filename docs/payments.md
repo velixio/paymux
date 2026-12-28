@@ -100,7 +100,28 @@ allowances on the storefront.
 
 Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links` or the dashboard. The API reference defines the exact shape and limits.
 
+## Invoice a customer before they pay
+
+Some customers need the tax invoice before their bank sends the money. For an app that issues GST invoices:
+
+1. Once: under **Providers**, add a **Bank transfer** account for each bank account, with the full account number or IBAN, and link it to the app. The details are encrypted and are printed on the invoices that use the account.
+2. **Customers > New customer**: name, email, billing address, GSTIN if any, the bank account they pay into and their days to pay. **Also offer Pay online** adds a button to the invoice's page that takes the app's own providers, never a merchant of record, which would invoice the buyer itself.
+3. **Invoices > New invoice**: choose the customer, then the amount (GST included), currency and description. The invoice takes the next number of the series, is dated today and is emailed with its PDF.
+4. When the money arrives, open the payment and choose **Mark received**. No second invoice is issued. To undo an unpaid invoice choose **Cancel this payment**: a full credit note is issued.
+
+A **monthly invoice** on the customer's page is issued and emailed by itself on the day you choose (1 to 28), from 9:00 IST. `{month}` in the description becomes the month. If one cannot be issued an alert is raised and it is tried again every hour; it is then dated the day it goes out. Months missed while it was paused are not issued.
+
+An invoice number and date never go backwards. Issue the invoices of past months ([backfill](runbook.md)) before the first of these.
+
+**Email senders** holds the SMTP account each app's invoices are sent from (STARTTLS, usually port 587). An app without one uses the server's `PAYMUX_SMTP_*` settings; with neither, the invoice is issued, marked not sent and an alert is raised.
+
+## Payout vouchers
+
+**Payout vouchers** records money received from a payment provider, for sales already invoiced to the buyers. The PDF is headed "PAYOUT RECEIVED VOUCHER - Not a tax invoice". It has its own numbers (`PRV-27-0001`), charges no GST and is in no GST report. The invoices it covers must exist first. Ask your accountant before relying on it.
+
 ## Record a bank transfer
+
+For apps that issue no GST invoices. An app that does uses **New invoice** above.
 
 For a buyer who pays straight into your bank account, outside every provider.
 

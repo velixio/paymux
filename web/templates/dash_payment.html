@@ -50,14 +50,14 @@
 <div class="pt-mainc">
 {{with .Bank}}{{if .CanReceive}}<div class="pt-panel pt-bank">
 <h2>{{template "pt_i" "wallet"}}Waiting for the bank transfer</h2>
-<p class="pt-note">Ask the buyer to write the reference <code>{{$.Pay.ID}}</code> on the transfer. When the money is in your account, record it here: the invoice is issued then.</p>
+<p class="pt-note">Ask the buyer to write the reference <code>{{$.Pay.ID}}</code> on the transfer. When the money is in your account, record it here. If it has no invoice yet, one is issued then.</p>
 <form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-received" class="stack">{{template "pt_csrf" $.CSRF}}
 <label>Date received<input class="field" type="date" name="received_on" value="{{.ReceivedOn}}" max="{{.Today}}" required></label>
 <label>Amount received in {{$.Pay.Currency}}<input class="field" name="received_amount" value="{{.ReceivedAmount}}" inputmode="decimal" required autocomplete="off"></label>
 <label>UTR (the bank's transaction reference)<input class="field" name="received_utr" value="{{.ReceivedUTR}}" maxlength="80" required autocomplete="off"></label>
 <button class="btn" type="submit">Mark received</button>
 </form>
-{{if .CanCancel}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-cancel" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Nothing was received. The payment is closed and no invoice is issued.">{{template "pt_i" "x"}}Cancel this payment</button></form>{{end}}
+{{if .CanCancel}}<form method="post" action="/dashboard/payments/{{$.Pay.ID}}/bank-cancel" class="inline">{{template "pt_csrf" $.CSRF}}<button class="pt-ghost" type="submit" title="Nothing was received. The payment is closed. An invoice issued already is credited in full.">{{template "pt_i" "x"}}Cancel this payment</button></form>{{end}}
 </div>{{end}}
 {{if .CanRefund}}<details class="pt-panel pt-more pt-bank"{{if .RefundOpen}} open{{end}}><summary>{{template "pt_i" "undo"}}Record refund</summary>
 <p class="pt-note">Send the money back from your bank first, then record it here: the credit note is issued then. Up to {{.Left}} is left to refund.</p>

@@ -84,7 +84,11 @@ type Page struct {
 	LinkForm   linkFormValues
 
 	// recording a bank transfer
-	Bank *bankFormView
+	Bank           *bankFormView
+	RecordTransfer bool // the payments page offers it: some app with a bank account issues no invoices
+
+	// customers, new invoice, email senders and payout vouchers
+	Clients *clientsView
 
 	// appearance
 	ThemeRows      []themeRow
@@ -148,6 +152,7 @@ func (d *Dashboard) routesPages() {
 	d.routesAnalytics()
 	d.routesLogs()
 	d.routesInvoices()
+	d.routesClients()
 	d.routesTax()
 	d.routesProviders()
 	d.routesDomains()

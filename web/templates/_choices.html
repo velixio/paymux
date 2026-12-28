@@ -1,0 +1,2 @@
+{{define "currency_options"}}{{range currencies .}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}
+{{define "country_options"}}{{range countries .}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}{{end}}

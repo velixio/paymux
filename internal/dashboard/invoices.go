@@ -53,8 +53,12 @@ type docView struct {
 	Billing                                                store.Billing
 	ReissueReason                                          string
 	EInvoice                                               *eInvoiceView
-	CreditEInvoiceHref                                     string // credit notes of B2B and export invoices: the CRN JSON
+	Due                                                    *docDue // an invoice issued before payment
+	CreditEInvoiceHref                                     string  // credit notes of B2B and export invoices: the CRN JSON
 }
+
+// docDue is when an invoice issued before payment is due, and whether it is paid.
+type docDue struct{ On, State string }
 
 func (d *Dashboard) routesInvoices() {
 	m := d.mux
@@ -264,6 +268,7 @@ func (d *Dashboard) invoicePage(w http.ResponseWriter, r *http.Request, s *sessi
 func (d *Dashboard) renderInvoice(w http.ResponseWriter, r *http.Request, s *session, m docMessage) {
 	ctx := r.Context()
 	var inv store.Invoice
+	var pay store.Payment
 	var cns []store.CreditNote
 	var sends []store.DocumentSend
 	var ent store.TaxEntity
@@ -273,6 +278,9 @@ func (d *Dashboard) renderInvoice(w http.ResponseWriter, r *http.Request, s *ses
 			return err
 		}
 		if cns, err = store.CreditNotesForInvoice(ctx, q, inv.ID); err != nil {
+			return err
+		}
+		if pay, err = store.GetPayment(ctx, q, inv.PaymentID); err != nil {
 			return err
 		}
 		if sends, err = store.DocumentSends(ctx, q, "invoice", inv.ID); err != nil {
@@ -296,6 +304,9 @@ func (d *Dashboard) renderInvoice(w http.ResponseWriter, r *http.Request, s *ses
 		Entity: firstNonBlank(ent.TradeName, ent.LegalName), EntityID: ent.ID, SupplyType: inv.SupplyType, PlaceOfSupply: inv.PlaceOfSupply,
 		Currency: inv.Currency, FXRate: inv.FXRate, PaymentID: inv.PaymentID, Flags: inv.Flags, PDFReady: inv.PDFBlobID != "",
 		PDFHref: prefix + "/invoices/" + inv.ID + "/pdf", CanResend: s.can(authz.InvoiceReissue), CanReissue: s.can(authz.SettingsWrite) && len(cns) == 0}
+	if inv.DueOn != "" {
+		doc.Due = &docDue{On: inv.DueOn, State: invoiceState(inv, pay, d.today())}
+	}
 	_ = json.Unmarshal(inv.Supplier, &doc.Supplier)
 	_ = json.Unmarshal(inv.Recipient, &doc.RecipientView)
 	d.fillTotals(doc, inv.Lines, inv.Currency, inv.Taxable, inv.CGST, inv.SGST, inv.IGST, inv.Total)

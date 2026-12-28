@@ -2,6 +2,7 @@ package invoice
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -108,7 +109,18 @@ func (s *Service) payTo(ctx context.Context, q store.Queryer, accountID string) 
 // PDF and the email.
 type payDetails struct {
 	bank.Details
-	URL string `json:"url,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Online bool   `json:"online,omitempty"`
+}
+
+// payOnline reports whether inv may be paid on the hosted pay page.
+func payOnline(inv store.Invoice) bool {
+	var d payDetails
+	return inv.DueOn != "" && json.Unmarshal(inv.PayTo, &d) == nil && d.Online
+}
+
+func tokenMatches(token, hash string) bool {
+	return subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(hash)) == 1
 }
 
 // due is what the PDF prints of an invoice issued before payment.
