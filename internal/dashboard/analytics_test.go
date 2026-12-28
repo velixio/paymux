@@ -80,7 +80,7 @@ func TestAnalyticsPageSeparatesModesAndRanksCountries(t *testing.T) {
 			t.Fatalf("unexpected country CSV (%d):\n%s", resp.StatusCode, csv)
 		}
 		overview := e.pageOK(viewer, "/dashboard/overview?range=7d&currency=USD")
-		if !strings.Contains(overview, "Payment outcomes") || !strings.Contains(overview, "Top countries") || !strings.Contains(overview, ">United States</strong>") {
+		if !strings.Contains(overview, "Payment outcomes") || !strings.Contains(overview, "Top countries") {
 			t.Error("overview is missing analytics summary")
 		}
 	})

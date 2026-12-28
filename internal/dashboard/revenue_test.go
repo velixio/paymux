@@ -744,3 +744,58 @@ func TestRevenueExclusionsNameRefunds(t *testing.T) {
 		lacks(t, body, "0.00 EUR,", "0.00 SEK")
 	})
 }
+
+// The Overview's top countries take their amounts from the ledger, converted as
+// the revenue above them is, so with the last row they add up to Gross.
+func TestTopCountriesAddUpToGross(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		vw := e.roleClient("viewer")
+		app := e.seedApp("alpha")
+		pay := func(id, country, currency string, amount int64) {
+			t.Helper()
+			err := db.Write(ctx, func(tx store.Tx) error {
+				return store.InsertPayment(ctx, tx, store.Payment{ID: id, OrgID: store.DefaultOrgID, AppID: app.ID, Mode: "live", Kind: "one_time", Amount: amount,
+					AmountReceived: amount, Currency: currency, Country: country, Status: "succeeded", Metadata: map[string]string{}, ClientSecretHash: "h",
+					ExpiresAt: e.d15(20), Version: 1, CreatedAt: e.d15(13), UpdatedAt: e.d15(13)})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.seedLedger(ledRow{id, "charge", currency, amount, e.d15(13)})
+		}
+		pay("us", "US", "USD", 9000)
+		pay("de_usd", "DE", "USD", 1000)
+		pay("de_eur", "DE", "EUR", 8000) // 90.00 USD
+		pay("in", "IN", "INR", 640000)   // 80.00 USD
+		e.seedLedger(ledRow{"us", "refund", "USD", -500, e.d15(13)})
+		e.seedRates(store.FXRate{Currency: "USD", Date: "2027-01-13", Rate: "80"}, store.FXRate{Currency: "EUR", Date: "2027-01-13", Rate: "90"})
+		row := func(label string, paid int, amount string) string {
+			return fmt.Sprintf(`<strong>%s</strong><small>%d paid</small></span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="W" height="10" rx="3"></rect></svg><span class="country-rank-value">%s</span>`, label, paid, amount)
+		}
+		width := regexp.MustCompile(`<rect width="\d+" height="10"`)
+		page := func(query string) string {
+			return width.ReplaceAllString(e.pageOK(vw, "/dashboard/overview?range=7d"+query), `<rect width="W" height="10"`)
+		}
+
+		e.setDefaultCurrency("USD")
+		body := page("")
+		has(t, body, "270.00 USD", row("Germany", 2, "100.00 USD"), row("United States", 1, "90.00 USD"), row("India", 1, "80.00 USD"),
+			"<strong>4</strong> created", "<strong>4</strong> paid", "/dashboard/analytics?country=DE")
+		if strings.Index(body, ">Germany<") > strings.Index(body, ">United States<") {
+			t.Error("not ranked by gross")
+		}
+		lacks(t, body, "other countries")
+
+		// One currency on its own is not converted.
+		body = page("&currency=EUR")
+		has(t, body, row("Germany", 1, "80.00 EUR"), "<strong>1</strong> created")
+		lacks(t, body, ">United States<", ">India<")
+
+		// More countries than fit share the last row.
+		for i, cc := range []string{"FR", "BR", "AU", "SG"} {
+			pay("p_"+cc, cc, "USD", int64(1000*(i+1)))
+		}
+		has(t, page(""), "370.00 USD", row("Singapore", 1, "40.00 USD"), row("Australia", 1, "30.00 USD"), row("2 other countries", 2, "30.00 USD"))
+	})
+}
