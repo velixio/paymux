@@ -337,6 +337,11 @@ func (a *App) Start(ctx context.Context) error {
 		return links.OnPaymentSucceeded(ctx, tx, p, at)
 	}
 	vpnCheck := newVPNCheck(a.cfg, db, box, out, alerts, a.log)
+	if saved, err := vpnCheck.ImportEnvKey(ctx); err != nil {
+		a.log.Warn("PAYMUX_VPNAPI_KEY could not be saved to the VPN check settings; it is used from the environment", "err", err.Error())
+	} else if saved {
+		a.log.Info("PAYMUX_VPNAPI_KEY saved to the VPN check settings; change it there from now on")
+	}
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: emitter, Router: rt, Alerts: alerts,
 		OnPaymentSucceeded: onPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: vpnCheck})
 	inv.SetPayPage(svc.OpenPayPage)

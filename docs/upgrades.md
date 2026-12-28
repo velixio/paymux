@@ -219,7 +219,7 @@ Paymux now records the IP of each browser that opens a pay page, and two new set
 
 ## Release note: the VPN check has its own settings
 
-The VPN check is set under **Organization settings → VPN check**: on or off, the vpnapi.io key and its daily limit. An install that sets `PAYMUX_VPNAPI_KEY` keeps working as before until something is saved there. IPs looked up by an earlier release are asked again once, at their next payment, because their stored answer does not say whether a VPN was checked for.
+The VPN check is set under **Organization settings → VPN check**: on or off, the vpnapi.io key and its daily limit. An install that sets `PAYMUX_VPNAPI_KEY` needs no action: at the first start its key is saved there, encrypted, with the check on. Later changes are made there, not in the environment. IPs looked up by an earlier release are asked again once, at their next payment, because their stored answer does not say whether a VPN was checked for.
 
 ## Release note: refusing fraud before any charge
 

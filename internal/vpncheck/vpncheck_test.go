@@ -279,3 +279,38 @@ func TestAnOutageNeverShowsTheKey(t *testing.T) {
 		}
 	})
 }
+
+func TestTheEnvironmentKeyIsSavedOnlyWhenNothingWasSetUp(t *testing.T) {
+	each(t, "env-key", nil, func(e *env) {
+		_, _ = e.look() // counted before the import, with the same key
+		for i, want := range []bool{true, false} {
+			if saved, err := e.svc.ImportEnvKey(ctx); err != nil || saved != want {
+				e.Fatalf("import %d: %v %v", i, saved, err)
+			}
+		}
+		if st := e.state(); !st.On || !st.KeySaved || st.Used != 1 || st.DailyLimit != 1000 {
+			e.Fatalf("%+v", st)
+		}
+		if _, err := e.look(); err != nil || e.key != "env-key" {
+			e.Fatalf("%v key %q", err, e.key)
+		}
+		e.save(true, "own-key", 5000)
+		if saved, err := e.svc.ImportEnvKey(ctx); err != nil || saved {
+			e.Fatalf("replaced a saved key: %v %v", saved, err)
+		}
+		if _, err := e.look(); err != nil || e.key != "own-key" {
+			e.Fatalf("%v key %q", err, e.key)
+		}
+	})
+	each(t, "env-key", nil, func(e *env) {
+		e.save(false, "", 1000)
+		if saved, err := e.svc.ImportEnvKey(ctx); err != nil || saved || e.state().On {
+			e.Fatalf("turned on what was saved as off: %v %v", saved, err)
+		}
+	})
+	each(t, "", nil, func(e *env) {
+		if saved, err := e.svc.ImportEnvKey(ctx); err != nil || saved {
+			e.Fatalf("nothing to import: %v %v", saved, err)
+		}
+	})
+}

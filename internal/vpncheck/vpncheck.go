@@ -45,7 +45,8 @@ type Alerter interface {
 type Options struct {
 	DB  *store.DB
 	Box *secrets.Box
-	// EnvKey is PAYMUX_VPNAPI_KEY, used until a key is saved.
+	// EnvKey is PAYMUX_VPNAPI_KEY, saved by ImportEnvKey when the check was never
+	// set up, and used while no key is saved.
 	EnvKey string
 	// Fallback answers with the country only, when the check is off or fails. Optional.
 	Fallback iprep.Looker
@@ -222,6 +223,42 @@ func (s *Service) note(ctx context.Context, orgID string, lookupErr error) error
 		return err
 	}
 	return s.o.Alerts.Raise(ctx, *alert)
+}
+
+// ImportEnvKey saves the environment's key, with the check on, when nothing was
+// ever set up, so that an install that had only PAYMUX_VPNAPI_KEY needs no
+// setting up. Settings that were saved, even as off, are left alone. It reports
+// whether it saved the key.
+func (s *Service) ImportEnvKey(ctx context.Context) (saved bool, err error) {
+	if s.o.EnvKey == "" {
+		return false, nil
+	}
+	err = s.o.DB.Write(ctx, func(tx store.Tx) error {
+		saved = false
+		org, err := store.FirstOrgID(ctx, tx)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		c, err := store.LockVPNCheck(ctx, tx, org)
+		if err != nil || c.Enabled != nil || len(c.APIKeyEnc) > 0 {
+			return err
+		}
+		if c.APIKeyEnc, err = s.o.Box.Seal([]byte(s.o.EnvKey), secrets.AADVPNCheck(org)); err != nil {
+			return err
+		}
+		on := true
+		c.Enabled = &on
+		if err := store.PutVPNCheck(ctx, tx, c, s.o.Now()); err != nil {
+			return err
+		}
+		saved = true
+		return audit.Record(ctx, tx, audit.Entry{OrgID: org, Actor: audit.System, Action: "vpn_check.import", Target: org,
+			After: map[string]any{"enabled": true, "daily_limit": c.DailyLimit, "key_from": "PAYMUX_VPNAPI_KEY"}})
+	})
+	return saved && err == nil, err
 }
 
 // Status is what the settings page shows. It never holds the key.
