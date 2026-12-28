@@ -100,7 +100,7 @@ func (v *VPNAPI) Lookup(ctx context.Context, ip string) (Info, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+url.PathEscape(ip)+"?key="+url.QueryEscape(v.Key), nil)
 	if err != nil {
-		return Info{}, err
+		return Info{}, errors.New("iprep: vpnapi.io request could not be built") // err holds the URL, and so the key
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)

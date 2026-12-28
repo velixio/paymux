@@ -43,6 +43,10 @@ func TestVPNAPIErrorsNeverCarryTheKey(t *testing.T) {
 	if _, err := v.Lookup(context.Background(), "203.0.113.24"); err == nil || strings.Contains(err.Error(), "secret-key") {
 		t.Fatalf("transport error: %v", err)
 	}
+	v.BaseURL = "http://bad host/" // no request can be built
+	if _, err := v.Lookup(context.Background(), "203.0.113.24"); err == nil || strings.Contains(err.Error(), "secret-key") {
+		t.Fatalf("request error: %v", err)
+	}
 }
 
 func TestOnlyPublicIPsAreLookedUp(t *testing.T) {

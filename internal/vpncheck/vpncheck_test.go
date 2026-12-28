@@ -63,6 +63,7 @@ type env struct {
 	alerts *alerts
 	now    time.Time
 	mu     sync.Mutex
+	close  func() // takes vpnapi.io down
 	status int    // what vpnapi.io answers
 	body   string // "" is a VPN
 	key    string // the key it last saw
@@ -87,6 +88,7 @@ func newEnv(t *testing.T, db *store.DB, envKey string, fallback iprep.Looker) *e
 		_, _ = w.Write([]byte(e.body))
 	}))
 	t.Cleanup(srv.Close)
+	e.close = srv.Close
 	box, err := secrets.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -257,6 +259,23 @@ func TestLookupsAtOnceAreAllCounted(t *testing.T) {
 		wg.Wait()
 		if st := e.state(); st.Used != 12 {
 			e.Fatalf("counted %d of 12", st.Used)
+		}
+	})
+}
+
+func TestAnOutageNeverShowsTheKey(t *testing.T) {
+	each(t, "env-secret-key", nil, func(e *env) {
+		e.close()
+		for range 3 {
+			if _, err := e.look(); err == nil || strings.Contains(err.Error(), "secret-key") {
+				e.Fatalf("error %v", err)
+			}
+		}
+		e.warned(1, "last 3 VPN lookups failed")
+		for _, text := range []string{e.state().LastError, e.tg.Sent()[0].Text, e.mail.sent[0].Text, e.alerts.raised[0].Message} {
+			if text == "" || strings.Contains(text, "secret-key") {
+				e.Errorf("shown: %q", text)
+			}
 		}
 	})
 }
