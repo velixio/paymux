@@ -72,7 +72,7 @@ The complete list is in [docs/features.md](docs/features.md).
 | **PayU India** | ✅ | ✅ | 🟡 mandates | 🟡 chargebacks | ✅ payments, refunds. Recurring needs PayU to enable it on the merchant |
 | **Zoho Payments** | ✅ | 🟡 | 🟡 UPI AutoPay | none | 🟡 payments ✅ (sandbox, Oct 2026); refunds and UPI AutoPay pending |
 | **Whop** | ✅ | ✅ | ✅ | 🟡 | ✅ payments, refunds, subscriptions, webhooks |
-| **Paddle** | 🟡 | 🟡 | none | none | 🟡 built from the Paddle Billing docs; not yet run against the sandbox |
+| **Paddle** | ✅ | ✅ | 🟡 | 🟡 | ✅ payments, refunds, webhooks, in the sandbox and live. Subscriptions: first payment and cancel ✅ (sandbox), a renewal not yet seen; chargebacks not yet seen |
 | **Your own** | any | any | any | any | Go package or a small signed HTTP service |
 
 ✅ working and tested · 🟡 built, one external step still open. What each gateway can do, exactly: [docs/capabilities.md](docs/capabilities.md).

@@ -486,8 +486,14 @@ Fixed on the way:
 
 ## Paddle
 
-Built from the Paddle Billing documentation; not yet run against a Paddle
-sandbox. Needs a sandbox account with a default payment link on an approved
+Built from the Paddle Billing documentation, then run in the sandbox (28 and 29
+November 2026) and live (11 December 2026). Seen working: one-time card payments in
+USD, a partial refund (sandbox) and a full refund (live), signed webhooks (every
+delivery received was verified), and a monthly subscription's first payment and its
+cancellation (sandbox). Not seen yet: a subscription renewal, a chargeback, and
+currencies other than USD. The items below stay open for the details they name.
+
+A new run needs a sandbox account with a default payment link on an approved
 domain whose page includes Paddle.js, and an API key with the transaction,
 adjustment and notification-setting permissions.
 
