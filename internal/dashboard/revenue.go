@@ -159,7 +159,9 @@ type revenuePoint struct {
 	Start                                  time.Time
 	Label                                  string
 	Gross, Refunds, PrevGross, PrevRefunds int64
-	StartS, GrossS, RefundsS, NetS         string // RFC 3339 start and formatted amounts, for the template and CSV
+	Fees, PrevFees                         int64
+	StartS, GrossS, RefundsS, FeesS, KeptS string // RFC 3339 start and formatted amounts, for the template and CSV
+	FeeRate                                string
 }
 
 type revenuePreset struct {
@@ -183,27 +185,31 @@ type revenueCountry struct {
 const topCountries = 5
 
 type revenueView struct {
-	Countries                             []revenueCountry
-	Query                                 revenueQuery
-	Bucket                                string   // the bucket in use (auto resolved)
-	Currency                              string   // currency of the amounts shown
-	Exp                                   int      // its minor-unit exponent
-	DefaultCurrency                       string   // the default_currency setting; "" when off
-	Converted                             bool     // other currencies were converted into Currency; native views are always false
-	Estimated                             bool     // some conversion used a non-same-day rate
-	MarketRates                           bool     // some conversion used an indicative market rate
-	Excluded                              []string // what the currencies left out for want of a rate amounted to, formatted
-	PrevExcluded                          []string // the same for the previous period, which the change figures compare against
-	Points                                []revenuePoint
-	Gross, Refunds, Net                   int64
-	GrossS, RefundsS, NetS                string
-	GrossChange, NetChange, RefundsChange string
-	Currencies                            []string
-	CurrencyTotals                        []revenueCurrencyTotal
-	Presets                               []revenuePreset
-	Apps                                  []appOpt
-	CSVHref                               string
-	FromS, ToS                            string // custom range inputs, YYYY-MM-DD (To inclusive)
+	Countries                 []revenueCountry
+	Query                     revenueQuery
+	Bucket                    string   // the bucket in use (auto resolved)
+	Currency                  string   // currency of the amounts shown
+	Exp                       int      // its minor-unit exponent
+	DefaultCurrency           string   // the default_currency setting; "" when off
+	Converted                 bool     // other currencies were converted into Currency; native views are always false
+	Estimated                 bool     // some conversion used a non-same-day rate
+	MarketRates               bool     // some conversion used an indicative market rate
+	Excluded                  []string // what the currencies left out for want of a rate amounted to, formatted
+	PrevExcluded              []string // the same for the previous period, which the change figures compare against
+	Points                    []revenuePoint
+	Gross, Refunds            int64
+	Kept                      int64 // gross less refunds and provider fees
+	Fees                      feeTotals
+	slotStart                 func(slot int64) time.Time
+	GrossS, RefundsS, KeptS   string
+	GrossChange, KeptChange   string
+	RefundsChange, FeesChange string
+	Currencies                []string
+	CurrencyTotals            []revenueCurrencyTotal
+	Presets                   []revenuePreset
+	Apps                      []appOpt
+	CSVHref                   string
+	FromS, ToS                string // custom range inputs, YYYY-MM-DD (To inclusive)
 }
 
 // revenue builds the revenue chart data of one org and mode.
@@ -221,6 +227,8 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 
 	var rows, prevRows []store.SeriesRow
 	var countryRows []store.CountrySeriesRow
+	var feeRows, prevFeeRows []store.FeeSeriesRow
+	var accountRows []store.AccountSeriesRow
 	prevFrom := rq.From
 	if rq.To.After(rq.From) {
 		days := int(math.Round(rq.To.Sub(rq.From).Hours() / 24))
@@ -236,8 +244,17 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		if countryRows, err = store.CountryLedgerSeries(ctx, q, f); err != nil {
 			return v, err
 		}
+		if feeRows, err = store.FeeSeries(ctx, q, f); err != nil {
+			return v, err
+		}
+		if accountRows, err = store.AccountLedgerSeries(ctx, q, f); err != nil {
+			return v, err
+		}
 		f.From, f.To = prevFrom, rq.From
 		if prevRows, err = store.LedgerSeries(ctx, q, f); err != nil {
+			return v, err
+		}
+		if prevFeeRows, err = store.FeeSeries(ctx, q, f); err != nil {
 			return v, err
 		}
 	}
@@ -283,10 +300,13 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 	if e, err := money.Exponent(shown); err == nil {
 		v.Exp = e
 	}
+	v.slotStart = func(slot int64) time.Time { return slotTime(slot, hourly, off, loc) }
+	feeSeries, prevFeeSeries := seriesOf(feeRows), seriesOf(prevFeeRows)
 	cur, prev := native(rows, shown), native(prevRows, shown)
+	prevFees := native(prevFeeSeries, shown)
 	inShown := func(rows []store.SeriesRow) ([]convRow, error) { return native(rows, shown), nil }
 	if convert {
-		c, err := newFXConverter(ctx, q, org, target, slices.Concat(rows, prevRows), func(slot int64) string {
+		c, err := newFXConverter(ctx, q, org, target, slices.Concat(rows, prevRows, feeSeries, prevFeeSeries), func(slot int64) string {
 			return slotTime(slot, hourly, off, loc).Format("2006-01-02")
 		})
 		if err != nil {
@@ -297,6 +317,16 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 			return v, err
 		}
 		if prev, prevExcluded, err = c.convert(prevRows); err != nil {
+			return v, err
+		}
+		_, feesExcluded, err := c.convert(feeSeries)
+		if err != nil {
+			return v, err
+		}
+		for _, currency := range sortedKeys(feesExcluded) {
+			v.Fees.Excluded = append(v.Fees.Excluded, fmtMoney(feesExcluded[currency].Gross, currency))
+		}
+		if prevFees, _, err = c.convert(prevFeeSeries); err != nil {
 			return v, err
 		}
 		for _, currency := range sortedKeys(excluded) {
@@ -312,6 +342,16 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		}
 	}
 
+	var gross int64
+	for _, r := range cur {
+		gross += r.Gross
+	}
+	feesExcluded := v.Fees.Excluded
+	if v.Fees, err = sumFees(feeRows, accountRows, inShown, gross, shown); err != nil {
+		return v, err
+	}
+	v.Fees.Excluded = feesExcluded
+
 	// Points.
 	if rq.To.After(rq.From) {
 		idx := map[int64]int{}
@@ -323,6 +363,11 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 			if i, ok := idx[bucketStart(slotTime(r.Slot, hourly, off, loc), v.Bucket, loc).Unix()]; ok {
 				v.Points[i].Gross += r.Gross
 				v.Points[i].Refunds += r.Refunds
+			}
+		}
+		for _, l := range v.Fees.lines {
+			if i, ok := idx[bucketStart(v.slotStart(l.row.Slot), v.Bucket, loc).Unix()]; ok {
+				v.Points[i].Fees += l.converted
 			}
 		}
 		pidx := map[int64]int{}
@@ -337,8 +382,13 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 				v.Points[i].PrevRefunds += r.Refunds
 			}
 		}
+		for _, r := range prevFees {
+			if i, ok := pidx[bucketStart(v.slotStart(r.Slot), v.Bucket, loc).Unix()]; ok && i < len(v.Points) {
+				v.Points[i].PrevFees += r.Gross
+			}
+		}
 	}
-	var pg, pr int64
+	var pg, pr, pf int64
 	for _, r := range cur {
 		v.Gross += r.Gross
 		v.Refunds += r.Refunds
@@ -347,16 +397,22 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		pg += r.Gross
 		pr += r.Refunds
 	}
-	v.Net = v.Gross - v.Refunds
+	for _, r := range prevFees {
+		pf += r.Gross
+	}
+	v.Kept = v.Gross - v.Refunds - v.Fees.Total
 	if v.Countries, err = revenueCountries(countryRows, inShown, v.Gross, shown, rq); err != nil {
 		return v, err
 	}
-	v.GrossChange, v.RefundsChange, v.NetChange = pctChange(v.Gross, pg), pctChange(v.Refunds, pr), pctChange(v.Net, pg-pr)
-	v.GrossS, v.RefundsS, v.NetS = fmtSigned(v.Gross, shown), fmtSigned(v.Refunds, shown), fmtSigned(v.Net, shown)
+	v.GrossChange, v.RefundsChange = pctChange(v.Gross, pg), pctChange(v.Refunds, pr)
+	v.FeesChange, v.KeptChange = pctChange(v.Fees.Total, pf), pctChange(v.Kept, pg-pr-pf)
+	v.GrossS, v.RefundsS, v.KeptS = fmtSigned(v.Gross, shown), fmtSigned(v.Refunds, shown), fmtSigned(v.Kept, shown)
 	for i := range v.Points {
 		p := &v.Points[i]
 		p.StartS = p.Start.Format(time.RFC3339)
-		p.GrossS, p.RefundsS, p.NetS = fmtSigned(p.Gross, shown), fmtSigned(p.Refunds, shown), fmtSigned(p.Gross-p.Refunds, shown)
+		p.GrossS, p.RefundsS = fmtSigned(p.Gross, shown), fmtSigned(p.Refunds, shown)
+		p.FeesS, p.KeptS = fmtSigned(p.Fees, shown), fmtSigned(p.Gross-p.Refunds-p.Fees, shown)
+		p.FeeRate = analyticsRate(p.Fees, p.Gross)
 	}
 
 	// Pickers and links.
@@ -472,6 +528,15 @@ func abs64(n int64) int64 {
 		return -n
 	}
 	return n
+}
+
+// seriesOf is the plain series of fee rows.
+func seriesOf(rows []store.FeeSeriesRow) []store.SeriesRow {
+	out := make([]store.SeriesRow, len(rows))
+	for i, r := range rows {
+		out[i] = r.SeriesRow
+	}
+	return out
 }
 
 // native is the rows of one currency, unconverted.
@@ -789,9 +854,10 @@ func (d *Dashboard) revenueCSV(w http.ResponseWriter, r *http.Request, s *sessio
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="revenue-%s-%s.csv"`, v.Query.Range, v.Currency))
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"start", "label", "currency", "gross", "refunds", "net"})
+	_ = cw.Write([]string{"start", "label", "currency", "gross", "refunds", "net", "fees", "kept"})
 	for _, p := range v.Points {
-		_ = cw.Write([]string{p.StartS, p.Label, v.Currency, majorUnits(p.Gross, v.Currency), majorUnits(p.Refunds, v.Currency), majorUnits(p.Gross-p.Refunds, v.Currency)})
+		_ = cw.Write([]string{p.StartS, p.Label, v.Currency, majorUnits(p.Gross, v.Currency), majorUnits(p.Refunds, v.Currency), majorUnits(p.Gross-p.Refunds, v.Currency),
+			majorUnits(p.Fees, v.Currency), majorUnits(p.Gross-p.Refunds-p.Fees, v.Currency)})
 	}
 	cw.Flush()
 }

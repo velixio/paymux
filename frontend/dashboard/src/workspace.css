@@ -1347,6 +1347,12 @@ main.dash:has(#paymux-react-root) {
   gap: 10px;
   margin: 0 0 14px;
 }
+.react-content .fee-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.react-content .fee-panel {
+  margin-top: 14px;
+}
 .react-content .analytics-kpis article,
 .react-content .analytics-overview-kpis span {
   min-width: 0;
@@ -1537,7 +1543,7 @@ main.dash:has(#paymux-react-root) {
 /* KPI tiles */
 .react-content .revenue-kpis {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 12px;
   margin: 0 0 8px;
 }
@@ -2054,17 +2060,18 @@ main.dash:has(#paymux-react-root) {
   }
 }
 
-/* Phones: the seven range presets share the row evenly, so none is cut. */
+/* Phones: the range presets wrap onto a second row, so none is cut. */
 @media (max-width: 640px) {
   .react-content nav.range-presets {
     display: flex;
+    flex-wrap: wrap;
     width: 100%;
   }
   .react-content nav.range-presets a,
   .react-content .revenue-toolbar nav.range-presets a {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 6px 2px;
+    padding: 6px 8px;
     text-align: center;
     white-space: nowrap;
   }

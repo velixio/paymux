@@ -6,6 +6,7 @@ export type LiveConnection = "connecting" | "live" | "unavailable";
 const LIVE_SECTIONS = new Set([
   "overview",
   "analytics",
+  "fees",
   "payments",
   "subscriptions",
   "invoices",

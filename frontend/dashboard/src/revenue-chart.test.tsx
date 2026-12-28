@@ -33,7 +33,7 @@ test("renders one focusable bar per point with an accessible label", () => {
   const bars = screen.getAllByRole("img");
   expect(bars).toHaveLength(5);
   expect(bars[0].getAttribute("tabindex")).toBe("0");
-  expect(bars[0].getAttribute("aria-label")).toMatch(/1 Oct.*net.*₹800\.00/i);
+  expect(bars[0].getAttribute("aria-label")).toMatch(/1 Oct.*you keep.*₹800\.00/i);
   expect(document.querySelector("svg")!.innerHTML).not.toContain("NaN");
 });
 

@@ -1,0 +1,32 @@
+{{define "title"}}Fees - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+{{with .Revenue}}
+<header class="analytics-header"><div><h1>Fees <span class="mode mode-{{$.Mode}}">{{$.Mode}}</span></h1><p class="muted">What the payment providers charged, by provider, payment method and type{{if .Converted}}, converted to {{.Currency}} at the daily rate{{end}}.</p></div><a class="btn" href="{{.CSVHref}}" download>Download CSV</a></header>
+<nav class="range-presets" aria-label="Fees range">{{range .Presets}}<a href="{{.Href}}"{{if .Current}} aria-current="page" class="active"{{end}}>{{.Label}}</a>{{end}}</nav>
+<form class="analytics-filters filters" method="get" action="/dashboard/fees">
+<label>From<input type="date" name="from" value="{{.FromS}}"></label><label>To<input type="date" name="to" value="{{.ToS}}"></label>
+<label>App<select name="app"><option value="">All apps</option>{{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.Revenue.Query.App}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Currency<select name="currency"><option value="">{{with .DefaultCurrency}}All, converted to {{.}}{{else}}USD preferred{{end}}</option>{{range .Currencies}}<option value="{{.}}"{{if eq . $.Revenue.Query.Currency}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Group by<select name="bucket"><option value="auto"{{if eq .Query.Bucket "auto"}} selected{{end}}>Auto</option><option value="hour"{{if eq .Query.Bucket "hour"}} selected{{end}}>Hour</option><option value="day"{{if eq .Query.Bucket "day"}} selected{{end}}>Day</option><option value="week"{{if eq .Query.Bucket "week"}} selected{{end}}>Week</option><option value="month"{{if eq .Query.Bucket "month"}} selected{{end}}>Month</option><option value="quarter"{{if eq .Query.Bucket "quarter"}} selected{{end}}>Quarter</option></select></label>
+<input type="hidden" name="range" value="custom"><button class="btn small" type="submit">Apply</button>
+</form>
+<section class="analytics-kpis fee-kpis" aria-label="Fee summary">
+<article><span>Gross</span><strong>{{.GrossS}}</strong><small>{{with .GrossChange}}{{.}} vs previous period{{end}}</small></article>
+<article><span>Refunds</span><strong>{{.RefundsS}}</strong><small>{{with .RefundsChange}}{{.}} vs previous period{{end}}</small></article>
+<article><span>Fees</span><strong>{{.Fees.TotalS}}</strong><small>{{with .Fees.Rate}}{{.}} of gross{{end}}{{with .FeesChange}} · {{.}}{{end}}</small></article>
+<article><span>You keep</span><strong>{{.KeptS}}</strong><small>Gross less refunds and fees</small></article>
+</section>
+{{template "fee_notes" .}}
+{{if .Estimated}}<p class="muted">Includes estimated conversions (no rate stored for some days). <a href="/dashboard/fx">FX rates</a></p>{{end}}
+<section class="analytics-panel fee-panel"><div class="analytics-panel-head"><h2>By provider</h2></div>
+<div class="table-scroll"><table class="grid"><thead><tr><th>Provider</th><th>Payments</th><th>Gross</th><th>Fees</th><th>Rate</th><th>No fee reported</th></tr></thead><tbody>{{range .Fees.Providers}}<tr><th scope="row">{{.Name}}</th><td>{{.Paid}}</td><td>{{.GrossS}}</td><td>{{.FeesS}}</td><td>{{.Rate}}</td><td>{{.NoFee}}</td></tr>{{else}}<tr><td colspan="6" class="muted">No payments in this range.</td></tr>{{end}}</tbody></table></div></section>
+<section class="analytics-panel fee-panel"><div class="analytics-panel-head"><h2>By payment method</h2></div>
+<div class="table-scroll"><table class="grid"><thead><tr><th>Method</th><th>Payments</th><th>Gross</th><th>Fees</th><th>Rate</th><th>No fee reported</th></tr></thead><tbody>{{range .Fees.Methods}}<tr><th scope="row">{{.Name}}</th><td>{{.Paid}}</td><td>{{.GrossS}}</td><td>{{.FeesS}}</td><td>{{.Rate}}</td><td>{{.NoFee}}</td></tr>{{else}}<tr><td colspan="6" class="muted">No payments in this range.</td></tr>{{end}}</tbody></table></div></section>
+<section class="analytics-panel fee-panel"><div class="analytics-panel-head"><h2>By type</h2></div>
+<div class="table-scroll"><table class="grid"><thead><tr><th>Fee</th><th>Group</th><th>Amount</th><th>Share of fees</th><th>Of gross</th></tr></thead><tbody>{{range .Fees.Types}}<tr><th scope="row">{{.Label}}</th><td>{{.Group}}</td><td>{{.FeesS}}</td><td>{{.Share}}</td><td>{{.Rate}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No fees in this range.</td></tr>{{end}}</tbody></table></div></section>
+<section class="analytics-panel fee-panel"><div class="analytics-panel-head"><h2>Over time</h2></div>
+<div class="table-scroll"><table class="grid"><thead><tr><th>Period</th><th>Gross</th><th>Refunds</th><th>Fees</th><th>Rate</th><th>You keep</th></tr></thead><tbody>{{range .Points}}{{if or .Gross .Refunds .Fees}}<tr><th scope="row">{{.Label}}</th><td>{{.GrossS}}</td><td>{{.RefundsS}}</td><td>{{.FeesS}}</td><td>{{.FeeRate}}</td><td>{{.KeptS}}</td></tr>{{end}}{{end}}</tbody></table></div></section>
+{{end}}
+{{template "dash_close" .}}{{end}}

@@ -1330,6 +1330,8 @@ h3,
   gap: 10px;
   margin: 0 0 14px;
 }
+.fee-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fee-panel { margin-top: 14px; }
 .analytics-kpis article,
 .analytics-overview-kpis span {
   min-width: 0;

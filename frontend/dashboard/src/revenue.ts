@@ -4,6 +4,8 @@ export type Point = {
   start: string;
   gross: number;
   refunds: number;
+  fees: number;
+  /** What is kept: gross less refunds and provider fees. */
   net: number;
   prevNet: number;
 };
@@ -37,13 +39,17 @@ export function parseRevenue(node: ViewNode): Series | null {
     points: rows.map((r) => {
       const gross = num(r.attrs["data-gross"]);
       const refunds = num(r.attrs["data-refunds"]);
+      const fees = num(r.attrs["data-fees"]);
       return {
         start: r.attrs["data-start"],
         gross,
         refunds,
-        net: gross - refunds,
+        fees,
+        net: gross - refunds - fees,
         prevNet:
-          num(r.attrs["data-prev-gross"]) - num(r.attrs["data-prev-refunds"]),
+          num(r.attrs["data-prev-gross"]) -
+          num(r.attrs["data-prev-refunds"]) -
+          num(r.attrs["data-prev-fees"]),
       };
     }),
   };
