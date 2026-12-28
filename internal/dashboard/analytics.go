@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,9 @@ type analyticsPoint struct {
 	Created, Paid, Failed, Waiting, Incomplete int64
 	CreatedWidth, PaidWidth, FailedWidth       int
 }
+
+// analyticsCountry is an option of the country filter.
+type analyticsCountry struct{ Code, Name string }
 
 type analyticsCountryRow struct {
 	Code, Label, PaidAmount, RefundedAmount, SuccessRate, RefundRate, Href, PaymentsHref string
@@ -46,7 +50,8 @@ type analyticsView struct {
 
 	FromS, ToS, Bucket, Currency string
 	Apps                         []appOpt
-	Currencies, Countries        []string
+	Currencies                   []string
+	Countries                    []analyticsCountry
 	Presets                      []revenuePreset
 	Points                       []analyticsPoint
 	CountryRows                  []analyticsCountryRow
@@ -208,9 +213,15 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 		}
 		countryPicker := filter
 		countryPicker.Country = ""
-		if v.Countries, err = store.AnalyticsCountries(ctx, q, countryPicker); err != nil {
+		codes, err := store.AnalyticsCountries(ctx, q, countryPicker)
+		if err != nil {
 			return err
 		}
+		v.Countries = nil
+		for _, c := range codes {
+			v.Countries = append(v.Countries, analyticsCountry{Code: c, Name: countryName(c)})
+		}
+		slices.SortFunc(v.Countries, func(a, b analyticsCountry) int { return strings.Compare(a.Name, b.Name) })
 		providers, err := store.ProviderOutcomes(ctx, q, filter, 8)
 		if err != nil {
 			return err
@@ -274,7 +285,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 			if aq.App != "" {
 				paymentsQuery.Set("app", aq.App)
 			}
-			v.CountryRows = append(v.CountryRows, analyticsCountryRow{Code: country.Country, Label: country.Country,
+			v.CountryRows = append(v.CountryRows, analyticsCountryRow{Code: country.Country, Label: countryName(country.Country),
 				Created: country.Created, Paid: country.Paid, Failed: country.Failed, Waiting: country.Waiting, Incomplete: country.Incomplete,
 				PaidAmount: fmtMoney(country.PaidAmount, aq.Currency), RefundedAmount: fmtMoney(country.RefundedAmount, aq.Currency),
 				SuccessRate: analyticsRate(country.Paid, country.Created), RefundRate: analyticsRate(country.RefundedAmount, country.PaidAmount),
