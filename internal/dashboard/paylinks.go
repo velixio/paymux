@@ -28,10 +28,16 @@ type linkFormValues struct {
 
 type linkFilter struct{ App, State string }
 
+// MoreOpen reports whether something under More options is filled in.
+func (f linkFormValues) MoreOpen() bool {
+	return f.MinAmount+f.MaxAmount+f.ReturnURL+f.ExpiresAt+f.Metadata != ""
+}
+
 func (d *Dashboard) routesPaymentLinks() {
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/payment-links", d.authed(authz.PaymentRead, d.linksPage))
 	// Creating and switching off links are operator actions, like creating payments.
+	m.HandleFunc("GET "+prefix+"/payment-links/new", d.authed(authz.PaymentCreate, d.linkNew))
 	m.HandleFunc("POST "+prefix+"/payment-links", d.authed(authz.PaymentCreate, d.linkCreate))
 	m.HandleFunc("POST "+prefix+"/payment-links/{id}/deactivate", d.authed(authz.PaymentCreate, d.linkDeactivate))
 }
@@ -56,28 +62,77 @@ func (d *Dashboard) linksPage(w http.ResponseWriter, r *http.Request, s *session
 		badRequest(w, "state must be active or inactive")
 		return
 	}
-	d.renderLinks(w, r, s, http.StatusOK, f, linkFormValues{Currency: "INR"}, "")
+	d.renderLinks(w, r, s, f)
 }
 
-func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *session, status int, f linkFilter, form linkFormValues, errMsg string) {
+// linkNew is the one page that asks for money: by card or online unless the
+// operator picks a bank transfer, which starts from an invoice (orderPage).
+func (d *Dashboard) linkNew(w http.ResponseWriter, r *http.Request, s *session) {
+	switch r.URL.Query().Get("pay") {
+	case "":
+		d.renderLinkNew(w, r, s, http.StatusOK, linkFormValues{Currency: "INR"}, "")
+	case "bank":
+		if d.o.Clients == nil {
+			http.NotFound(w, r)
+			return
+		}
+		d.readsPayments(d.orderPage)(w, r, s)
+	default:
+		badRequest(w, "pay must be bank or left out")
+	}
+}
+
+func (d *Dashboard) linkShell(r *http.Request, s *session) view {
+	v := d.shell(r, s, "payment-links", "New payment link")
+	v.LinkBank = d.o.Clients != nil && s.can(authz.PaymentRead)
+	return v
+}
+
+func (d *Dashboard) renderLinkNew(w http.ResponseWriter, r *http.Request, s *session, status int, form linkFormValues, errMsg string) {
+	apps, _, err := d.linkApps(r, s)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	v := d.linkShell(r, s)
+	v.AppOpts, v.LinkForm, v.Error = apps, form, errMsg
+	d.render(w, status, "dash_link_new", v)
+}
+
+// linkApps lists the apps the user sees in the session's mode, and their names by ID.
+func (d *Dashboard) linkApps(r *http.Request, s *session) ([]appOpt, map[string]string, error) {
+	ctx := r.Context()
+	org, err := d.orgID(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var apps []store.App
+	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); return }); err != nil {
+		return nil, nil, err
+	}
+	var out []appOpt
+	names := map[string]string{}
+	for _, a := range s.visibleApps(apps) {
+		names[a.ID] = a.Name
+		out = append(out, appOpt{ID: a.ID, Name: a.Name})
+	}
+	return out, names, nil
+}
+
+func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *session, f linkFilter) {
 	ctx := r.Context()
 	org, err := d.orgID(ctx)
 	if err != nil {
 		d.fail(w, err)
 		return
 	}
-	var apps []store.App
-	if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) { apps, err = store.ListAppsInMode(ctx, q, org, d.mode(r, s)); return }); err != nil {
+	apps, names, err := d.linkApps(r, s)
+	if err != nil {
 		d.fail(w, err)
 		return
 	}
-	apps = s.visibleApps(apps)
 	v := d.shell(r, s, "payment-links", "Payment links")
-	names := map[string]string{}
-	for _, a := range apps {
-		names[a.ID] = a.Name
-		v.AppOpts = append(v.AppOpts, appOpt{ID: a.ID, Name: a.Name})
-	}
+	v.AppOpts = apps
 	if f.App != "" {
 		if _, ok := names[f.App]; !ok {
 			badRequest(w, "unknown app")
@@ -113,8 +168,8 @@ func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *sessi
 		}
 		v.LinkRows = append(v.LinkRows, row)
 	}
-	v.LinkFilter, v.LinkForm, v.Error, v.CanManage = f, form, errMsg, canAct
-	d.render(w, status, "dash_links", v)
+	v.LinkFilter, v.CanManage = f, canAct
+	d.render(w, http.StatusOK, "dash_links", v)
 }
 
 // majorToMinor reads an amount typed in major units ("1,499.50").
@@ -129,7 +184,7 @@ func (d *Dashboard) linkCreate(w http.ResponseWriter, r *http.Request, s *sessio
 		MinAmount: f.Get("min_amount"), MaxAmount: f.Get("max_amount"), Description: strings.TrimSpace(f.Get("description")),
 		ReturnURL: strings.TrimSpace(f.Get("return_url")), ExpiresAt: strings.TrimSpace(f.Get("expires_at")), Metadata: f.Get("metadata"),
 		SingleUse: f.Get("single_use") != ""}
-	again := func(msg string) { d.renderLinks(w, r, s, http.StatusBadRequest, linkFilter{}, form, msg) }
+	again := func(msg string) { d.renderLinkNew(w, r, s, http.StatusBadRequest, form, msg) }
 
 	org, err := d.orgID(ctx)
 	if err != nil {

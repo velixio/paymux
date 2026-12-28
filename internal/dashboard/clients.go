@@ -19,7 +19,7 @@ import (
 	"github.com/velixio/paymux/internal/tax"
 )
 
-// clientsView is the data of the customer, new invoice, email sender and
+// clientsView is the data of the customer, bank transfer, email sender and
 // payout voucher pages.
 type clientsView struct {
 	CanEdit bool
@@ -36,7 +36,7 @@ type clientsView struct {
 	Invoices                    []clientInvoice
 	Monthly                     []monthlyRow
 	M                           monthlyForm
-	// new invoice
+	// a payment link for a bank transfer
 	Order orderForm
 	Today string
 	// email senders
@@ -95,8 +95,7 @@ func (d *Dashboard) routesClients() {
 	m.HandleFunc("POST "+prefix+"/customers/{id}", d.authed(authz.PaymentCreate, d.readsPayments(d.customerUpdate)))
 	m.HandleFunc("POST "+prefix+"/customers/{id}/monthly", d.authed(authz.PaymentCreate, d.readsPayments(d.monthlyCreate)))
 	m.HandleFunc("POST "+prefix+"/customers/{id}/monthly/{schedule}", d.authed(authz.PaymentCreate, d.readsPayments(d.monthlyPause)))
-	m.HandleFunc("GET "+prefix+"/invoices/new", d.authed(authz.PaymentCreate, d.readsPayments(d.orderPage)))
-	m.HandleFunc("POST "+prefix+"/invoices/new", d.authed(authz.PaymentCreate, d.readsPayments(d.orderSubmit)))
+	m.HandleFunc("POST "+prefix+"/payment-links/bank", d.authed(authz.PaymentCreate, d.readsPayments(d.orderSubmit)))
 
 	m.HandleFunc("GET "+prefix+"/email-senders", d.authed(authz.SettingsRead, d.orgWide(d.sendersPage)))
 	m.HandleFunc("POST "+prefix+"/email-senders", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.senderSave))))
@@ -449,14 +448,15 @@ func (d *Dashboard) monthlyPause(w http.ResponseWriter, r *http.Request, s *sess
 func (d *Dashboard) orderPage(w http.ResponseWriter, r *http.Request, s *session) {
 	id := r.URL.Query().Get("customer")
 	if id == "" {
-		v := d.clientsShell(r, s, "invoices", "New invoice")
+		v := d.linkShell(r, s)
+		v.Clients = &clientsView{CanEdit: true, Today: d.today()}
 		rows, err := d.clientRows(r, s)
 		if err != nil {
 			d.fail(w, err)
 			return
 		}
 		v.Clients.Rows = rows
-		d.render(w, http.StatusOK, "dash_invoice_new", v)
+		d.render(w, http.StatusOK, "dash_link_new", v)
 		return
 	}
 	if c, ok := d.client(w, r, s, id); ok {
@@ -471,9 +471,10 @@ func (d *Dashboard) renderOrder(w http.ResponseWriter, r *http.Request, s *sessi
 		d.fail(w, err)
 		return
 	}
-	v := d.clientsShell(r, s, "invoices", "New invoice")
+	v := d.linkShell(r, s)
+	v.Clients = &clientsView{CanEdit: true, Today: d.today()}
 	v.Clients.ID, v.Clients.F, v.Clients.Order, v.Clients.Accounts, v.Error = c.ID, formOf(c), f, accountsOf(accounts, c.AppID), errMsg
-	d.render(w, status, "dash_invoice_new", v)
+	d.render(w, status, "dash_link_new", v)
 }
 
 func (d *Dashboard) orderSubmit(w http.ResponseWriter, r *http.Request, s *session) {

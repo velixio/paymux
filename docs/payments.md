@@ -98,7 +98,7 @@ expose the merchant API key or provider signing secrets. Provider SDK checkouts
 still load the provider's official browser script and require the matching CSP
 allowances on the storefront.
 
-Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links` or the dashboard. The API reference defines the exact shape and limits.
+Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links`, or in the dashboard with **New payment link**, which opens on card or online; its **Bank transfer** choice [invoices a customer](#invoice-a-customer-before-they-pay) instead. The API reference defines the exact shape and limits.
 
 ## Invoice a customer before they pay
 
@@ -106,7 +106,7 @@ Some customers need the tax invoice before their bank sends the money. For an ap
 
 1. Once: under **Providers**, add a **Bank transfer** account for each bank account, with the full account number or IBAN, and link it to the app. The details are encrypted and are printed on the invoices that use the account.
 2. **Customers > New customer**: name, email, billing address, GSTIN if any, the bank account they pay into and their days to pay. **Also offer Pay online** adds a button to the invoice's page that takes the app's own providers, never a merchant of record, which would invoice the buyer itself.
-3. **Invoices > New invoice**: choose the customer, then the amount (GST included), currency and description. The invoice takes the next number of the series, is dated today and is emailed with its PDF.
+3. **Payment links > New payment link > Bank transfer**: choose the customer, then the amount (GST included), currency and description. The invoice takes the next number of the series, is dated today and is emailed with its PDF.
 4. When the money arrives, open the payment and choose **Mark received**. No second invoice is issued. To undo an unpaid invoice choose **Cancel this payment**: a full credit note is issued.
 
 A **monthly invoice** on the customer's page is issued and emailed by itself on the day you choose (1 to 28), from 9:00 IST. `{month}` in the description becomes the month. If one cannot be issued an alert is raised and it is tried again every hour; it is then dated the day it goes out. Months missed while it was paused are not issued.
@@ -126,7 +126,7 @@ Every bank transfer starts from an [invoice](#invoice-a-customer-before-they-pay
 1. When the money arrives, open the invoice's payment, enter the date, the amount and the UTR, and choose **Mark received**. The payment succeeds and your app gets `payment.succeeded`. It counts from the day the money arrived, in reports and in the accountant register (`received_on`).
 2. To refund, send the money back from your bank first, then choose **Record refund** with its UTR. The credit note is issued then.
 
-A UTR can be recorded once per bank account, as a payment or as a refund. If one transfer refunded several payments, add a suffix to tell them apart (`UTR123-1`, `UTR123-2`). An amount other than the payment's is refused and nothing is recorded: correct a slip, or choose **Cancel this payment** and issue a new invoice for what arrived. If the buyer deducted TDS, ask your accountant first, because an invoice for the smaller amount is not the same thing. The refund API refuses bank transfers, because Paymux cannot send the money.
+A UTR can be recorded once per bank account, as a payment or as a refund. If one transfer refunded several payments, add a suffix to tell them apart (`UTR123-1`, `UTR123-2`). An amount other than the payment's is refused and nothing is recorded: correct a slip, or choose **Cancel this payment** and create a new payment link for what arrived. If the buyer deducted TDS, ask your accountant first, because an invoice for the smaller amount is not the same thing. The refund API refuses bank transfers, because Paymux cannot send the money.
 
 A bank payment recorded without an invoice by an earlier version is invoiced when you mark it received. If the app's invoice issuance is off then, the [invoice backfill](runbook.md) later dates it by the day the money arrived.
 

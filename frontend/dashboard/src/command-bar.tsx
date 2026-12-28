@@ -92,8 +92,8 @@ export default function CommandBar({
       {
         id: "action:create-link",
         label: "New payment link",
-        hint: "/dashboard/payment-links",
-        href: "/dashboard/payment-links",
+        hint: "/dashboard/payment-links/new",
+        href: "/dashboard/payment-links/new",
       },
       ...(mode
         ? [
