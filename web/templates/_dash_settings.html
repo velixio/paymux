@@ -2,6 +2,7 @@
   <a href="/dashboard/settings"{{if eq .SettingsSection "general"}} class="active" aria-current="page"{{end}}>General</a>
   <a href="/dashboard/settings/routing"{{if eq .SettingsSection "routing"}} class="active" aria-current="page"{{end}}>Routing</a>
   <a href="/dashboard/settings/notifications"{{if eq .SettingsSection "notifications"}} class="active" aria-current="page"{{end}}>Notifications</a>
+  <a href="/dashboard/settings/vpn-check"{{if eq .SettingsSection "vpn-check"}} class="active" aria-current="page"{{end}}>VPN check</a>
   <a href="/dashboard/users">Team</a><a href="/dashboard/roles">Roles</a>{{if .ShowAIConn}}<a href="/dashboard/settings/ai-connections"{{if eq .SettingsSection "ai"}} class="active" aria-current="page"{{end}}>AI connections</a>{{end}}<a href="/dashboard/appearance">Appearance</a>
 </nav>{{end}}{{end}}
 {{define "dash_settings_table"}}{{with .Table}}

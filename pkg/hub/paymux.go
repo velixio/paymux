@@ -59,6 +59,7 @@ import (
 	"github.com/velixio/paymux/internal/settings"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/subscriptions"
+	"github.com/velixio/paymux/internal/vpncheck"
 	"github.com/velixio/paymux/internal/web"
 	"github.com/velixio/paymux/pkg/connector"
 )
@@ -335,8 +336,14 @@ func (a *App) Start(ctx context.Context) error {
 		}
 		return links.OnPaymentSucceeded(ctx, tx, p, at)
 	}
+	vpnCheck := newVPNCheck(a.cfg, db, box, out, alerts, a.log)
+	if saved, err := vpnCheck.ImportEnvKey(ctx); err != nil {
+		a.log.Warn("PAYMUX_VPNAPI_KEY could not be saved to the VPN check settings; it is used from the environment", "err", err.Error())
+	} else if saved {
+		a.log.Info("PAYMUX_VPNAPI_KEY saved to the VPN check settings; change it there from now on")
+	}
 	svc := core.NewService(core.Options{DB: db, Settings: set, Jobs: q, Emitter: emitter, Router: rt, Alerts: alerts,
-		OnPaymentSucceeded: onPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: ipLookup(a.cfg)})
+		OnPaymentSucceeded: onPaymentSucceeded, OnPaymentCanceled: inv.OnPaymentCanceled, OnRefundSucceeded: inv.OnRefundSucceeded, IPLookup: vpnCheck})
 	inv.SetPayPage(svc.OpenPayPage)
 	clientSvc := clients.New(clients.Options{DB: db, Core: svc, Invoice: inv, Senders: senders, Alerts: alerts})
 	if err := clientSvc.RegisterJobs(q); err != nil {
@@ -562,7 +569,7 @@ func (a *App) Start(ctx context.Context) error {
 	go geo.Watch(ctx, time.Hour, a.log)
 	dash, err := dashboard.New(dashboard.Options{Geo: geo, OAuth: oauthSrv, Updater: updater, LogDB: dashLogs, LogRedact: dashRedact, DB: db, Box: box, Renderer: renderer, Themes: themes, MasterKey: a.cfg.MasterKey, PaymentSync: flow, Fees: feeSync, Holds: flow,
 		BaseURL: a.cfg.BaseURL, APIReference: apiDocs.Groups(), DevSkip2FA: a.cfg.DevSkip2FA, Logger: a.log,
-		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
+		TrustedProxies: a.cfg.TrustedProxies, Core: svc, Settings: set, Outbound: out, VPNCheck: vpnCheck, Invoice: inv, Connectors: conns, Disputes: disp, Recon: rec, Jobs: q,
 		Subscriptions: subs, PaymentLinks: links, Clients: clientSvc, Alerts: alertCenter, Location: a.cfg.Location,
 		OIDC: a.oidcClient(), OIDCAllowedDomains: a.cfg.OIDCAllowedDomains, OIDCDefaultRole: a.cfg.OIDCDefaultRole})
 	if err != nil {
@@ -767,22 +774,13 @@ func (a *App) oidcClient() *oidc.Client {
 		AllowInsecure: strings.HasPrefix(a.cfg.OIDCIssuer, "http://")}) // config allows http for localhost only
 }
 
-// ipLookup is the IP lookup service for the IP review rules: vpnapi.io when
-// PAYMUX_VPNAPI_KEY is set, then the echoip server of PAYMUX_IP_LOOKUP_URL as
-// its fallback, or none.
-func ipLookup(cfg config.Config) iprep.Looker {
-	var chain iprep.Chain
-	if cfg.VPNAPIKey != "" {
-		chain = append(chain, &iprep.VPNAPI{Key: string(cfg.VPNAPIKey)})
-	}
+// newVPNCheck is the IP lookup of the IP review rules: vpnapi.io as set under
+// Settings, VPN check (PAYMUX_VPNAPI_KEY until then), then the echoip server of
+// PAYMUX_IP_LOOKUP_URL for the country.
+func newVPNCheck(cfg config.Config, db *store.DB, box *secrets.Box, out *outbound.Service, alerts *notify.Alerts, log *slog.Logger) *vpncheck.Service {
+	o := vpncheck.Options{DB: db, Box: box, EnvKey: string(cfg.VPNAPIKey), Notify: out, Alerts: alerts, Logger: log}
 	if cfg.IPLookupURL != "" {
-		chain = append(chain, &iprep.EchoIP{BaseURL: cfg.IPLookupURL})
+		o.Fallback = &iprep.EchoIP{BaseURL: cfg.IPLookupURL}
 	}
-	switch len(chain) {
-	case 0:
-		return nil
-	case 1:
-		return chain[0]
-	}
-	return chain
+	return vpncheck.New(o)
 }

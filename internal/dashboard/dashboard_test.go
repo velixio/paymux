@@ -37,6 +37,7 @@ import (
 	"github.com/velixio/paymux/internal/settings"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/store/storetest"
+	"github.com/velixio/paymux/internal/vpncheck"
 	"github.com/velixio/paymux/internal/web"
 )
 
@@ -125,7 +126,7 @@ func newEnv(t *testing.T, db *store.DB, opts ...envOpt) *env {
 		t.Fatal(err)
 	}
 	o := Options{DB: db, Box: box, Renderer: rend, MasterKey: make([]byte, 32), BaseURL: base,
-		Logger: slog.New(slog.DiscardHandler), Now: clk.Now, Core: svc, Settings: set, Outbound: out, Invoice: inv, Connectors: conns, Disputes: disp, Recon: reco, Jobs: q, PaymentLinks: links, Clients: clientSvc, Alerts: alertCenter, PageSize: 2}
+		Logger: slog.New(slog.DiscardHandler), Now: clk.Now, Core: svc, Settings: set, Outbound: out, VPNCheck: vpncheck.New(vpncheck.Options{DB: db, Box: box, Notify: out, Now: clk.Now}), Invoice: inv, Connectors: conns, Disputes: disp, Recon: reco, Jobs: q, PaymentLinks: links, Clients: clientSvc, Alerts: alertCenter, PageSize: 2}
 	for _, f := range opts {
 		f(&o)
 	}

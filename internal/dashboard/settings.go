@@ -86,6 +86,9 @@ func (d *Dashboard) routesSettings() {
 	m.HandleFunc("POST "+prefix+"/settings/routing", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.routingSave))))
 	m.HandleFunc("POST "+prefix+"/settings/notifications", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.notificationsSave))))
 	m.HandleFunc("POST "+prefix+"/settings/notifications/test", d.authed(authz.SettingsWrite, d.orgWide(d.notificationsTest)))
+	m.HandleFunc("GET "+prefix+"/settings/vpn-check", d.authed(authz.SettingsRead, d.orgWide(d.settingsPage)))
+	m.HandleFunc("POST "+prefix+"/settings/vpn-check", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.vpnCheckSave))))
+	m.HandleFunc("POST "+prefix+"/settings/vpn-check/test", d.authed(authz.SettingsWrite, d.orgWide(d.vpnCheckTest)))
 	m.HandleFunc("POST "+prefix+"/settings/{key}", d.authed(authz.SettingsWrite, d.orgWide(d.recent(d.orgSettingSet))))
 }
 
@@ -111,6 +114,12 @@ func (d *Dashboard) renderSettings(w http.ResponseWriter, r *http.Request, s *se
 		v.SettingsSection = "routing"
 	case prefix + "/settings/notifications", prefix + "/settings/notifications/test":
 		v.SettingsSection = "notifications"
+	case prefix + "/settings/vpn-check", prefix + "/settings/vpn-check/test":
+		v.SettingsSection = "vpn-check"
+		if v.VPNCheck, err = d.vpnCheckView(r, s); err != nil {
+			d.fail(w, err)
+			return
+		}
 	}
 
 	rows, err := d.settingRows(ctx, "", org, settings.LevelOrg)

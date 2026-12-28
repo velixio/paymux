@@ -99,6 +99,7 @@ func New(o Options) *Service {
 func (s *Service) Register() {
 	s.q.Register(JobDeliver, s.handleDeliver)
 	s.q.Register(JobNotify, s.handleNotification)
+	s.q.Register(JobNotice, s.handleNotice)
 	s.q.Register(JobDeleteTelegram, s.handleTelegramDelete)
 	s.q.Register(JobSigninApprovalTick, s.handleSigninApprovalTick)
 }

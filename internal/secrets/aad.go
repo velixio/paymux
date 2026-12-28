@@ -37,6 +37,9 @@ func AADTaxEntityDSC(entityID string) []byte { return []byte("tax_entities.dsc_e
 // AADMailSender is the additional data of a mail sender's SMTP password.
 func AADMailSender(senderID string) []byte { return []byte("mail_senders.password_enc:" + senderID) }
 
+// AADVPNCheck is the additional data of the VPN check's API key.
+func AADVPNCheck(orgID string) []byte { return []byte("vpn_check.api_key_enc:" + orgID) }
+
 // AADConnectorKV is the additional data of a value a connector keeps for its account.
 func AADConnectorKV(accountID, key string) []byte {
 	return []byte("connector_kv:" + accountID + ":" + key)

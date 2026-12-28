@@ -28,6 +28,19 @@ const ipLookupMaxAge = 30 * 24 * time.Hour
 // ipLookupTimeout bounds one lookup made while a provider snapshot waits.
 const ipLookupTimeout = 4 * time.Second
 
+// ipLookupSwitch is an IP lookup that is set up while Paymux runs (the VPN
+// check): vpn is whether it tells VPNs now, known whether it says anything.
+type ipLookupSwitch interface {
+	LookupState(ctx context.Context) (vpn, known bool)
+}
+
+func (s *Service) ipLookupState(ctx context.Context) (vpn, known bool) {
+	if sw, ok := s.ipLookup.(ipLookupSwitch); ok {
+		return sw.LookupState(ctx)
+	}
+	return s.ipLookup != nil, s.ipLookup != nil
+}
+
 // NoteCheckoutIP records that ip opened payment paymentID's checkout. The IP is
 // looked up when a success arrives, which is when the review needs it. A
 // failure here never stops the checkout: the caller logs it.
@@ -51,7 +64,7 @@ func (s *Service) NoteCheckoutIP(ctx context.Context, paymentID, ip string) erro
 // billing address the app sent (empty: not compared). It looks an IP up when
 // the cache has nothing fresh; what cannot be read or looked up asks nothing.
 func (s *Service) CheckoutNeeds3DS(ctx context.Context, paymentID, billingCountry string) bool {
-	if s.ipLookup == nil {
+	if _, known := s.ipLookupState(ctx); !known {
 		return false
 	}
 	var ips []store.CheckoutIP
@@ -122,8 +135,16 @@ func cachedIPInfo(ctx context.Context, q store.Queryer, ip string, since time.Ti
 // ipInfo returns what is known of ip: the cache when fresh, else the lookup
 // service, whose answer is cached. ok is false when neither can say.
 func (s *Service) ipInfo(ctx context.Context, ip string) (iprep.Info, bool) {
-	if s.ipLookup == nil || !iprep.Public(ip) {
+	vpn, known := s.ipLookupState(ctx)
+	if !known || !iprep.Public(ip) {
 		return iprep.Info{}, false
+	}
+	// With the VPN check off, an earlier answer must not hold a buyer either.
+	answer := func(info iprep.Info) (iprep.Info, bool) {
+		if !vpn {
+			info.VPN, info.Proxy, info.Tor = false, false, false
+		}
+		return info, true
 	}
 	var info iprep.Info
 	var ok bool
@@ -131,12 +152,19 @@ func (s *Service) ipInfo(ctx context.Context, ip string) (iprep.Info, bool) {
 		info, ok = cachedIPInfo(ctx, q, ip, s.nowUTC().Add(-ipLookupMaxAge))
 		return nil
 	})
-	if ok {
-		return info, true
+	// A country-only answer, from while the VPN check was off or failing, says
+	// nothing of a VPN: ask again, and keep it if that fails.
+	_, switchable := s.ipLookup.(ipLookupSwitch)
+	if ok && (!switchable || !vpn || info.VPNChecked) {
+		return answer(info)
 	}
+	cached, wasCached := info, ok
 	lctx, cancel := context.WithTimeout(ctx, ipLookupTimeout)
 	defer cancel()
 	info, err := s.ipLookup.Lookup(lctx, ip)
+	if err != nil && wasCached {
+		return answer(cached)
+	}
 	if err != nil {
 		slog.Warn("core: IP lookup failed; IP review rules skipped for it", "err", err)
 		return iprep.Info{}, false
@@ -148,7 +176,7 @@ func (s *Service) ipInfo(ctx context.Context, ip string) (iprep.Info, bool) {
 	if err != nil {
 		slog.Warn("core: IP lookup could not be cached", "err", err)
 	}
-	return info, true
+	return answer(info)
 }
 
 // ipCheck is what the IP rules know when a success arrives, read before the
@@ -157,6 +185,7 @@ func (s *Service) ipInfo(ctx context.Context, ip string) (iprep.Info, bool) {
 // observational: what cannot be read is skipped, never fatal.
 type ipCheck struct {
 	loaded   bool
+	lookups  bool // an IP lookup is set
 	checkout []string
 	paidFrom string
 	info     map[string]iprep.Info
@@ -167,6 +196,7 @@ func (s *Service) loadIPCheck(ctx context.Context, attemptID string, snap Snapsh
 		return ipCheck{} // only a success, or a hold Paymux decides, is reviewed
 	}
 	var c ipCheck
+	_, c.lookups = s.ipLookupState(ctx)
 	err := s.db.Read(ctx, func(q store.Querier) error {
 		a, err := store.GetAttempt(ctx, q, attemptID)
 		if err != nil {
@@ -214,7 +244,7 @@ func (s *Service) ipReason(ctx context.Context, tx store.Tx, p store.Payment, c 
 	if err != nil || !mismatch {
 		return "", err
 	}
-	if ipMismatch(c, s.ipLookup != nil) {
+	if ipMismatch(c, c.lookups) {
 		return FlagIPMismatch, nil
 	}
 	return "", nil
