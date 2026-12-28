@@ -92,7 +92,17 @@ func TestOperatorCreatesPaymentLinks(t *testing.T) {
 		e.otherOrg()
 		op, viewer := e.roleClient("operator"), e.roleClient("viewer")
 		e.setMode(op, "test")
-		body := e.pageOK(op, "/dashboard/payment-links")
+		has(t, e.pageOK(op, "/dashboard/payment-links"), `href="/dashboard/payment-links/new"`)
+		lacks(t, e.pageOK(viewer, "/dashboard/payment-links"), `href="/dashboard/payment-links/new"`)
+		if r, _ := e.get(viewer, "/dashboard/payment-links/new"); r.StatusCode != 403 {
+			t.Errorf("viewer form: %d", r.StatusCode)
+		}
+		if r, _ := e.get(op, "/dashboard/payment-links/new?pay=cash"); r.StatusCode != 400 {
+			t.Errorf("unknown way to pay: %d", r.StatusCode)
+		}
+		body := e.pageOK(op, "/dashboard/payment-links/new")
+		// Card or online is what the page opens on; a bank transfer is a choice.
+		has(t, body, `href="/dashboard/payment-links/new" class="active"`, `href="/dashboard/payment-links/new?pay=bank"`)
 		has(t, body, `action="/dashboard/payment-links"`, `name="app"`, `name="currency"`, `name="amount"`, `name="min_amount"`, `name="max_amount"`,
 			`name="description"`, `name="single_use"`, `name="expires_at"`, `name="return_url"`, `name="metadata"`)
 		lacks(t, body, "app_foreign", "Foreign App")

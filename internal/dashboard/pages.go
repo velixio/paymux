@@ -82,6 +82,7 @@ type Page struct {
 	LinkRows   []linkRow
 	LinkFilter linkFilter
 	LinkForm   linkFormValues
+	LinkBank   bool // the new link page offers a bank transfer too
 
 	// recording a bank transfer
 

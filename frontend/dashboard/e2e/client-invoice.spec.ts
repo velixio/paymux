@@ -38,15 +38,22 @@ test("a customer is added once, then invoiced from the list", async ({
   await page.getByRole("button", { name: "Add the customer" }).click();
   await expect(page).toHaveURL(/\/dashboard\/customers\/cus_/);
 
-  await page.goto("/dashboard/invoices/new");
+  // One page asks for money: by card unless a bank transfer is chosen.
+  await page.goto("/dashboard/payments");
+  await page.getByRole("link", { name: "New payment link" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/payment-links\/new$/);
+  await expect(field(page, "app")).toBeVisible();
+  await shot(page, "link-new-card");
+  await page.getByRole("link", { name: "Bank transfer" }).click();
+  await expect(page).toHaveURL(/pay=bank/);
   await field(page, "customer").selectOption({ index: 0 });
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/customer=cus_/);
   await expect(field(page, "currency")).toHaveValue("INR");
   await field(page, "amount").fill("1,180.00");
   await field(page, "description").fill("Support");
-  await shot(page, "invoice-new");
-  await page.getByRole("button", { name: "Issue and email" }).click();
+  await shot(page, "link-new-bank");
+  await page.getByRole("button", { name: "Create and email" }).click();
   await expect(page).toHaveURL(/\/dashboard\/invoices\/inv_/);
   await expect(page.getByText("Unpaid", { exact: true })).toBeVisible();
   await shot(page, "invoice");

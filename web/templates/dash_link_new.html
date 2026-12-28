@@ -1,0 +1,60 @@
+{{define "title"}}New payment link - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+<p><a href="/dashboard/payment-links">&larr; Payment links</a></p>
+<h1>New payment link <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if .LinkBank}}<nav class="tabs" aria-label="How the customer pays"><a href="/dashboard/payment-links/new"{{if not .Clients}} class="active"{{end}}>Card or online</a><a href="/dashboard/payment-links/new?pay=bank"{{if .Clients}} class="active"{{end}}>Bank transfer</a></nav>{{end}}
+{{with .Clients}}{{if not .ID}}{{if .Rows}}<form method="get" action="/dashboard/payment-links/new" class="stack">
+<input type="hidden" name="pay" value="bank">
+<label>Customer
+<select class="field" name="customer" required>{{range .Rows}}<option value="{{.ID}}">{{.Name}} - {{.App}}</option>{{end}}</select></label>
+<button class="btn" type="submit">Continue</button>
+</form>
+<p>Not on the list? <a href="/dashboard/customers/new">Add the customer</a> first.</p>{{else}}<p>No customers yet. <a href="/dashboard/customers/new">Add the customer</a> first.</p>{{end}}
+{{else}}<p>The customer is emailed a GST invoice with your bank details and a link to it, because their bank asks for the invoice. It gets its number now and is dated today. To undo it, cancel its payment: a credit note is issued.</p>
+<dl class="facts"><dt>Customer</dt><dd><a href="/dashboard/customers/{{.ID}}">{{.F.Name}}</a><br><small>{{.F.Email}}</small></dd></dl>
+<form method="post" action="/dashboard/payment-links/bank" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="customer" value="{{.ID}}">
+<label>Bank account
+<select class="field" name="account" required>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.Clients.Order.Account}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Total, GST included
+<input class="field" name="amount" inputmode="decimal" value="{{.Order.Amount}}" placeholder="1,180.00" required autocomplete="off"></label>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .Order.Currency}}</select></label>
+<label>Description (printed on the invoice)
+<input class="field" name="description" value="{{.Order.Description}}" maxlength="1000" required></label>
+<label>Order reference (optional)
+<input class="field" name="order_ref" value="{{.Order.OrderRef}}" maxlength="255" autocomplete="off"></label>
+<label>Due on
+<input class="field" name="due_on" type="date" min="{{.Today}}" value="{{.Order.DueOn}}" required></label>
+<button class="btn" type="submit">Create and email the invoice</button>
+</form>{{end}}
+{{else}}<form method="post" action="/dashboard/payment-links" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>App
+<select class="field" name="app" required>{{range .AppOpts}}<option value="{{.ID}}"{{if eq .ID $.LinkForm.App}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Amount
+<input class="field" name="amount" inputmode="decimal" value="{{.LinkForm.Amount}}" placeholder="499.00" autocomplete="off"></label>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .LinkForm.Currency}}</select></label>
+<label>Description (shown to the customer)
+<input class="field" name="description" value="{{.LinkForm.Description}}" maxlength="1000" placeholder="Annual plan"></label>
+<label><input type="checkbox" name="single_use"{{if .LinkForm.SingleUse}} checked{{end}}> Single use: switch off after the first successful payment</label>
+<details{{if .LinkForm.MoreOpen}} open{{end}}><summary>More options</summary>
+<p class="muted">To let the customer choose the amount, leave Amount empty and enter a minimum.</p>
+<label>Minimum
+<input class="field" name="min_amount" inputmode="decimal" value="{{.LinkForm.MinAmount}}" placeholder="100"></label>
+<label>Maximum (optional)
+<input class="field" name="max_amount" inputmode="decimal" value="{{.LinkForm.MaxAmount}}" placeholder="5000"></label>
+<label>Expires (optional)
+<input class="field" name="expires_at" type="datetime-local" value="{{.LinkForm.ExpiresAt}}"></label>
+<label>After paying, return to (optional; default is the app's)
+<input class="field" name="return_url" type="url" value="{{.LinkForm.ReturnURL}}" placeholder="https://shop.example.com/thanks"></label>
+<label>Metadata (optional, one <code>key=value</code> per line, copied to each payment)
+<textarea class="field" name="metadata" rows="3">{{.LinkForm.Metadata}}</textarea></label>
+</details>
+<button class="btn" type="submit">Create the link</button>
+</form>{{end}}
+{{template "dash_close" .}}{{end}}

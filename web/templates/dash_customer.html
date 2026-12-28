@@ -7,7 +7,7 @@
 {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{with .Clients}}
-{{if not .New}}{{if .CanEdit}}<p><a class="btn small" href="/dashboard/invoices/new?customer={{.ID}}">New invoice</a></p>{{end}}
+{{if not .New}}{{if .CanEdit}}<p><a class="btn small" href="/dashboard/payment-links/new?pay=bank&amp;customer={{.ID}}">New payment link</a></p>{{end}}
 <dl class="facts">
 <dt>Email</dt><dd>{{.Email}}</dd>
 <dt>App</dt><dd>{{.AppName}}</dd>

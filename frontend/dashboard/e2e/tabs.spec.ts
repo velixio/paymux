@@ -68,6 +68,7 @@ test("dirty form in hidden tab survives switching and blocks close", async ({
   await login(page);
   await page.goto("/dashboard/overview");
   await sidebar(page, "Payment links").click();
+  await visible(page).getByRole("link", { name: "New payment link" }).click();
   const description = visible(page).locator(
     'form[action="/dashboard/payment-links"] input[name="description"]',
   );
@@ -86,7 +87,7 @@ test("dirty form in hidden tab survives switching and blocks close", async ({
   ).toHaveValue("Annual plan, unsaved");
 
   // Closing it asks first; keeping the edit leaves the tab open.
-  await page.getByRole("button", { name: /^Close Payment links/ }).click();
+  await page.getByRole("button", { name: /^Close New payment link/ }).click();
   const dialog = page.getByRole("dialog", { name: "Discard unsaved changes?" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Keep editing" }).click();
@@ -94,9 +95,9 @@ test("dirty form in hidden tab survives switching and blocks close", async ({
   await expect(linksTab).toHaveCount(1);
 
   // Discarding closes it.
-  await page.getByRole("button", { name: /^Close Payment links/ }).click();
+  await page.getByRole("button", { name: /^Close New payment link/ }).click();
   await dialog.getByRole("button", { name: "Discard and close" }).click();
-  await expect(tabs(page).filter({ hasText: "Payment links" })).toHaveCount(0);
+  await expect(tabs(page).filter({ hasText: "New payment link" })).toHaveCount(0);
 });
 
 test("test mode shows the top border and TEST badge", async ({ page }) => {

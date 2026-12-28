@@ -42,20 +42,22 @@ func (e *env) createCustomer(c *http.Client, app store.App) string {
 	return id
 }
 
+const newBank = "/dashboard/payment-links/new?pay=bank"
+
 func TestInvoiceACustomer(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
 		app, _ := e.taxApp("alpha", supplierGSTIN)
 		e.payableBank("pa_bank", app)
 		op := e.roleClient("operator")
-		has(t, e.pageOK(op, "/dashboard/invoices/new"), "Add the customer")
+		has(t, e.pageOK(op, newBank), "Add the customer")
 		id := e.createCustomer(op, app)
 		page := "/dashboard/customers/" + id
 		has(t, e.pageOK(op, "/dashboard/customers"), page, "Client Ltd", "Main bank")
-		has(t, e.pageOK(op, "/dashboard/payments"), `href="/dashboard/invoices/new"`)
-		has(t, e.pageOK(op, "/dashboard/invoices/new"), `value="`+id+`"`)
+		has(t, e.pageOK(op, "/dashboard/payments"), `href="/dashboard/payment-links/new"`)
+		has(t, e.pageOK(op, newBank), `value="`+id+`"`)
 
-		form := e.pageOK(op, "/dashboard/invoices/new?customer="+id)
+		form := e.pageOK(op, newBank+"&customer="+id)
 		has(t, form, `value="`+app.ID+`|pa_bank" selected`, `<option value="INR" selected>`, `<select class="field" name="currency"`)
 		tok := csrfOf(t, form)
 		in := url.Values{"customer": {id}, "account": {app.ID + "|pa_bank"}, "amount": {"1,180.00"}, "currency": {"INR"}, "description": {"Support"},
@@ -65,20 +67,20 @@ func TestInvoiceACustomer(t *testing.T) {
 			bad[k] = v
 		}
 		bad.Set("description", "")
-		r, body := e.post(op, "/dashboard/invoices/new", bad)
+		r, body := e.post(op, "/dashboard/payment-links/bank", bad)
 		if r.StatusCode != 400 {
 			t.Errorf("no description: %d", r.StatusCode)
 		}
 		has(t, body, `role="alert"`, `value="1,180.00"`)
 
-		r, body = e.post(op, "/dashboard/invoices/new", in)
+		r, body = e.post(op, "/dashboard/payment-links/bank", in)
 		to := r.Header.Get("Location")
 		if r.StatusCode != 303 || !strings.HasPrefix(to, "/dashboard/invoices/inv_") {
 			t.Fatalf("issue: %d %s\n%s", r.StatusCode, to, body)
 		}
 		has(t, e.pageOK(op, to), "2099-01-01", "unpaid")
 		has(t, e.pageOK(op, page), to, "unpaid", "1180.00 INR")
-		if r, _ := e.post(op, "/dashboard/invoices/new", in); r.StatusCode != 400 {
+		if r, _ := e.post(op, "/dashboard/payment-links/bank", in); r.StatusCode != 400 {
 			t.Errorf("a second click: %d", r.StatusCode)
 		}
 
@@ -115,7 +117,7 @@ func TestInvoiceACustomer(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		has(t, e.pageOK(op, "/dashboard/invoices/new?customer="+id), `<option value="EUR" selected>`)
+		has(t, e.pageOK(op, newBank+"&customer="+id), `<option value="EUR" selected>`)
 	})
 }
 
@@ -150,7 +152,7 @@ func TestCustomersStayWithTheirApp(t *testing.T) {
 
 		viewer := e.roleClient("viewer")
 		vtok := csrfOf(t, e.pageOK(viewer, page))
-		lacks(t, e.pageOK(viewer, page), "/dashboard/invoices/new", "monthly\"")
+		lacks(t, e.pageOK(viewer, page), "/dashboard/payment-links/new", "monthly\"")
 		scoped := e.scopedTo("scoped@example.com", "operator", other.ID)
 		stok := csrfOf(t, e.pageOK(scoped, "/dashboard/customers"))
 		lacks(t, e.pageOK(scoped, "/dashboard/customers"), id)
@@ -160,9 +162,9 @@ func TestCustomersStayWithTheirApp(t *testing.T) {
 			path string
 			want int
 		}{
-			{viewer, vtok, "/dashboard/customers", 403}, {viewer, vtok, page, 403}, {viewer, vtok, page + "/monthly", 403}, {viewer, vtok, "/dashboard/invoices/new", 403},
+			{viewer, vtok, "/dashboard/customers", 403}, {viewer, vtok, page, 403}, {viewer, vtok, page + "/monthly", 403}, {viewer, vtok, "/dashboard/payment-links/bank", 403},
 			{viewer, vtok, "/dashboard/email-senders", 403}, {viewer, vtok, "/dashboard/payout-vouchers", 403},
-			{scoped, stok, page, 404}, {scoped, stok, page + "/monthly", 404}, {scoped, stok, "/dashboard/invoices/new", 404},
+			{scoped, stok, page, 404}, {scoped, stok, page + "/monthly", 404}, {scoped, stok, "/dashboard/payment-links/bank", 404},
 			{scoped, stok, "/dashboard/customers", 400}, // the app's account is not a choice they have
 		} {
 			f := customerForm(app, c.tok)
