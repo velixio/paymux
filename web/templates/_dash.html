@@ -28,3 +28,5 @@
 </dl>
 {{if .Provider}}<p class="risk-source">Reported by {{.Provider}}</p>{{end}}
 </dialog>{{end}}
+{{define "revenue_country_ranking"}}<div class="country-ranking">{{range .Countries}}{{if .Href}}<a class="country-rank-row" href="{{.Href}}">{{template "revenue_country_cells" .}}</a>{{else}}<div class="country-rank-row">{{template "revenue_country_cells" .}}</div>{{end}}{{else}}<p class="muted">No country data in this range.</p>{{end}}</div>{{end}}
+{{define "revenue_country_cells"}}<span class="country-rank-name"><strong>{{.Label}}</strong><small>{{.Paid}} paid</small></span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{.Width}}" height="10" rx="3"></rect></svg><span class="country-rank-value">{{.GrossS}}</span>{{end}}

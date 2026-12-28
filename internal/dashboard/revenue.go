@@ -171,7 +171,19 @@ type revenueCurrencyTotal struct {
 	Currency, GrossS, RefundsS, NetS string
 }
 
+// revenueCountry is one row of the Overview's top countries: the gross of the
+// buyers of one country, or of all the countries not listed (no Href).
+type revenueCountry struct {
+	Label, GrossS, Href string
+	Paid, Gross         int64
+	Width               int
+}
+
+// topCountries is how many countries the Overview lists before the rest.
+const topCountries = 5
+
 type revenueView struct {
+	Countries                             []revenueCountry
 	Query                                 revenueQuery
 	Bucket                                string   // the bucket in use (auto resolved)
 	Currency                              string   // currency of the amounts shown
@@ -208,6 +220,7 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 	_, off := rq.From.In(loc).Zone()
 
 	var rows, prevRows []store.SeriesRow
+	var countryRows []store.CountrySeriesRow
 	prevFrom := rq.From
 	if rq.To.After(rq.From) {
 		days := int(math.Round(rq.To.Sub(rq.From).Hours() / 24))
@@ -218,6 +231,9 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		f := store.SeriesFilter{OrgID: org, Mode: mode, AppID: rq.App, AppIDs: appIDs, From: rq.From, To: rq.To, Hourly: hourly, OffsetSeconds: off}
 		var err error
 		if rows, err = store.LedgerSeries(ctx, q, f); err != nil {
+			return v, err
+		}
+		if countryRows, err = store.CountryLedgerSeries(ctx, q, f); err != nil {
 			return v, err
 		}
 		f.From, f.To = prevFrom, rq.From
@@ -268,6 +284,7 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		v.Exp = e
 	}
 	cur, prev := native(rows, shown), native(prevRows, shown)
+	inShown := func(rows []store.SeriesRow) ([]convRow, error) { return native(rows, shown), nil }
 	if convert {
 		c, err := newFXConverter(ctx, q, org, target, slices.Concat(rows, prevRows), func(slot int64) string {
 			return slotTime(slot, hourly, off, loc).Format("2006-01-02")
@@ -289,6 +306,10 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 			v.PrevExcluded = append(v.PrevExcluded, fmtExcluded(prevExcluded[currency], currency))
 		}
 		v.Converted, v.Estimated, v.MarketRates = c.foreign, c.estimated, c.market
+		inShown = func(rows []store.SeriesRow) ([]convRow, error) {
+			out, _, err := c.convert(rows)
+			return out, err
+		}
 	}
 
 	// Points.
@@ -327,6 +348,9 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 		pr += r.Refunds
 	}
 	v.Net = v.Gross - v.Refunds
+	if v.Countries, err = revenueCountries(countryRows, inShown, v.Gross, shown, rq); err != nil {
+		return v, err
+	}
 	v.GrossChange, v.RefundsChange, v.NetChange = pctChange(v.Gross, pg), pctChange(v.Refunds, pr), pctChange(v.Net, pg-pr)
 	v.GrossS, v.RefundsS, v.NetS = fmtSigned(v.Gross, shown), fmtSigned(v.Refunds, shown), fmtSigned(v.Net, shown)
 	for i := range v.Points {
@@ -381,6 +405,66 @@ func (d *Dashboard) revenue(ctx context.Context, q store.Querier, org, mode stri
 	}
 	v.CSVHref = prefix + "/overview/revenue.csv?" + qv.Encode()
 	return v, nil
+}
+
+// revenueCountries ranks the countries by gross, converted as the revenue is,
+// and puts those after the first topCountries in one last row, so that the rows
+// add up to gross.
+func revenueCountries(rows []store.CountrySeriesRow, inShown func([]store.SeriesRow) ([]convRow, error), gross int64, currency string, rq revenueQuery) ([]revenueCountry, error) {
+	var out []revenueCountry
+	for len(rows) > 0 {
+		code, n := rows[0].Country, 0
+		c := revenueCountry{Label: countryName(code)}
+		for ; n < len(rows) && rows[n].Country == code; n++ {
+			one, err := inShown([]store.SeriesRow{rows[n].SeriesRow})
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range one {
+				c.Gross += r.Gross
+				c.Paid += rows[n].Payments
+			}
+		}
+		rows = rows[n:]
+		if c.Gross == 0 {
+			continue // only refunds, or a currency with no rate
+		}
+		qv := url.Values{"range": {rq.Range}, "country": {code}}
+		if rq.App != "" {
+			qv.Set("app", rq.App)
+		}
+		if rq.Currency != "" {
+			qv.Set("currency", rq.Currency)
+		}
+		if rq.Range == "custom" {
+			qv.Set("from", rq.From.Format("2006-01-02"))
+			qv.Set("to", rq.To.AddDate(0, 0, -1).Format("2006-01-02"))
+		}
+		c.Href = prefix + "/analytics?" + qv.Encode()
+		out = append(out, c)
+	}
+	slices.SortStableFunc(out, func(a, b revenueCountry) int {
+		return cmp.Or(cmp.Compare(b.Gross, a.Gross), cmp.Compare(a.Label, b.Label))
+	})
+	if len(out) > topCountries+1 {
+		rest := revenueCountry{Label: fmt.Sprintf("%d other countries", len(out)-topCountries), Gross: gross}
+		for i, c := range out {
+			if i < topCountries {
+				rest.Gross -= c.Gross
+			} else {
+				rest.Paid += c.Paid
+			}
+		}
+		out = append(out[:topCountries], rest)
+	}
+	top := int64(0)
+	for _, c := range out {
+		top = max(top, c.Gross)
+	}
+	for i := range out {
+		out[i].GrossS, out[i].Width = fmtSigned(out[i].Gross, currency), analyticsPercent(out[i].Gross, top)
+	}
+	return out, nil
 }
 
 func abs64(n int64) int64 {

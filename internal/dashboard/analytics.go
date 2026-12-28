@@ -119,8 +119,10 @@ func analyticsFilter(org, mode string, appIDs []string, aq analyticsQuery, bucke
 }
 
 // analyticsData validates filters and assembles all payment- and attempt-level
-// datasets used by the Analytics page and the compact Overview panels.
-func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string) (v analyticsView, bad string, err error) {
+// datasets used by the Analytics page and the compact Overview panels. With
+// allCurrencies, and no currency asked for, the payments of every currency are
+// counted; amounts are then meaningless, and the caller shows none.
+func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string, allCurrencies bool) (v analyticsView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
 		first, hasFirst, err := store.FirstPaymentAt(ctx, q, org, mode, s.appIDs())
 		if err != nil {
@@ -196,6 +198,9 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 		}
 		bucket = capBucket(aq.From, aq.To, bucket, loc)
 		filter := analyticsFilter(org, mode, s.appIDs(), aq, bucket, loc)
+		if allCurrencies && rq.Currency == "" {
+			filter.Currency = ""
+		}
 		points, err := store.PaymentOutcomeSeries(ctx, q, filter)
 		if err != nil {
 			return err
@@ -330,7 +335,7 @@ func (d *Dashboard) analyticsPage(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
-	analytics, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
+	analytics, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s), false)
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -351,7 +356,7 @@ func (d *Dashboard) analyticsCountriesCSV(w http.ResponseWriter, r *http.Request
 		d.fail(w, err)
 		return
 	}
-	v, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
+	v, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s), false)
 	if err != nil {
 		d.fail(w, err)
 		return

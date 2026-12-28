@@ -439,6 +439,56 @@ func LedgerSeries(ctx context.Context, q Queryer, f SeriesFilter) ([]SeriesRow, 
 	return out, rows.Err()
 }
 
+// CountrySeriesRow is a SeriesRow of the buyers of one country, with the number
+// of payments charged in it.
+type CountrySeriesRow struct {
+	Country  string
+	Payments int64
+	SeriesRow
+}
+
+// CountryLedgerSeries is LedgerSeries split by the buyer's country (Unknown when
+// a payment has none): summed over the countries it gives the same amounts.
+func CountryLedgerSeries(ctx context.Context, q Queryer, f SeriesFilter) ([]CountrySeriesRow, error) {
+	unit := int64(86_400_000)
+	if f.Hourly {
+		unit = 3_600_000
+	}
+	country := analyticsCountryExpr(`p.country`, `c.billing_country`)
+	where, args := "", []any{int64(f.OffsetSeconds) * 1000, unit, f.OrgID, f.Mode, ms(f.From), ms(f.To)}
+	if f.AppID != "" {
+		where += " AND p.app_id = ?"
+		args = append(args, f.AppID)
+	}
+	if len(f.AppIDs) > 0 {
+		where += " AND p.app_id IN (" + placeholders(len(f.AppIDs)) + ")"
+		args = append(args, anyStrings(f.AppIDs)...)
+	}
+	rows, err := q.QueryContext(ctx, `SELECT `+country+` AS buyer_country, (l.occurred_at + ?) / ? AS slot, l.currency,
+			COUNT(DISTINCT CASE WHEN l.kind = 'charge' THEN l.payment_id END),
+			COALESCE(SUM(CASE WHEN l.kind = 'charge' THEN l.amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN l.kind = 'refund' THEN -l.amount ELSE 0 END), 0)
+		FROM ledger_entries l LEFT JOIN payments p ON p.id = l.payment_id AND p.org_id = l.org_id
+			LEFT JOIN customers c ON c.id = p.customer_id
+		WHERE l.org_id = ? AND l.mode = ? AND l.occurred_at >= ? AND l.occurred_at < ?
+			AND l.kind IN ('charge','refund')
+			AND NOT EXISTS (SELECT 1 FROM payment_attempts x WHERE x.id = l.attempt_id AND x.duplicate = 1)`+where+`
+		GROUP BY buyer_country, slot, l.currency ORDER BY buyer_country, slot, l.currency`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CountrySeriesRow
+	for rows.Next() {
+		var r CountrySeriesRow
+		if err := rows.Scan(&r.Country, &r.Slot, &r.Currency, &r.Payments, &r.Gross, &r.Refunds); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // FirstLedgerAt is the time of the earliest ledger entry of an org and mode;
 // ok is false when there is none. appIDs, when not empty, considers only the
 // entries of payments of those apps.
