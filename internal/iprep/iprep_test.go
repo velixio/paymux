@@ -2,6 +2,7 @@ package iprep
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,7 +57,7 @@ func TestOnlyPublicIPsAreLookedUp(t *testing.T) {
 	}
 }
 
-func TestEchoIPLookupAndChain(t *testing.T) {
+func TestEchoIPLookup(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/203.0.113.24/json" {
 			http.NotFound(w, r)
@@ -74,12 +75,31 @@ func TestEchoIPLookupAndChain(t *testing.T) {
 	if _, err := echo.Lookup(context.Background(), "198.51.100.1"); err == nil {
 		t.Fatal("an unknown IP gave an answer")
 	}
+}
 
-	down := &VPNAPI{Key: "k", BaseURL: "http://127.0.0.1:1/api/"}
-	if info, err := (Chain{down, echo}).Lookup(context.Background(), "203.0.113.24"); err != nil || info != want {
-		t.Fatalf("chain fallback: %+v %v", info, err)
-	}
-	if _, err := (Chain{}).Lookup(context.Background(), "203.0.113.24"); err == nil {
-		t.Fatal("an empty chain gave an answer")
+func TestVPNAPIRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{403, `{"message": "Invalid API key."}`, ErrBadKey}, // as the service answers it
+		{401, `denied`, ErrBadKey},
+		{429, ``, ErrLimit},
+		{403, `{"message":"API key daily limit exceeded"}`, ErrLimit},
+		{200, `{"message":"You have exceeded your quota"}`, ErrLimit},
+		{502, `<html>`, nil},
+		{200, `<html>`, nil},
+		{200, `{"message":"secret-key is an invalid API key"}`, ErrBadKey},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		_, err := (&VPNAPI{Key: "secret-key", BaseURL: srv.URL + "/", Client: srv.Client()}).Lookup(context.Background(), "203.0.113.24")
+		srv.Close()
+		if err == nil || strings.Contains(err.Error(), "secret-key") || errors.Is(err, ErrBadKey) != (tc.want == ErrBadKey) || errors.Is(err, ErrLimit) != (tc.want == ErrLimit) {
+			t.Errorf("%d %s: %v", tc.status, tc.body, err)
+		}
 	}
 }

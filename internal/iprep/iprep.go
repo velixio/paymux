@@ -28,6 +28,9 @@ type Info struct {
 	// Relay is a privacy relay such as iCloud Private Relay. Many genuine
 	// buyers use one, so it does not count as masked.
 	Relay bool `json:"relay,omitempty"`
+	// VPNChecked is set when a service that knows VPNs answered; without it a
+	// false VPN, Proxy and Tor say nothing.
+	VPNChecked bool `json:"vpn_checked,omitempty"`
 }
 
 // Masked reports whether the IP hides the buyer: a VPN, a proxy or Tor.
@@ -54,6 +57,13 @@ type Looker interface {
 // ErrNotPublic is returned for an address no lookup service knows: private,
 // loopback, link-local or unparseable.
 var ErrNotPublic = errors.New("iprep: not a public IP address")
+
+// ErrBadKey and ErrLimit are the answers of a lookup service that no retry helps:
+// it refused the API key, or the plan's lookups are used up.
+var (
+	ErrBadKey = errors.New("iprep: the API key was refused")
+	ErrLimit  = errors.New("iprep: the lookup limit is reached")
+)
 
 // Public reports whether ip is a public unicast address worth looking up.
 func Public(ip string) bool {
@@ -103,9 +113,6 @@ func (v *VPNAPI) Lookup(ctx context.Context, ip string) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("iprep: read vpnapi.io response: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return Info{}, fmt.Errorf("iprep: vpnapi.io answered %d", resp.StatusCode)
-	}
 	var out struct {
 		IP       string `json:"ip"`
 		Message  string `json:"message"`
@@ -124,15 +131,33 @@ func (v *VPNAPI) Lookup(ctx context.Context, ip string) (Info, error) {
 			Org string `json:"autonomous_system_organization"`
 		} `json:"network"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return Info{}, fmt.Errorf("iprep: decode vpnapi.io response: %w", err)
+	err = json.Unmarshal(body, &out)
+	if resp.StatusCode != http.StatusOK || (err == nil && out.Security == nil) {
+		return Info{}, v.refused(resp.StatusCode, out.Message)
 	}
-	if out.Security == nil {
-		// An error (a bad key, the daily limit) comes back as a message.
-		return Info{}, fmt.Errorf("iprep: vpnapi.io gave no answer: %.200s", out.Message)
+	if err != nil {
+		return Info{}, fmt.Errorf("iprep: decode vpnapi.io response: %w", err)
 	}
 	return Info{Country: strings.ToUpper(out.Location.CountryCode), City: out.Location.City, Region: out.Location.Region,
 		Org: out.Network.Org, VPN: out.Security.VPN, Proxy: out.Security.Proxy, Tor: out.Security.Tor, Relay: out.Security.Relay}, nil
+}
+
+// refused is the error of an answer without a lookup. A refused key is a 403
+// with a message; the docs do not say how the daily limit is answered, so it is
+// told by 429 or by its message.
+func (v *VPNAPI) refused(status int, message string) error {
+	if v.Key != "" {
+		message = strings.ReplaceAll(message, v.Key, "[key]")
+	}
+	text := fmt.Sprintf("vpnapi.io answered %d: %.200s", status, message)
+	low := strings.ToLower(message)
+	switch {
+	case status == http.StatusTooManyRequests, strings.Contains(low, "limit"), strings.Contains(low, "exceeded"), strings.Contains(low, "quota"):
+		return fmt.Errorf("%w (%s)", ErrLimit, text)
+	case status == http.StatusUnauthorized, status == http.StatusForbidden, strings.Contains(low, "api key"):
+		return fmt.Errorf("%w (%s)", ErrBadKey, text)
+	}
+	return errors.New("iprep: " + text)
 }
 
 // EchoIP looks IPs up at an echoip server (github.com/mpolden/echoip), such as
@@ -182,20 +207,4 @@ func (e *EchoIP) Lookup(ctx context.Context, ip string) (Info, error) {
 		return Info{}, errors.New("iprep: echoip does not know the IP's country")
 	}
 	return Info{Country: strings.ToUpper(out.CountryISO), City: out.City, Region: out.RegionName, Org: out.ASNOrg}, nil
-}
-
-// Chain asks each Looker in turn and returns the first answer, so a free
-// country lookup can stand in when a VPN lookup fails or is over its limit.
-type Chain []Looker
-
-// Lookup returns the first answer of the chain, or the last error.
-func (c Chain) Lookup(ctx context.Context, ip string) (Info, error) {
-	err := errors.New("iprep: no lookup service")
-	for _, l := range c {
-		var info Info
-		if info, err = l.Lookup(ctx, ip); err == nil {
-			return info, nil
-		}
-	}
-	return Info{}, err
 }

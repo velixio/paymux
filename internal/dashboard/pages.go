@@ -50,6 +50,7 @@ type Page struct {
 	Route           *routeResult
 	TestForm        testForm
 	Notifications   *notificationView
+	VPNCheck        *vpnCheckView
 	SettingsSection string
 	ShowAIConn      bool // the settings nav offers AI connections
 	AIConn          *aiConnView

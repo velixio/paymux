@@ -334,3 +334,51 @@ func TestCheckoutNeeds3DS(t *testing.T) {
 		}
 	})
 }
+
+// switchLooker is a lookup the operator can turn off, with a country-only fallback.
+type switchLooker struct {
+	*fakeLooker
+	vpn, known bool
+}
+
+func (s *switchLooker) LookupState(context.Context) (bool, bool) { return s.vpn, s.known }
+
+func TestTheVPNCheckIsTurnedOffAndOnWhileRunning(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		const ip = "198.51.100.1"
+		sw := &switchLooker{fakeLooker: e.ips, vpn: true, known: true}
+		svc := core.NewService(core.Options{DB: e.db, Settings: e.set, Jobs: e.q, IPLookup: sw})
+		status := func(want string) {
+			t.Helper()
+			if r := e.payFrom(svc, ip, ip); r.Payment.Status != want {
+				t.Fatalf("%s %v, want %s", r.Payment.Status, r.Payment.Flags, want)
+			}
+		}
+		e.ips.set(ip, iprep.Info{Country: "US", VPN: true, VPNChecked: true})
+		status("needs_review")
+		sw.vpn = false // the cached answer holds nobody once the check is off
+		status("succeeded")
+		sw.vpn = true
+		status("needs_review")
+		if e.ips.calls != 1 {
+			t.Fatalf("%d lookups, want the cached one", e.ips.calls)
+		}
+
+		// A country-only answer cached while the check was off is asked again.
+		const other = "203.0.113.77"
+		sw.vpn = false
+		e.ips.set(other, iprep.Info{Country: "US"})
+		e.payFrom(svc, other, other)
+		sw.vpn = true
+		e.ips.set(other, iprep.Info{Country: "US", VPN: true, VPNChecked: true})
+		if r := e.payFrom(svc, other, other); !r.Payment.HasFlag(core.FlagVPN) {
+			t.Fatalf("a stale country-only answer hid a VPN: %v", r.Payment.Flags)
+		}
+
+		// Nothing set up is as without a lookup: only the IPs are compared.
+		sw.vpn, sw.known = false, false
+		if r := e.payFrom(svc, "203.0.113.24", ip); !r.Payment.HasFlag(core.FlagIPMismatch) {
+			t.Fatalf("no lookup: %v", r.Payment.Flags)
+		}
+	})
+}

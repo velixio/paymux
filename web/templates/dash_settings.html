@@ -46,6 +46,35 @@
 </section>{{end}}
 {{end}}
 
+{{if eq .SettingsSection "vpn-check"}}
+{{with .VPNCheck}}<section class="settings-section-heading"><div><p class="eyebrow">VPN check</p><h2>Buyers on a VPN, proxy or Tor</h2><p class="muted">Looks up the buyer's IP at <a href="https://vpnapi.io/" rel="noreferrer">vpnapi.io</a>. What happens to a match is set under <a href="/dashboard/settings#setting-review_vpn">General, Fraud protection</a>. Applies to every app, live and test.</p></div></section>
+<section id="vpn-check" class="settings-panel notification-panel">
+<dl class="facts">
+<dt>VPN check</dt><dd>{{if .On}}On{{else if .HasKey}}Off{{else}}Off: no API key{{end}}</dd>
+<dt>Lookups today</dt><dd>{{.UsedS}} of {{.LimitS}} used, {{.LeftS}} left{{if .LimitReached}}. vpnapi.io says the limit is reached.{{end}} <small class="muted">Resets at 00:00 UTC. vpnapi.io does not report a balance, so this counts the lookups Paymux made; use of the same key elsewhere is not included.</small></dd>
+<dt>Last answer</dt><dd>{{with .LastOKS}}{{.}}{{else}}None yet{{end}}</dd>
+{{if .LastError}}<dt>Last problem</dt><dd>{{.LastErrorS}}: {{.LastError}}</dd>{{end}}
+<dt>Warnings go to</dt><dd>{{with .WarnByS}}{{.}}{{else}}The Alerts page only.{{end}} <small class="muted">{{if .WarnByS}}Also kept on the Alerts page. Change them{{else}}Turn on Telegram or email{{end}} under <a href="/dashboard/settings/notifications">Notifications</a>.</small></dd>
+</dl>
+{{if .CanWrite}}<form method="post" action="/dashboard/settings/vpn-check" class="notification-form">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset><legend>Settings</legend>
+<label class="option-row"><input type="checkbox" name="enabled" value="1"{{if or .On (not .HasKey)}} checked{{end}}><span><strong>Check buyers for a VPN</strong><small>While off, or when a lookup fails, payments go through without this check.{{if .CountryFallback}} The country is still looked up at your own IP server.{{end}}</small></span></label>
+<div class="settings-field-grid"><label>vpnapi.io API key<input class="field" type="password" name="api_key" autocomplete="new-password" placeholder="{{if .HasKey}}Set — leave blank to keep{{else}}Paste your key{{end}}"><small class="muted">{{if and .HasKey (not .KeySaved)}}Now read from PAYMUX_VPNAPI_KEY; a key saved here replaces it. {{end}}Encrypted and never displayed again.</small></label>
+<label>Lookups per day<input class="field" type="number" name="daily_limit" value="{{.DailyLimit}}" min="1" max="100000000" inputmode="numeric" required><small class="muted">Your vpnapi.io plan's limit. The free plan has 1,000.</small></label></div>
+<p class="muted">You get a warning when less than 10% is left, the limit is reached, the key is refused, or three lookups in a row fail; at most once a day for each.</p>
+</fieldset>
+<div class="settings-actions"><button class="btn" type="submit">Save VPN check</button></div>
+</form>
+{{if .HasKey}}<form method="post" action="/dashboard/settings/vpn-check/test" class="notification-form">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<fieldset><legend>Test the key</legend><p class="muted">Looks up one public address with the key in use. It takes one of today's lookups. Save any changes first.</p>
+{{if .TestOK}}<p role="status"><strong>The key works.</strong> vpnapi.io answered.</p>{{end}}</fieldset>
+<div class="settings-actions"><button class="btn" type="submit">Test key</button></div>
+</form>{{end}}{{end}}
+</section>{{end}}
+{{end}}
+
 {{if eq .SettingsSection "routing"}}
 {{with .Routing}}
 <section class="settings-section-heading routing-heading"><div><p class="eyebrow">Routing</p><h2>Payment routing</h2><p class="muted">Rules run from top to bottom. The first matching rule with an eligible provider wins.</p></div><div class="routing-stats"><strong>{{len .Rules}}</strong><span>active rules</span><strong>{{.CatchAll.Action}}</strong><span>fallback</span></div></section>

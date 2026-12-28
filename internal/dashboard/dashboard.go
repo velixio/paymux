@@ -45,6 +45,7 @@ import (
 	"github.com/velixio/paymux/internal/settings"
 	"github.com/velixio/paymux/internal/store"
 	"github.com/velixio/paymux/internal/subscriptions"
+	"github.com/velixio/paymux/internal/vpncheck"
 	"github.com/velixio/paymux/internal/web"
 	"github.com/velixio/paymux/pkg/connector"
 )
@@ -126,6 +127,7 @@ type Options struct {
 	}
 	Settings   *settings.Service
 	Outbound   *outbound.Service
+	VPNCheck   *vpncheck.Service
 	Invoice    *invoice.Service
 	Connectors *connectors.Service
 	Disputes   *disputes.Service
