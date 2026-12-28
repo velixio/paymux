@@ -110,6 +110,7 @@ export function revenueSectionHtml(
     changes?: [string, string, string];
     rows?: [string, number, number, number, number][];
     app?: string;
+    fees?: string;
   } = {},
 ) {
   const [gc, rc, nc] = opts.changes ?? ["+54.7%", "+25.0%", ""];
@@ -133,7 +134,7 @@ export function revenueSectionHtml(
 <label>Currency <select name="currency"><option value="">Default</option><option value="USD">USD</option><option value="INR">INR</option></select></label>
 <label>Group by <select name="bucket"><option value="auto" selected>Auto</option><option value="day">Day</option><option value="month">Month</option></select></label>
 <input type="hidden" name="range" value="custom"><button class="btn small" type="submit">Apply custom range</button></form>
-<dl class="revenue-summary"><div><dt>Gross</dt><dd>23991.75 INR <span class="change" data-metric="gross">${gc}</span></dd></div><div><dt>Refunds</dt><dd>500.00 INR <span class="change" data-metric="refunds">${rc}</span></dd></div><div><dt>Net</dt><dd>23491.75 INR <span class="change" data-metric="net">${nc}</span></dd></div></dl>
+<dl class="revenue-summary"><div><dt>Gross</dt><dd>23991.75 INR <span class="change" data-metric="gross">${gc}</span></dd></div><div><dt>Refunds</dt><dd>500.00 INR <span class="change" data-metric="refunds">${rc}</span></dd></div><div><dt>Fees</dt><dd>${opts.fees ?? "0.00 INR"} <span class="change" data-metric="fees"></span></dd></div><div><dt>You keep</dt><dd>23491.75 INR <span class="change" data-metric="kept">${nc}</span></dd></div></dl>
 <p class="muted">Foreign-currency amounts are converted to INR at the stored daily rate. Includes estimated conversions (no rate stored for some days).</p>
 <div class="table-scroll"><table id="revenue-data" class="grid" data-currency="INR" data-exp="2" data-bucket="day" data-converted="true" data-estimated="true"><thead><tr><th>Period</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead><tbody>${tr}</tbody></table></div>
 <p><a href="/dashboard/overview/revenue.csv?range=30d" download>Download CSV</a></p></section>`;

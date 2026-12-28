@@ -53,6 +53,7 @@ import {
   Palette,
   Coins,
   Landmark,
+  Receipt,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -140,6 +141,7 @@ const sections = [
       "disputes",
       "reconciliation",
       "analytics",
+      "fees",
       "reports",
       "alerts",
       "audit",
@@ -178,6 +180,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   providers: Building2,
   settings: Settings,
   reconciliation: Scale,
+  fees: Receipt,
   reports: BarChart3,
   alerts: Bell,
   audit: ScrollText,

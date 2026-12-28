@@ -159,7 +159,7 @@ export default function RevenueChart({ series }: { series: Series }) {
                 }}
                 role="img"
                 tabIndex={0}
-                aria-label={`${fullLabel(p.start, bucket)}: net ${money(p.net)}, gross ${money(p.gross)}, refunds ${money(p.refunds)}`}
+                aria-label={`${fullLabel(p.start, bucket)}: you keep ${money(p.net)}, gross ${money(p.gross)}, refunds ${money(p.refunds)}, fees ${money(p.fees)}`}
                 onMouseEnter={() => setHover(i)}
                 onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(i)}
@@ -175,7 +175,7 @@ export default function RevenueChart({ series }: { series: Series }) {
                 />
                 <rect className="rev-gross" {...rect(p.gross, grossW)} />
                 <rect className="rev-net" {...rect(p.net, netW)} />
-                {p.refunds > 0 && (
+                {p.refunds + p.fees > 0 && (
                   <rect
                     className="rev-refunds"
                     x={cx(i) + netW / 2}
@@ -220,18 +220,20 @@ export default function RevenueChart({ series }: { series: Series }) {
               <dd>{money(shown.gross)}</dd>
               <dt>Refunds</dt>
               <dd>{money(shown.refunds)}</dd>
-              <dt>Net</dt>
+              <dt>Fees</dt>
+              <dd>{money(shown.fees)}</dd>
+              <dt>You keep</dt>
               <dd>{money(shown.net)}</dd>
-              <dt>Previous period net</dt>
+              <dt>Previous period</dt>
               <dd>{money(shown.prevNet)}</dd>
             </dl>
           </div>
         )}
       </div>
       <figcaption className="revenue-legend">
-        <span className="rev-key rev-key-net">Net</span>
+        <span className="rev-key rev-key-net">You keep</span>
         <span className="rev-key rev-key-gross">Gross</span>
-        <span className="rev-key rev-key-refunds">Refunds</span>
+        <span className="rev-key rev-key-refunds">Refunds and fees</span>
         <span className="rev-key rev-key-prev">Previous period</span>
       </figcaption>
     </figure>

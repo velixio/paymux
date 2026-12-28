@@ -88,8 +88,9 @@ type Tone = "good" | "bad" | "flat";
 export function chipTone(metric: string, text: string): Tone {
   const dir = /^\+/.test(text) ? 1 : /^[-−–]/.test(text) ? -1 : 0;
   if (dir === 0) return "flat";
-  // More refunds is bad news; more of anything else is good.
-  return (dir === 1) === (metric !== "refunds") ? "good" : "bad";
+  // More refunds or fees is bad news; more of anything else is good.
+  const cost = metric === "refunds" || metric === "fees";
+  return (dir === 1) === !cost ? "good" : "bad";
 }
 
 function Kpis({ summary, series }: { summary: ViewNode; series: Series }) {
@@ -97,7 +98,9 @@ function Kpis({ summary, series }: { summary: ViewNode; series: Series }) {
   const sums = useMemo(() => {
     const gross = series.points.reduce((a, p) => a + p.gross, 0);
     const refunds = series.points.reduce((a, p) => a + p.refunds, 0);
-    return { gross, refunds, net: gross - refunds } as Record<string, number>;
+    const fees = series.points.reduce((a, p) => a + p.fees, 0);
+    const kept = gross - refunds - fees;
+    return { gross, refunds, fees, kept } as Record<string, number>;
   }, [series]);
   const tiles = findAll(
     summary,
@@ -107,13 +110,16 @@ function Kpis({ summary, series }: { summary: ViewNode; series: Series }) {
     <div className="revenue-kpis">
       {tiles.map((tile) => {
         const label = textOf(find(tile, (n) => n.tag === "dt")!).trim();
-        const metric = label.toLowerCase();
         const change = find(tile, (n) => hasClass(n, "change"));
+        const metric = change?.attrs["data-metric"] ?? label.toLowerCase();
         const text = change ? textOf(change).trim() : "";
+        const unreported = textOf(tile).includes("Not reported");
         return (
           <div className="revenue-kpi" data-metric={metric} key={metric}>
             <span className="kpi-label">{label}</span>
-            <span className="kpi-value">{fmt(sums[metric] ?? 0)}</span>
+            <span className="kpi-value">
+              {unreported ? "Not reported" : fmt(sums[metric] ?? 0)}
+            </span>
             {text && (
               <span className="kpi-chip" data-tone={chipTone(metric, text)}>
                 {text}

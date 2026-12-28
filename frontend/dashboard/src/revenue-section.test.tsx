@@ -60,13 +60,24 @@ test("KPI tiles format minor units with the table's currency", async () => {
   expect(tiles.map((t) => t.querySelector(".kpi-label")!.textContent)).toEqual([
     "Gross",
     "Refunds",
-    "Net",
+    "Fees",
+    "You keep",
   ]);
   expect(tiles.map((t) => t.querySelector(".kpi-value")!.textContent)).toEqual([
     "₹23,991.75",
     "₹500.00",
+    "₹0.00",
     "₹23,491.75",
   ]);
+});
+
+test("fees nobody reported are not shown as zero", async () => {
+  await overview({ fees: "Not reported" });
+  const value = (metric: string) =>
+    document.querySelector(`.revenue-kpi[data-metric="${metric}"] .kpi-value`)
+      ?.textContent;
+  expect(value("fees")).toBe("Not reported");
+  expect(value("kept")).toBe("₹23,491.75");
 });
 
 test("change chips: up is good, a refunds increase is bad, empty has no chip", async () => {
@@ -76,7 +87,7 @@ test("change chips: up is good, a refunds increase is bad, empty has no chip", a
   expect(chip("gross")?.textContent).toContain("+54.7%");
   expect(chip("gross")?.getAttribute("data-tone")).toBe("good");
   expect(chip("refunds")?.getAttribute("data-tone")).toBe("bad");
-  expect(chip("net")).toBeNull();
+  expect(chip("kept")).toBeNull();
 });
 
 test("change chips: a refunds decrease is good, a gross decrease is bad", async () => {
@@ -87,7 +98,7 @@ test("change chips: a refunds decrease is good, a gross decrease is bad", async 
       ?.getAttribute("data-tone");
   expect(tone("gross")).toBe("bad");
   expect(tone("refunds")).toBe("good");
-  expect(tone("net")).toBe("flat");
+  expect(tone("kept")).toBe("flat");
 });
 
 test("selects apply on change and keep the current range", async () => {

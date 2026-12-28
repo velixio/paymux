@@ -67,7 +67,7 @@ test("login, overview shows revenue table, switch to 12M shows monthly rows, CSV
   expect(res.headers()["content-type"]).toContain("text/csv");
   expect(res.headers()["content-disposition"]).toContain("revenue-12m-INR.csv");
   const lines = (await res.text()).trim().split("\n");
-  expect(lines[0]).toBe("start,label,currency,gross,refunds,net");
+  expect(lines[0]).toBe("start,label,currency,gross,refunds,net,fees,kept");
   expect(lines.length).toBeGreaterThanOrEqual(13);
 });
 
@@ -100,7 +100,7 @@ test("switch to 12M shows monthly bars", async ({ page }) => {
   );
   const bars = visible(page).locator(".revenue-chart [data-bar]");
   expect(await bars.count()).toBeGreaterThanOrEqual(12);
-  await expect(bars.first()).toHaveAttribute("aria-label", /net/i);
+  await expect(bars.first()).toHaveAttribute("aria-label", /you keep/i);
   // The pinned Overview tab was updated in place, not duplicated.
   await expect(page.getByRole("tab")).toHaveCount(1);
   await bars.nth((await bars.count()) - 1).focus();

@@ -149,6 +149,7 @@ func (d *Dashboard) routesPages() {
 	d.routesSettings()
 	d.routesAuditOverview()
 	d.routesAnalytics()
+	d.routesFees()
 	d.routesLogs()
 	d.routesInvoices()
 	d.routesClients()

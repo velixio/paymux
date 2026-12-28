@@ -368,10 +368,10 @@ func TestRevenueCSV(t *testing.T) {
 			t.Fatalf("%d %v", r.StatusCode, r.Header)
 		}
 		lines := strings.Split(strings.TrimSpace(body), "\n")
-		if lines[0] != "start,label,currency,gross,refunds,net" || len(lines) != 8 {
+		if lines[0] != "start,label,currency,gross,refunds,net,fees,kept" || len(lines) != 8 {
 			t.Fatalf("csv:\n%s", body)
 		}
-		has(t, body, "2027-01-14T00:00:00Z,14 Jan,INR,123.45,3.45,120.00")
+		has(t, body, "2027-01-14T00:00:00Z,14 Jan,INR,123.45,3.45,120.00,0.00,120.00")
 		if r, _ := e.get(vw, "/dashboard/overview/revenue.csv?range=bogus"); r.StatusCode != 400 {
 			t.Errorf("bad range: %d", r.StatusCode)
 		}

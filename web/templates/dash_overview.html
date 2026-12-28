@@ -3,7 +3,7 @@
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
 <h1>Overview <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
-<p class="muted">{{if .Revenue.Converted}}Gross charges, refunds and net from the ledger, reported in {{.Revenue.Currency}}. Choose a currency to see it on its own.{{else}}Gross charges, refunds and net, per app and currency, from the ledger. Each currency is reported separately.{{end}}</p><nav class="overview-actions" aria-label="Workspace actions"><a class="btn" href="/dashboard/payments">View payments</a>{{if not .Scoped}}<a href="/dashboard/providers">Manage provider accounts</a>{{end}}<a href="/docs">API reference</a></nav>
+<p class="muted">{{if .Revenue.Converted}}Gross charges, refunds, provider fees and what you keep, reported in {{.Revenue.Currency}}. Choose a currency to see it on its own.{{else}}Gross charges, refunds, provider fees and what you keep, per app and currency. Each currency is reported separately.{{end}}</p><nav class="overview-actions" aria-label="Workspace actions"><a class="btn" href="/dashboard/payments">View payments</a>{{if not .Scoped}}<a href="/dashboard/providers">Manage provider accounts</a>{{end}}<a href="/docs">API reference</a></nav>
 {{with .Revenue}}
 <section id="revenue" aria-label="Revenue">
 <h2>Revenue</h2>
@@ -20,18 +20,20 @@
 <dl class="revenue-summary">
 <div><dt>Gross</dt><dd>{{.GrossS}} <span class="change" data-metric="gross">{{.GrossChange}}</span></dd></div>
 <div><dt>Refunds</dt><dd>{{.RefundsS}} <span class="change" data-metric="refunds">{{.RefundsChange}}</span></dd></div>
-<div><dt>Net</dt><dd>{{.NetS}} <span class="change" data-metric="net">{{.NetChange}}</span></dd></div>
+<div><dt>Fees</dt><dd>{{.Fees.TotalS}} <span class="change" data-metric="fees">{{.FeesChange}}</span></dd></div>
+<div><dt>You keep</dt><dd>{{.KeptS}} <span class="change" data-metric="kept">{{.KeptChange}}</span></dd></div>
 </dl>
 {{if .Converted}}<p class="muted">Amounts in other currencies are converted to {{.Currency}} at the stored daily rate.{{if .MarketRates}} Some use indicative market rates, not your RBI / FBIL rates.{{end}}{{if .Estimated}} Includes estimated conversions (no rate stored for some days). <a href="/dashboard/fx">FX rates</a>{{end}}</p>{{end}}
 {{if .Excluded}}<p class="muted">Not included: {{range $i, $x := .Excluded}}{{if $i}}, {{end}}{{$x}}{{end}} &mdash; no exchange rate stored. <a href="/dashboard/fx">Add rates</a>.</p>{{end}}
 {{if .PrevExcluded}}<p class="muted">Previous period leaves out: {{range $i, $x := .PrevExcluded}}{{if $i}}, {{end}}{{$x}}{{end}} &mdash; no exchange rate stored, so the change figures compare against less. <a href="/dashboard/fx">Add rates</a>.</p>{{end}}
+{{template "fee_notes" .}}<p class="muted">You keep is gross less refunds and provider fees. <a href="/dashboard/fees">See fees</a>.</p>
 <div class="table-scroll"><table id="revenue-data" class="grid" data-currency="{{.Currency}}" data-exp="{{.Exp}}" data-bucket="{{.Bucket}}" data-converted="{{.Converted}}" data-estimated="{{.Estimated}}">
-<thead><tr><th>Period</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead>
-<tbody>{{range .Points}}<tr data-start="{{.StartS}}" data-gross="{{.Gross}}" data-refunds="{{.Refunds}}" data-prev-gross="{{.PrevGross}}" data-prev-refunds="{{.PrevRefunds}}"><td>{{.Label}}</td><td>{{.GrossS}}</td><td>{{.RefundsS}}</td><td>{{.NetS}}</td></tr>{{else}}<tr><td colspan="4" class="muted">No activity in this range.</td></tr>{{end}}</tbody>
+<thead><tr><th>Period</th><th>Gross</th><th>Refunds</th><th>Fees</th><th>You keep</th></tr></thead>
+<tbody>{{range .Points}}<tr data-start="{{.StartS}}" data-gross="{{.Gross}}" data-refunds="{{.Refunds}}" data-prev-gross="{{.PrevGross}}" data-prev-refunds="{{.PrevRefunds}}" data-fees="{{.Fees}}" data-prev-fees="{{.PrevFees}}"><td>{{.Label}}</td><td>{{.GrossS}}</td><td>{{.RefundsS}}</td><td>{{.FeesS}}</td><td>{{.KeptS}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No activity in this range.</td></tr>{{end}}</tbody>
 </table></div>
 {{if .CurrencyTotals}}<section class="currency-breakdown" aria-labelledby="currency-breakdown-title">
 <div class="currency-breakdown-head"><h3 id="currency-breakdown-title">Currency details</h3><p class="muted">{{if .Converted}}Native totals for this range, before conversion.{{else}}Native totals for this range. Currencies are not combined using estimated FX rates.{{end}}</p></div>
-<div class="table-scroll"><table class="grid"><thead><tr><th scope="col">Currency</th><th scope="col">Gross</th><th scope="col">Refunds</th><th scope="col">Net</th></tr></thead><tbody>{{range .CurrencyTotals}}<tr><th scope="row">{{.Currency}}</th><td>{{.GrossS}}</td><td>{{.RefundsS}}</td><td>{{.NetS}}</td></tr>{{end}}</tbody></table></div>
+<div class="table-scroll"><table class="grid"><thead><tr><th scope="col">Currency</th><th scope="col">Gross</th><th scope="col">Refunds</th><th scope="col">Net of refunds</th></tr></thead><tbody>{{range .CurrencyTotals}}<tr><th scope="row">{{.Currency}}</th><td>{{.GrossS}}</td><td>{{.RefundsS}}</td><td>{{.NetS}}</td></tr>{{end}}</tbody></table></div>
 </section>{{end}}
 <p><a href="{{.CSVHref}}" download>Download CSV</a></p>
 </section>

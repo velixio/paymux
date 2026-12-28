@@ -30,6 +30,7 @@ describe("parseRevenue", () => {
         start: "2026-10-01T00:00:00+05:30",
         gross: 100000,
         refunds: 25000,
+        fees: 0,
         net: 75000,
         prevNet: 75000,
       },
@@ -37,10 +38,24 @@ describe("parseRevenue", () => {
         start: "2026-10-02T00:00:00+05:30",
         gross: 0,
         refunds: 0,
+        fees: 0,
         net: 0,
         prevNet: 0,
       },
     ]);
+  });
+
+  test("fees are taken off what is kept, in both periods", () => {
+    const row = el("tr", {
+      "data-start": "2026-10-01T00:00:00Z",
+      "data-gross": "1000",
+      "data-refunds": "200",
+      "data-fees": "50",
+      "data-prev-gross": "500",
+      "data-prev-fees": "20",
+    });
+    const s = parseRevenue(el("table", { id: "revenue-data" }, [row]))!;
+    expect(s.points[0]).toMatchObject({ fees: 50, net: 750, prevNet: 480 });
   });
 
   test("parseRevenue returns null without rows", () => {
