@@ -19,10 +19,14 @@
 <tbody>{{range .FlaggedRefunds}}<tr><td>{{.RefundID}}</td><td><a href="/dashboard/payments/{{.PaymentID}}">{{.PaymentID}}</a></td><td>{{.Flag}}</td><td>{{.At}}</td></tr>{{else}}<tr><td colspan="4" class="muted">None.</td></tr>{{end}}</tbody>
 </table></div>
 {{else}}
+{{/* A list, not a table: the page's first table is the one j/k moves through. */ -}}
+{{if .DocMonths}}<details><summary>Download a month (ZIP)</summary>
+<ul>{{range .DocMonths}}<li><a href="{{.Href}}" download>{{.Label}}</a>: {{.Invoices}} {{if eq .Invoices 1}}invoice{{else}}invoices{{end}}, {{.CreditNotes}} {{if eq .CreditNotes 1}}credit note{{else}}credit notes{{end}}</li>{{end}}</ul>
+</details>{{end}}
 <div class="table-scroll"><table class="grid">
-<thead><tr><th>Number</th><th>Date</th><th>App</th><th>Entity</th><th>{{if eq .DocFilter.Type "invoice"}}Customer{{else}}Reason{{end}}</th><th>Total</th><th>Flags</th></tr></thead>
-<tbody>{{range .DocRows}}<tr><td><a href="{{.Href}}">{{.Number}}</a></td><td>{{.Date}}</td><td>{{.App}}</td><td>{{.Entity}}</td><td>{{if .Party}}{{.Party}}{{else}}{{.Note}}{{end}}</td><td>{{.Total}}</td><td>{{.Flags}}</td></tr>
-{{else}}<tr><td colspan="7" class="muted">No documents match.</td></tr>{{end}}</tbody>
+<thead><tr><th>Number</th><th>Date</th><th>App</th><th>Entity</th><th>{{if eq .DocFilter.Type "invoice"}}Customer{{else}}Reason{{end}}</th><th>Total</th><th>Flags</th><th>PDF</th></tr></thead>
+<tbody>{{range .DocRows}}<tr><td><a href="{{.Href}}">{{.Number}}</a></td><td>{{.Date}}</td><td>{{.App}}</td><td>{{.Entity}}</td><td>{{if .Party}}{{.Party}}{{else}}{{.Note}}{{end}}</td><td>{{.Total}}</td><td>{{.Flags}}</td><td>{{if .PDFReady}}<a href="{{.Href}}/pdf?view=1" target="_blank" rel="noopener">View</a>{{else}}<span class="muted">not ready</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="8" class="muted">No documents match.</td></tr>{{end}}</tbody>
 </table></div>
 {{with .NextURL}}<p><a class="next" href="{{.}}">Older documents &rarr;</a></p>{{end}}
 {{end}}

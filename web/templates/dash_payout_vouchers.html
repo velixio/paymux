@@ -9,7 +9,7 @@
 {{with .Clients}}
 <div class="table-scroll"><table class="grid">
 <thead><tr><th>Number</th><th>Received</th><th>From</th><th>Payout reference</th><th>Net</th><th>Invoices</th><th></th></tr></thead>
-<tbody>{{range .Vouchers}}<tr><td>{{.Number}}{{if .Void}} <span class="flag">void</span>{{end}}</td><td>{{.ReceivedOn}}</td><td>{{.Payer}}</td><td>{{.Reference}}</td><td>{{.Net}}</td><td>{{.Invoices}}</td><td><a href="/dashboard/payout-vouchers/{{.ID}}/pdf">PDF</a>{{if and $.Clients.CanEdit (not .Void)}} <form method="post" action="/dashboard/payout-vouchers/{{.ID}}/void" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="linkbtn" type="submit">Void</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="7" class="muted">No vouchers yet.</td></tr>{{end}}</tbody>
+<tbody>{{range .Vouchers}}<tr><td>{{.Number}}{{if .Void}} <span class="flag">void</span>{{end}}</td><td>{{.ReceivedOn}}</td><td>{{.Payer}}</td><td>{{.Reference}}</td><td>{{.Net}}</td><td>{{.Invoices}}</td><td><a href="/dashboard/payout-vouchers/{{.ID}}/pdf?view=1" target="_blank" rel="noopener">View</a> · <a href="/dashboard/payout-vouchers/{{.ID}}/pdf">Download</a>{{if and $.Clients.CanEdit (not .Void)}} <form method="post" action="/dashboard/payout-vouchers/{{.ID}}/void" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="linkbtn" type="submit">Void</button></form>{{end}}</td></tr>{{else}}<tr><td colspan="7" class="muted">No vouchers yet.</td></tr>{{end}}</tbody>
 </table></div>
 {{if .CanEdit}}<h3>New voucher</h3>
 <form method="post" action="/dashboard/payout-vouchers" class="stack">

@@ -30,10 +30,11 @@ const exportTimeout = 5 * time.Minute
 // http.TimeoutHandler buffers them and strips streaming support, so they run
 // outside it (audit H-15).
 var streamed = map[string]bool{
-	"/dashboard/events":       true,
-	"/dashboard/logs.jsonl":   true,
-	"/dashboard/reports/zip":  true,
-	"/dashboard/reports/file": true,
+	"/dashboard/events":             true,
+	"/dashboard/invoices/month.zip": true,
+	"/dashboard/logs.jsonl":         true,
+	"/dashboard/reports/zip":        true,
+	"/dashboard/reports/file":       true,
 }
 
 // IsStreamed reports whether a request to path is served outside the timeout

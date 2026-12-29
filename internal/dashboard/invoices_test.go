@@ -161,7 +161,7 @@ func TestInvoiceListFilters(t *testing.T) {
 		second := e.pageOK(c, more)
 		invoiceLinks := func(page string) map[string]bool {
 			out := map[string]bool{}
-			for _, match := range regexp.MustCompile(`href="(/dashboard/invoices/inv_[^"]+)"`).FindAllStringSubmatch(page, -1) {
+			for _, match := range regexp.MustCompile(`href="(/dashboard/invoices/inv_[^"/]+)"`).FindAllStringSubmatch(page, -1) {
 				out[match[1]] = true
 			}
 			return out

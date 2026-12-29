@@ -15,7 +15,7 @@ import (
 func TestExportRoutesAreStreamedAndStayBehindSignIn(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
 		e := newEnv(t, db)
-		for _, p := range []string{prefix + "/logs.jsonl", prefix + "/reports/zip", prefix + "/reports/file"} {
+		for _, p := range []string{prefix + "/logs.jsonl", prefix + "/reports/zip", prefix + "/reports/file", prefix + "/invoices/month.zip"} {
 			if !server.IsStreamed("GET", p) {
 				t.Errorf("%s is not served as a stream", p)
 			}
