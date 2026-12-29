@@ -158,9 +158,9 @@ func TestFormatDocumentNumber(t *testing.T) {
 		want               string
 	}{
 		{DefaultNumberFormat, "INV", "2627", 123, "INV-27-0123"},
-		{"{prefix}-{seq:4}", "YPC", "2627", 1, "YPC-0001"},
-		{"{prefix}-{seq:4}", "YPC", "2627", 12345, "YPC-12345"},
-		{"{prefix}/{fy}-{seq:3}", "YPC", "2627", 55, "YPC/2627-055"},
+		{"{prefix}-{seq:4}", "ABC", "2627", 1, "ABC-0001"},
+		{"{prefix}-{seq:4}", "ABC", "2627", 12345, "ABC-12345"},
+		{"{prefix}/{fy}-{seq:3}", "ABC", "2627", 55, "ABC/2627-055"},
 		{"{prefix}{seq}", "A", "2627", 7, "A7"},
 	}
 	for _, c := range cases {
