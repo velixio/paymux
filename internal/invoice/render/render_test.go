@@ -320,3 +320,12 @@ func TestReferenceOnEveryDocument(t *testing.T) {
 		}
 	}
 }
+
+// The template version is for Paymux's records, not for the reader.
+func TestTemplateVersionIsNotPrinted(t *testing.T) {
+	for _, d := range []Document{intraB2C(t), exportLUT(t), creditNote(t)} {
+		if got := text(t, mustRender(t, d)); strings.Contains(got, "Template") {
+			t.Errorf("%s prints its template version", d.Number)
+		}
+	}
+}
