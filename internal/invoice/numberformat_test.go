@@ -13,7 +13,7 @@ import (
 	"github.com/velixio/paymux/internal/store/storetest"
 )
 
-func ypcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
+func abcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
 	ent.InvoicePrefix, ent.CreditNotePrefix = "ABC", "ABCCN"
 	ent.NumberFormat, ent.SeriesReset = "{prefix}-{seq:4}", store.SeriesResetNever
 }
@@ -22,7 +22,7 @@ func ypcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
 // draws from it, and it does not restart on 1 April.
 func TestEntityWideRunningSeries(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db, ypcSeries)
+		e := newEnv(t, db, abcSeries)
 		err := db.Write(ctx, func(tx store.Tx) error {
 			if err := store.InsertApp(ctx, tx, store.App{ID: "app_2", OrgID: store.DefaultOrgID, Name: "Other", Slug: "other",
 				DefaultReturnURL: "https://other.example.com/return", CreatedAt: e.now}); err != nil {
