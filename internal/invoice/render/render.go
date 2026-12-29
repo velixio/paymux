@@ -552,9 +552,6 @@ func (r *renderer) signature() {
 	if d.FooterNote != "" {
 		r.y += r.para(marginX, r.y, contentW, "", 8, d.FooterNote) + 2
 	}
-	r.font("", 6.5)
-	r.p.SetXY(marginX, 287)
-	r.p.CellFormat(contentW, 3, "Template "+d.TemplateVersion, "", 0, "R", false, 0, "")
 }
 
 // formatRate prints basis points as a percentage: 900 -> "9%", 250 -> "2.5%".
