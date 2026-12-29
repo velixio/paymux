@@ -19,9 +19,10 @@
 <tbody>{{range .FlaggedRefunds}}<tr><td>{{.RefundID}}</td><td><a href="/dashboard/payments/{{.PaymentID}}">{{.PaymentID}}</a></td><td>{{.Flag}}</td><td>{{.At}}</td></tr>{{else}}<tr><td colspan="4" class="muted">None.</td></tr>{{end}}</tbody>
 </table></div>
 {{else}}
+{{if .CanAddOutside}}<p><a href="/dashboard/outside-invoices/new">Add an invoice issued elsewhere</a></p>{{end}}
 {{/* A list, not a table: the page's first table is the one j/k moves through. */ -}}
 {{if .DocMonths}}<details><summary>Download a month (ZIP)</summary>
-<ul>{{range .DocMonths}}<li><a href="{{.Href}}" download>{{.Label}}</a>: {{.Invoices}} {{if eq .Invoices 1}}invoice{{else}}invoices{{end}}, {{.CreditNotes}} {{if eq .CreditNotes 1}}credit note{{else}}credit notes{{end}}</li>{{end}}</ul>
+<ul>{{range .DocMonths}}<li><a href="{{.Href}}" download>{{.Label}}</a>: {{.Invoices}} {{if eq .Invoices 1}}invoice{{else}}invoices{{end}}{{if .Outside}} ({{.Outside}} issued elsewhere){{end}}, {{.CreditNotes}} {{if eq .CreditNotes 1}}credit note{{else}}credit notes{{end}}</li>{{end}}</ul>
 </details>{{end}}
 <div class="table-scroll"><table class="grid">
 <thead><tr><th>Number</th><th>Date</th><th>App</th><th>Entity</th><th>{{if eq .DocFilter.Type "invoice"}}Customer{{else}}Reason{{end}}</th><th>Total</th><th>Flags</th><th>PDF</th></tr></thead>

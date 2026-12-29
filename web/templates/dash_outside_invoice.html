@@ -1,0 +1,47 @@
+{{define "title"}}{{if .Outside.New}}Add an invoice issued elsewhere{{else}}Invoice {{.Outside.Number}}{{end}} - Paymux{{end}}
+{{define "head"}}<link rel="stylesheet" href="/assets/css/dash.css">{{end}}
+{{define "mainclass"}}dash{{end}}
+{{define "content"}}{{template "dash_open" .}}
+{{with .Outside}}
+<h1>{{if .New}}Add an invoice issued elsewhere{{else}}Invoice {{.Number}}{{end}} <span class="mode mode-{{$.Mode}}">{{$.Mode}}</span></h1>
+<p class="muted">An invoice your company issued in another tool, kept with its original PDF. It is listed and downloaded with the invoices of its month, but it is not in the GST reports: add it to the return yourself.</p>
+{{with $.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if .New}}
+<form method="post" action="/dashboard/outside-invoices" enctype="multipart/form-data" class="stack">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Issued by
+<select class="field" name="entity" required>{{range $.Entities}}<option value="{{.ID}}"{{if eq .ID $.Outside.Entity}} selected{{end}}>{{.Name}} ({{.GSTIN}})</option>{{end}}</select></label>
+<label>Issued in (the tool's name)
+<input class="field" name="source" value="{{.Source}}" maxlength="100" required autocomplete="off"></label>
+<label>Invoice number
+<input class="field" name="number" value="{{.Number}}" maxlength="100" required autocomplete="off"></label>
+<label>Invoice date
+<input class="field" name="issued_on" type="date" max="{{.Today}}" value="{{.IssuedOn}}" required></label>
+<label>Buyer
+<input class="field" name="buyer" value="{{.Buyer}}" maxlength="300" required autocomplete="off"></label>
+<label>Currency
+<select class="field" name="currency" required>{{template "currency_options" .Currency}}</select></label>
+<label>Total
+<input class="field" name="amount" inputmode="decimal" value="{{.Amount}}" placeholder="2,500.00" required autocomplete="off"></label>
+<label>Note (optional)
+<input class="field" name="note" value="{{.Note}}" maxlength="300" autocomplete="off"></label>
+<label>PDF, up to 2 MB
+<input type="file" name="pdf" accept="application/pdf" required></label>
+<button class="btn" type="submit">Add the invoice</button>
+</form>
+{{else}}
+<dl class="facts">
+<dt>Issued in</dt><dd>{{.Source}}</dd>
+<dt>Issued by</dt><dd>{{.Entity}}</dd>
+<dt>Date</dt><dd>{{.IssuedOn}}</dd>
+<dt>Buyer</dt><dd>{{.Buyer}}</dd>
+<dt>Total</dt><dd>{{.Total}}</dd>
+{{with .Note}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
+<dt>PDF</dt><dd><a href="{{.PDF}}?view=1" target="_blank" rel="noopener">View PDF</a> · <a href="{{.PDF}}">Download PDF</a></dd>
+</dl>
+{{if .CanEdit}}<details><summary>Remove from Paymux</summary>
+<p class="muted">Removes this record and its PDF from Paymux. The invoice stays where it was issued.</p>
+<form method="post" action="/dashboard/outside-invoices/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small" type="submit">Remove</button></form>
+</details>{{end}}
+{{end}}{{end}}
+{{template "dash_close" .}}{{end}}
