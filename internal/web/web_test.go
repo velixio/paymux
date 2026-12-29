@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"compress/gzip"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -191,6 +193,52 @@ func TestAssetCaching(t *testing.T) {
 		res, _ := http.Get(srv.URL + "/assets/dashboard/" + p)
 		if got := res.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 			t.Fatalf("%s: hashed asset cache-control %q", p, got)
+		}
+	}
+}
+
+// Scripts and styles are sent gzipped to browsers that accept it, with their
+// own ETag; fonts and small files are sent as they are.
+func TestAssetCompression(t *testing.T) {
+	big := strings.Repeat("console.log('paymux');", 200)
+	h := AssetHandler(fstest.MapFS{
+		"static/dashboard/main.js":                                {Data: []byte(big)},
+		"static/dashboard/vendor-react-Dph6fTCk.js":               {Data: []byte(big + "1")},
+		"static/dashboard/small.js":                               {Data: []byte("1")},
+		"static/dashboard/inter-latin-wght-normal-Dx4kXJAl.woff2": {Data: []byte(big)},
+	})
+	get := func(name, accept, etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/assets/dashboard/"+name, nil)
+		r.Header.Set("Accept-Encoding", accept)
+		r.Header.Set("If-None-Match", etag)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for name, want := range map[string]string{"main.js": big, "vendor-react-Dph6fTCk.js": big + "1"} {
+		w := get(name, "br, gzip", "")
+		zr, err := gzip.NewReader(w.Body)
+		if err != nil || w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" ||
+			!strings.Contains(w.Header().Get("Content-Type"), "javascript") {
+			t.Fatalf("%s: %v %v", name, err, w.Header())
+		}
+		if got, _ := io.ReadAll(zr); string(got) != want {
+			t.Fatalf("%s: unpacked to %d bytes, want %d", name, len(got), len(want))
+		}
+		etag := w.Header().Get("ETag")
+		if w := get(name, "gzip", etag); w.Code != http.StatusNotModified {
+			t.Errorf("%s: revalidation: %d", name, w.Code)
+		}
+		for _, accept := range []string{"", "br", "gzip;q=0", "gzip;q=0.0"} {
+			w := get(name, accept, etag)
+			if w.Code != 200 || w.Header().Get("Content-Encoding") != "" || w.Body.String() != want {
+				t.Errorf("%s for %q: %d %v", name, accept, w.Code, w.Header())
+			}
+		}
+	}
+	for _, name := range []string{"small.js", "inter-latin-wght-normal-Dx4kXJAl.woff2"} {
+		if w := get(name, "gzip", ""); w.Code != 200 || w.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s: %d %v", name, w.Code, w.Header())
 		}
 	}
 }

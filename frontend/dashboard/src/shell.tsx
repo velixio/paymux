@@ -82,7 +82,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { fetchDashboard, type DashboardPage } from "./adapter";
+import { fetchDashboard, sharePage, type DashboardPage } from "./adapter";
 import { PageContent, RenderNode } from "./render";
 import { queryKey, RuntimeProvider, WorkspaceLink } from "./runtime";
 import { createMatcher, isTyping, type Binding } from "./keys";
@@ -915,6 +915,7 @@ export function DashboardApp({ slot }: { slot?: React.ReactNode }) {
   const { data, error, refetch } = useQuery({
     queryKey: queryKey(dataHref),
     queryFn: ({ signal }) => fetchDashboard(dataHref, signal),
+    structuralSharing: sharePage,
     // Used once: later visits to this URL fetch fresh data.
     initialData: () => {
       if (seed?.href !== dataHref) return undefined;

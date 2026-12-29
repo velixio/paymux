@@ -92,10 +92,30 @@ const hasLinkRow = (n: ViewNode): boolean =>
         return c.tag === "a" || c.children.some(find);
       })
     : n.children.some(hasLinkRow);
-const renderChildren = (nodes: ViewNode[]) =>
-  nodes.map((node, i) => (
-    <RenderNode key={node.attrs.id || `${node.tag}-${i}`} node={node} />
-  ));
+const firstHref = (n: ViewNode): string | undefined => {
+  if (n.tag === "a") return n.attrs.href;
+  for (const c of n.children) {
+    const href = firstHref(c);
+    if (href) return href;
+  }
+};
+// Keys that survive a refresh: an element keeps its id, a table row the record
+// it links to (so a new row on top does not turn every row into another
+// record), and anything else its place among its own kind.
+function childKeys(nodes: ViewNode[]): string[] {
+  const count = new Map<string, number>();
+  return nodes.map((node) => {
+    const name =
+      node.attrs.id || (node.tag === "tr" && firstHref(node)) || node.tag;
+    const n = count.get(name) ?? 0;
+    count.set(name, n + 1);
+    return `${name} ${n}`;
+  });
+}
+const renderChildren = (nodes: ViewNode[]) => {
+  const keys = childKeys(nodes);
+  return nodes.map((node, i) => <RenderNode key={keys[i]} node={node} />);
+};
 // filterFields counts the fields a person fills in: selects and inputs, not
 // hidden ones or buttons.
 function filterFields(n: ViewNode): number {
@@ -108,6 +128,20 @@ function filterFields(n: ViewNode): number {
       ? 1
       : 0;
   return n.children.reduce((sum, c) => sum + filterFields(c), own);
+}
+// React puts a refreshed defaultValue on the element, but the browser goes on
+// showing the first one.
+function showDefaults(form: HTMLFormElement) {
+  for (const el of form.elements) {
+    if (el instanceof HTMLTextAreaElement) {
+      if (el.value !== el.defaultValue) el.value = el.defaultValue;
+    } else if (el instanceof HTMLInputElement) {
+      if (el.type === "checkbox" || el.type === "radio") {
+        if (el.checked !== el.defaultChecked) el.checked = el.defaultChecked;
+      } else if (el.type !== "file" && el.value !== el.defaultValue)
+        el.value = el.defaultValue;
+    }
+  }
 }
 function Form({ node }: { node: ViewNode }) {
   const { submit, pending, markDirty } = useRuntime();
@@ -131,6 +165,14 @@ function Form({ node }: { node: ViewNode }) {
       if (el) markDirty(el, false);
     };
   }, [markDirty]);
+  // A refresh may bring new values into an untouched form; they are what an
+  // edit is compared with from then on.
+  useEffect(() => {
+    if (!form.current || dirty) return;
+    showDefaults(form.current);
+    baseline.current = fingerprint(form.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node]);
   const filterForm =
     (node.attrs.class ?? "").split(/\s+/).includes("filters") &&
     (node.attrs.method ?? "get").toLowerCase() === "get";
@@ -344,15 +386,17 @@ export function RenderNode({ node: n }: { node: ViewNode }): ReactNode {
     const selected = n.children
       .filter((n) => n.tag === "option" && "selected" in n.attrs)
       .map((n) => n.attrs.value ?? textOf(n));
+    const initial =
+      n.attrs.multiple !== undefined
+        ? selected
+        : (selected[0] ??
+          n.children.find((n) => n.tag === "option")?.attrs.value);
     return (
       <NativeSelect
+        // React ignores a changed defaultValue on a select, unlike on inputs.
+        key={JSON.stringify(initial)}
         {...props}
-        defaultValue={
-          n.attrs.multiple !== undefined
-            ? selected
-            : (selected[0] ??
-              n.children.find((n) => n.tag === "option")?.attrs.value)
-        }
+        defaultValue={initial}
       >
         {children()}
       </NativeSelect>

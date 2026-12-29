@@ -398,7 +398,7 @@ A crypto gateway with no hosted page of its own implements
 Its `CreateCheckout` redirects to `connector.CryptoPageURL(deps.URLs, ref)`
 and its `CheckoutHosts` returns `connector.CryptoCheckoutHosts(deps.URLs)`.
 The hub then serves `/crypto/{ref}`: the buyer picks a coin and sees the exact
-amount, the address and a QR code, and the page refreshes until the invoice is
+amount, the address and a QR code, and the page updates itself until the invoice is
 paid. An app with its own page uses `GET` and `POST /v1/payments/{id}/crypto`
 (Go SDK `Payments.Crypto` and `Payments.ChooseCryptoCoin`, JS SDK
 `payments.crypto` and `payments.chooseCryptoCoin`). The payment's state still

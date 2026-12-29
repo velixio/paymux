@@ -95,6 +95,9 @@ test("editing a theme previews it live and leaving restores the page", async ({
 
   await page.goto("/dashboard/appearance/themes/inkwell/edit");
   const preview = page.locator("style#paymux-theme-preview");
+  // The preview starts in the mode the page is in, which is dark here once the
+  // user's own theme has loaded.
+  await page.getByRole("button", { name: "Preview light" }).click();
   await page.locator('input[name="light_accent"]').fill("#123456");
   await expect.poll(() => preview.textContent()).toContain("--primary:#123456");
   await expect(page.getByRole("table", { name: /contrast/i })).toBeVisible();

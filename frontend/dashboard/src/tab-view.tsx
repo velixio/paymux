@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MutableRefObject,
@@ -11,7 +12,7 @@ import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchDashboard } from "./adapter";
+import { fetchDashboard, sharePage } from "./adapter";
 import { ScreenContent } from "./screen-toolbar";
 import { PeekFrame } from "./peek-pane";
 import { withPeek } from "./peek";
@@ -42,6 +43,7 @@ function TabBody({ tab, active, dirty, onDirty, onOnce, scroll }: BodyProps) {
     queryFn: ({ signal }) => fetchDashboard(href, signal),
     // The view decides when data is stale, so a dirty tab is never refetched.
     staleTime: Infinity,
+    structuralSharing: sharePage,
     enabled: active,
   });
   const section = useRef<HTMLElement>(null);
@@ -50,10 +52,9 @@ function TabBody({ tab, active, dirty, onDirty, onOnce, scroll }: BodyProps) {
   // What is rendered. A hidden tab ignores data updates (another tab on the
   // same page may refetch) so its form state survives; it picks up the newest
   // data when shown, unless it holds unsaved edits.
-  const view = useRef({ data, updatedAt: dataUpdatedAt });
+  const view = useRef(data);
   const wasActive = useRef(active);
-  if (active && data && !(dirty && !wasActive.current))
-    view.current = { data, updatedAt: dataUpdatedAt };
+  if (active && data && !(dirty && !wasActive.current)) view.current = data;
   wasActive.current = active;
   const shown = view.current;
   const currentError = active && !data ? error : null;
@@ -70,12 +71,12 @@ function TabBody({ tab, active, dirty, onDirty, onOnce, scroll }: BodyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const once = !!shown.data?.once;
+  const once = !!shown?.once;
   useEffect(() => {
     onOnce(once);
   }, [once, onOnce]);
 
-  const loaded = !!shown.data;
+  const loaded = !!shown;
   useLayoutEffect(() => {
     if (active && loaded && section.current)
       section.current.scrollTop = scroll.current;
@@ -88,6 +89,28 @@ function TabBody({ tab, active, dirty, onDirty, onOnce, scroll }: BodyProps) {
     scroll.current = 0;
     if (section.current) section.current.scrollTop = 0;
   }, [href, scroll]);
+
+  // Unchanged data keeps its identity (sharePage), so a refresh that brings
+  // nothing new does not even render the page again.
+  const { pinned } = tab;
+  const page = useMemo(
+    () =>
+      shown && (
+        <RuntimeProvider
+          // Another page, or the answer to a submitted form, starts afresh.
+          // A background refresh updates the page in place: typed text,
+          // focus, selection and open menus stay.
+          key={`${shown.href}#${shown.revision ?? 0}`}
+          page={shown}
+          guard={active}
+          pinned={pinned}
+          onDirtyChange={onDirty}
+        >
+          <ScreenContent nodes={shown.content} href={href} syncHash={active} />
+        </RuntimeProvider>
+      ),
+    [shown, active, pinned, onDirty, href],
+  );
 
   return (
     <>
@@ -114,25 +137,8 @@ function TabBody({ tab, active, dirty, onDirty, onOnce, scroll }: BodyProps) {
               Use the classic dashboard
             </a>
           </div>
-        ) : shown.data ? (
-          <RuntimeProvider
-            key={shown.updatedAt}
-            page={shown.data}
-            guard={active}
-            pinned={tab.pinned}
-            onDirtyChange={onDirty}
-          >
-            <ScreenContent
-              key={
-                shown.data.href +
-                "-" +
-                shown.data.content.map((n) => n.attrs.id || n.tag).join("")
-              }
-              nodes={shown.data.content}
-              href={href}
-              syncHash={active}
-            />
-          </RuntimeProvider>
+        ) : page ? (
+          page
         ) : (
           <div
             className="workspace-loading"

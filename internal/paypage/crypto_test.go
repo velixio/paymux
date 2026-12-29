@@ -143,7 +143,7 @@ func TestCryptoPagePicksACoinShowsTheAddressAndReturnsWhenPaid(t *testing.T) {
 			t.Fatalf("choose: %d %s", post.status, post.body)
 		}
 		page = e.do("GET", path, "", nil)
-		for _, want := range []string{"499.000000", "TAddr123", `<svg class="qr"`, `http-equiv="refresh"`} {
+		for _, want := range []string{"499.000000", "TAddr123", `<svg class="qr"`, `<noscript><meta http-equiv="refresh"`, `/assets/js/crypto.js`, `data-crypto-state="pending TAddr123 0"`} {
 			if !strings.Contains(page.body, want) {
 				t.Fatalf("invoice page lacks %q:\n%s", want, page.body)
 			}

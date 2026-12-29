@@ -29,6 +29,7 @@ import {
   preservePostedValues,
   type DashboardPage,
 } from "./adapter";
+let revisions = 0;
 export const queryKey = (href: string) => ["dashboard", href];
 type Submission = {
   form: HTMLFormElement;
@@ -251,6 +252,7 @@ export function RuntimeProvider({
         : page.href;
       const next = parseDashboard(doc, href);
       next.focusSetting = s.form.closest("tr[id^=setting-]")?.id;
+      next.revision = ++revisions;
       return response.ok ? next : preservePostedValues(next, s.action, s.data);
     },
     onSuccess: async (next) => {
