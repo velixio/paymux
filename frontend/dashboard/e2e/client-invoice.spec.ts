@@ -71,10 +71,13 @@ test("a customer is added once, then invoiced from the list", async ({
   const pdf = await page.request.get((await view.getAttribute("href"))!);
   expect(pdf.headers()["content-disposition"]).toMatch(/^inline;/);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  // The month section must not take the j/k keys from the invoice list.
+  await page.keyboard.press("j");
+  await expect(page.locator("tr[data-nav-row]")).toContainText("Client Ltd");
   await page.getByText("Download a month (ZIP)").click();
   await shot(page, "invoices-months");
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download ZIP" }).click();
+  await page.getByRole("link", { name: /^[A-Z][a-z]+ \d{4}$/ }).click();
   expect((await download).suggestedFilename()).toMatch(
     /^invoices-\d{4}-\d{2}(-test)?\.zip$/,
   );

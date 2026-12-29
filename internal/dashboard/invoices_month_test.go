@@ -59,8 +59,8 @@ func TestInvoicesMonthZip(t *testing.T) {
 		e.refundSucceeded(p1, 10000)
 		e.runJobs()
 
-		has(t, e.pageOK(c, "/dashboard/invoices"), "January 2027", `href="`+zipURL+`"`, "<td>3</td><td>1</td>")
-		has(t, e.pageOK(c, "/dashboard/invoices?entity="+ent2.ID), "entity="+ent2.ID+"&amp;month=2027-01", "<td>1</td><td>0</td>")
+		has(t, e.pageOK(c, "/dashboard/invoices"), `href="`+zipURL+`"`, "January 2027</a>: 3 invoices, 1 credit note<")
+		has(t, e.pageOK(c, "/dashboard/invoices?entity="+ent2.ID), "entity="+ent2.ID+"&amp;month=2027-01", "January 2027</a>: 1 invoice, 0 credit notes")
 
 		file := func(n string) string { return strings.ReplaceAll(n, "/", "-") + ".pdf" }
 		inv := func(p store.Payment) string { return "invoices/" + file(e.invoicesOf(p.ID)[0].Number) }
@@ -138,7 +138,7 @@ func TestInvoiceMonthsAreIST(t *testing.T) {
 		e.runJobs()
 		c := e.roleClient("viewer")
 		e.setMode(c, "live")
-		has(t, e.pageOK(c, "/dashboard/invoices"), "<td>January 2027</td><td>1</td>", "<td>February 2027</td><td>1</td>")
+		has(t, e.pageOK(c, "/dashboard/invoices"), "January 2027</a>: 1 invoice,", "February 2027</a>: 1 invoice,")
 		for month, inv := range map[string]store.Invoice{"2027-01": jan, "2027-02": feb} {
 			_, body := e.get(c, "/dashboard/invoices/month.zip?month="+month)
 			zr, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body)))
@@ -162,7 +162,7 @@ func TestInvoicesMonthZipKeepsToTheUsersApps(t *testing.T) {
 		e.runJobs()
 		c := e.scopedTo("scoped@example.com", "viewer", alpha.ID)
 		e.setMode(c, "live")
-		has(t, e.pageOK(c, "/dashboard/invoices"), "<td>January 2027</td><td>1</td>")
+		has(t, e.pageOK(c, "/dashboard/invoices"), "January 2027</a>: 1 invoice,")
 		const zipURL = "/dashboard/invoices/month.zip?month=2027-01"
 		_, body := e.get(c, zipURL)
 		if zr, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body))); err != nil || len(zr.File) != 1 {
