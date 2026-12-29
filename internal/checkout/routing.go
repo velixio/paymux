@@ -252,6 +252,17 @@ func (r *Routing) pick(ctx context.Context, q store.Queryer, req core.RouteReque
 		}
 		return nil, core.NewError(core.ErrCurrencyNotAccepted, "%s", msg)
 	case errors.Is(err, routing.ErrNoRoute):
+		linked, err := linkAccounts(ctx, q, cfg, app, req, purpose, accounts)
+		if err != nil {
+			return nil, err
+		}
+		if len(linked) > 0 {
+			out := make([]store.ProviderAccount, 0, len(linked))
+			for _, id := range linked {
+				out = append(out, byID[id])
+			}
+			return out, nil
+		}
 		if fb := testOnlyFallback(req, purpose, pas); len(fb) > 0 {
 			return fb, nil
 		}
@@ -264,6 +275,42 @@ func (r *Routing) pick(ctx context.Context, q store.Queryer, req core.RouteReque
 		out = append(out, byID[id])
 	}
 	return out, nil
+}
+
+// linkAccounts is what takes a payment that no rule routed but that came from a
+// payment link tied to a provider: the app's eligible accounts of it, unless some
+// rule sends payments there. So a provider can be linked for payment links alone
+// and stay out of every other checkout. A provider a rule does mention is left to
+// the rules, so their conditions and limits hold. The stored link decides, and
+// core lets only a link name itself, so an API caller cannot reach past the rules.
+func linkAccounts(ctx context.Context, q store.Queryer, cfg routing.Config, app store.App, req core.RouteRequest, purpose string, accounts []routing.Account) ([]string, error) {
+	id := req.Metadata[core.PaymentLinkKey]
+	if id == "" || purpose != routing.PurposeOneTime {
+		return nil, nil
+	}
+	l, err := store.GetPaymentLink(ctx, q, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if l.Connector == "" || l.AppID != app.ID || l.Mode != req.Scope.Mode {
+		return nil, nil
+	}
+	for _, rule := range slices.Concat(cfg.App, cfg.Org, []routing.Rule{cfg.CatchAll}) {
+		for _, t := range rule.Action.Targets {
+			if t.Connector == l.Connector || slices.ContainsFunc(accounts, func(a routing.Account) bool { return a.ID == t.AccountID && a.Connector == l.Connector }) {
+				return nil, nil
+			}
+		}
+	}
+	res, err := routing.Choose(routing.Config{CatchAll: routing.Rule{Name: "payment link", Action: routing.Route(l.Connector)}},
+		routing.Request{Currency: req.Currency, Purpose: purpose, AllowedConnectors: req.AllowedConnectors}, accounts, nil)
+	if err != nil {
+		return nil, nil // no eligible account: still no route
+	}
+	return res.Accounts, nil
 }
 
 // CheckRoute implements core.Router.

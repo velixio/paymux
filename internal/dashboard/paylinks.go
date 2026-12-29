@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/velixio/paymux/internal/core"
 	"github.com/velixio/paymux/internal/paylinks"
 	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/pkg/connector"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
 
@@ -22,8 +25,33 @@ type linkRow struct {
 
 // linkFormValues is the create form as typed, shown again after a mistake.
 type linkFormValues struct {
-	App, Currency, Amount, MinAmount, MaxAmount, Description, ReturnURL, ExpiresAt, Metadata string
-	SingleUse                                                                                bool
+	App, Currency, Amount, MinAmount, MaxAmount, Description, ReturnURL, ExpiresAt, Metadata, Connector string
+	SingleUse                                                                                           bool
+}
+
+// linkProviders lists the providers a new link can be tied to: those the apps
+// have an active account of, in the session's mode.
+func (d *Dashboard) linkProviders(r *http.Request, s *session, apps []appOpt) ([]appOpt, error) {
+	names := map[string]string{}
+	err := d.o.DB.Read(r.Context(), func(q store.Querier) error {
+		for _, a := range apps {
+			accounts, err := store.ListAppProviderAccounts(r.Context(), q, a.ID, d.mode(r, s))
+			if err != nil {
+				return err
+			}
+			for _, pa := range accounts {
+				if _, info, ok := connector.Lookup(pa.Connector); ok && pa.Status == "active" && !info.StoreBilled && !info.Manual {
+					names[pa.Connector] = firstNonBlank(info.DisplayName, pa.Connector)
+				}
+			}
+		}
+		return nil
+	})
+	var out []appOpt
+	for _, id := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, appOpt{ID: id, Name: names[id]})
+	}
+	return out, err
 }
 
 type linkFilter struct{ App, State string }
@@ -94,7 +122,13 @@ func (d *Dashboard) renderLinkNew(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
+	providers, err := d.linkProviders(r, s, apps)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
 	v := d.linkShell(r, s)
+	v.LinkProviders = providers
 	v.AppOpts, v.LinkForm, v.Error = apps, form, errMsg
 	d.render(w, status, "dash_link_new", v)
 }
@@ -156,6 +190,9 @@ func (d *Dashboard) renderLinks(w http.ResponseWriter, r *http.Request, s *sessi
 		if l.SingleUse {
 			row.Kind = "single-use"
 		}
+		if _, info, ok := connector.Lookup(l.Connector); ok {
+			row.Kind += ", " + firstNonBlank(info.DisplayName, l.Connector) + " only"
+		}
 		if l.Amount > 0 {
 			row.Amount = fmtMoney(l.Amount, l.Currency)
 		} else if l.MaxAmount > 0 {
@@ -183,7 +220,7 @@ func (d *Dashboard) linkCreate(w http.ResponseWriter, r *http.Request, s *sessio
 	form := linkFormValues{App: f.Get("app"), Currency: strings.ToUpper(strings.TrimSpace(f.Get("currency"))), Amount: f.Get("amount"),
 		MinAmount: f.Get("min_amount"), MaxAmount: f.Get("max_amount"), Description: strings.TrimSpace(f.Get("description")),
 		ReturnURL: strings.TrimSpace(f.Get("return_url")), ExpiresAt: strings.TrimSpace(f.Get("expires_at")), Metadata: f.Get("metadata"),
-		SingleUse: f.Get("single_use") != ""}
+		SingleUse: f.Get("single_use") != "", Connector: strings.TrimSpace(f.Get("connector"))}
 	again := func(msg string) { d.renderLinkNew(w, r, s, http.StatusBadRequest, form, msg) }
 
 	org, err := d.orgID(ctx)
@@ -203,7 +240,7 @@ func (d *Dashboard) linkCreate(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 
 	in := paylinks.CreateInput{Scope: core.Scope{AppID: app.ID, Mode: d.mode(r, s)}, OrgID: org, Currency: form.Currency, Description: form.Description,
-		ReturnURL: form.ReturnURL, SingleUse: form.SingleUse}
+		ReturnURL: form.ReturnURL, SingleUse: form.SingleUse, Connector: form.Connector}
 	for _, a := range []struct {
 		name, raw string
 		dst       *int64

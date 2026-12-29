@@ -369,6 +369,7 @@ func paymentProviderMark(name string) string {
 		"bank":      "BK",
 		"cashfree":  "CF",
 		"paddle":    "PD",
+		"paypal":    "PP",
 		"payu":      "PU",
 		"razorpay":  "RZ",
 		"remote":    "RM",

@@ -14,11 +14,21 @@ import (
 
 var threeDSValues = []string{connector.ThreeDSPassed, connector.ThreeDSFailed, connector.ThreeDSNotVerified}
 
+// tryPaymentID is the provider payment a try is recorded under. A provider that
+// refuses a try without making a payment of it names the try alone; the order
+// stands in for the payment then.
+func tryPaymentID(snap Snapshot) string {
+	if snap.ProviderPaymentID == "" && snap.TryID != "" {
+		return snap.ProviderOrderID
+	}
+	return snap.ProviderPaymentID
+}
+
 // recordTry keeps the try behind a snapshot before the snapshot is applied, so
 // a snapshot the attempt ignores (a late failure) still reaches the history.
 // History is observational: failing to write it never stops a payment.
 func (s *Service) recordTry(ctx context.Context, attemptID string, snap Snapshot) {
-	if snap.ProviderPaymentID == "" {
+	if tryPaymentID(snap) == "" {
 		return
 	}
 	a, err := s.GetAttempt(ctx, attemptID)
@@ -33,7 +43,8 @@ func (s *Service) recordTry(ctx context.Context, attemptID string, snap Snapshot
 // belongs to a. A try with a failure is failed even while the provider keeps
 // the payment open for another go.
 func (s *Service) RecordTry(ctx context.Context, a store.Attempt, snap Snapshot) {
-	if snap.ProviderPaymentID == "" {
+	id := tryPaymentID(snap)
+	if id == "" {
 		return
 	}
 	status := snap.RawStatus
@@ -59,7 +70,7 @@ func (s *Service) RecordTry(ctx context.Context, a store.Attempt, snap Snapshot)
 	if !slices.Contains(threeDSValues, threeDS) {
 		threeDS = ""
 	}
-	try := store.ProviderPaymentAttempt{ProviderAccountID: a.ProviderAccountID, ProviderPaymentID: snap.ProviderPaymentID, TryID: snap.TryID,
+	try := store.ProviderPaymentAttempt{ProviderAccountID: a.ProviderAccountID, ProviderPaymentID: id, TryID: snap.TryID,
 		AttemptID: a.ID, ProviderOrderID: firstNonEmpty(snap.ProviderOrderID, a.ProviderOrderID), Status: status, Method: snap.Method,
 		FailureCode: snap.FailureCode, FailureMessage: snap.FailureMessage, Amount: snap.Amount, Currency: strings.ToUpper(snap.Currency),
 		MethodDetails: tryJSON(safeMethodDetails(snap.MethodDetails), snapMethodEmpty), RiskDetails: tryJSON(safeRisk(snap.Risk), snapRiskEmpty),

@@ -17,6 +17,7 @@ type PaymentLink struct {
 	Amount, MinAmount, MaxAmount int64
 	Currency, Description        string
 	ReturnURL                    string
+	Connector                    string // pay with this provider only; empty: routing decides
 	SingleUse, Active            bool
 	ExpiresAt                    time.Time // zero: never
 	Metadata                     map[string]string
@@ -36,10 +37,10 @@ func InsertPaymentLink(ctx context.Context, tx Tx, l PaymentLink) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO payment_links (id, org_id, mode, app_id, slug, amount, min_amount, max_amount, currency,
-		description, return_url, single_use, expires_at, metadata, active, version, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		description, return_url, single_use, expires_at, metadata, active, version, created_at, updated_at, connector)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		l.ID, l.OrgID, l.Mode, l.AppID, l.Slug, l.Amount, l.MinAmount, l.MaxAmount, l.Currency, l.Description, l.ReturnURL,
-		boolInt(l.SingleUse), zeroMS(l.ExpiresAt), string(meta), boolInt(l.Active), max(l.Version, 1), ms(l.CreatedAt), ms(l.UpdatedAt))
+		boolInt(l.SingleUse), zeroMS(l.ExpiresAt), string(meta), boolInt(l.Active), max(l.Version, 1), ms(l.CreatedAt), ms(l.UpdatedAt), l.Connector)
 	if IsUniqueViolation(err) {
 		return ErrConflict
 	}
@@ -47,7 +48,7 @@ func InsertPaymentLink(ctx context.Context, tx Tx, l PaymentLink) error {
 }
 
 const paymentLinkCols = `id, org_id, mode, app_id, slug, amount, min_amount, max_amount, currency, description, return_url, single_use,
-	COALESCE(expires_at, 0), metadata, active, COALESCE(deactivated_at, 0), deactivated_reason, claim_payment_id, used_by_payment_id, version, created_at, updated_at`
+	COALESCE(expires_at, 0), metadata, active, COALESCE(deactivated_at, 0), deactivated_reason, claim_payment_id, used_by_payment_id, version, created_at, updated_at, connector`
 
 func scanPaymentLink(row interface{ Scan(...any) error }) (PaymentLink, error) {
 	var l PaymentLink
@@ -55,7 +56,7 @@ func scanPaymentLink(row interface{ Scan(...any) error }) (PaymentLink, error) {
 	var expires, deactivated, created, updated int64
 	var meta string
 	if err := row.Scan(&l.ID, &l.OrgID, &l.Mode, &l.AppID, &l.Slug, &l.Amount, &l.MinAmount, &l.MaxAmount, &l.Currency, &l.Description,
-		&l.ReturnURL, &single, &expires, &meta, &active, &deactivated, &l.DeactivatedReason, &l.ClaimPaymentID, &l.UsedByPaymentID, &l.Version, &created, &updated); err != nil {
+		&l.ReturnURL, &single, &expires, &meta, &active, &deactivated, &l.DeactivatedReason, &l.ClaimPaymentID, &l.UsedByPaymentID, &l.Version, &created, &updated, &l.Connector); err != nil {
 		return PaymentLink{}, notFound(err)
 	}
 	l.SingleUse, l.Active = single != 0, active != 0

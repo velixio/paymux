@@ -86,7 +86,9 @@ type Page struct {
 	LinkRows   []linkRow
 	LinkFilter linkFilter
 	LinkForm   linkFormValues
-	LinkBank   bool // the new link page offers a bank transfer too
+	// LinkProviders are the providers a new link can be tied to.
+	LinkProviders []appOpt
+	LinkBank      bool // the new link page offers a bank transfer too
 
 	// recording a bank transfer
 

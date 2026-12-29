@@ -341,6 +341,10 @@ type PaymentRef struct {
 	ProviderRef       string `json:"provider_ref,omitempty"`
 	ProviderOrderID   string `json:"provider_order_id,omitempty"`
 	ProviderPaymentID string `json:"provider_payment_id,omitempty"`
+	// Closed says that the payment takes no more money: it is paid, canceled,
+	// expired or held for a decision. A connector whose FetchPayment itself takes
+	// the money of an approved checkout must then only read.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // PaymentStatus is the SDK-level payment status.

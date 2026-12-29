@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/velixio/paymux/internal/ids"
 	"github.com/velixio/paymux/internal/settings"
 	"github.com/velixio/paymux/internal/store"
+	"github.com/velixio/paymux/pkg/connector"
 	"github.com/velixio/paymux/pkg/connector/money"
 )
 
@@ -35,7 +37,7 @@ const (
 )
 
 // MetadataKey is the payment metadata key that names the link a payment came from.
-const MetadataKey = "payment_link_id"
+const MetadataKey = core.PaymentLinkKey
 
 // Deactivation reasons.
 const (
@@ -151,6 +153,7 @@ type View struct {
 	Currency          string            `json:"currency"`
 	Description       string            `json:"description,omitempty"`
 	ReturnURL         string            `json:"return_url,omitempty"`
+	Connector         string            `json:"connector,omitempty"` // the only provider it is paid with
 	SingleUse         bool              `json:"single_use"`
 	Active            bool              `json:"active"`
 	ExpiresAt         *time.Time        `json:"expires_at"`
@@ -164,7 +167,7 @@ type View struct {
 // ViewLink renders l; url is its public address.
 func ViewLink(l store.PaymentLink, url string) View {
 	v := View{ID: l.ID, Object: "payment_link", Livemode: l.Mode == "live", URL: url, Slug: l.Slug, AppID: l.AppID, Currency: l.Currency, Description: l.Description,
-		ReturnURL: l.ReturnURL, SingleUse: l.SingleUse, Active: l.Active, Metadata: l.Metadata, DeactivatedReason: l.DeactivatedReason,
+		ReturnURL: l.ReturnURL, Connector: l.Connector, SingleUse: l.SingleUse, Active: l.Active, Metadata: l.Metadata, DeactivatedReason: l.DeactivatedReason,
 		CreatedAt: l.CreatedAt, Version: l.Version}
 	if v.Metadata == nil {
 		v.Metadata = map[string]string{}
@@ -209,9 +212,12 @@ type CreateInput struct {
 	Currency  string
 
 	Description, ReturnURL string
-	SingleUse              bool
-	ExpiresAt              time.Time // zero: never
-	Metadata               map[string]string
+	// Connector, when set, is the only provider the link is paid with ("paypal").
+	// The app needs an active account of it that takes the currency.
+	Connector string
+	SingleUse bool
+	ExpiresAt time.Time // zero: never
+	Metadata  map[string]string
 }
 
 func validURL(raw string) bool {
@@ -282,8 +288,68 @@ func newSlug() string {
 	return string(b)
 }
 
+// checkConnector refuses a link to a provider the app cannot be paid with, so
+// that the operator learns it and not the customer.
+func (s *Service) checkConnector(ctx context.Context, in CreateInput) error {
+	if in.Connector == "" {
+		return nil
+	}
+	_, info, ok := connector.Lookup(in.Connector)
+	if !ok || info.StoreBilled || info.Manual {
+		return newErr(ErrInvalid, "connector %q is not a provider a link can be paid with", in.Connector)
+	}
+	var accounts []store.ProviderAccount
+	if err := s.db.Read(ctx, func(q store.Querier) (err error) {
+		accounts, err = store.ListAppProviderAccounts(ctx, q, in.Scope.AppID, in.Scope.Mode)
+		return
+	}); err != nil {
+		return err
+	}
+	name, active := info.DisplayName, false
+	for _, a := range accounts {
+		if a.Connector != in.Connector || a.Status != "active" || !slices.Contains(a.EnabledPurposes, "one_time") {
+			continue
+		}
+		if active = true; slices.Contains(a.AcceptedCurrencies, in.Currency) {
+			return nil
+		}
+	}
+	if active {
+		return newErr(ErrInvalid, "the app's %s account does not accept %s", name, in.Currency)
+	}
+	return newErr(ErrInvalid, "the app has no active %s account; link one to it first", name)
+}
+
+// checkRoute refuses a link tied to a provider that the routing rules would not
+// let any of its payments reach. An open amount is refused only when neither end
+// of its range can be paid.
+func (s *Service) checkRoute(ctx context.Context, tx store.Tx, l store.PaymentLink) error {
+	if l.Connector == "" {
+		return nil
+	}
+	amounts := []int64{l.Amount}
+	if l.Amount == 0 {
+		amounts = []int64{max(l.MinAmount, 1)}
+		if l.MaxAmount > 0 {
+			amounts = append(amounts, l.MaxAmount)
+		}
+	}
+	var err error
+	for _, amount := range amounts {
+		if err = s.core.CheckRoute(ctx, tx, core.RouteRequest{Scope: core.Scope{AppID: l.AppID, Mode: l.Mode}, Currency: l.Currency, Amount: amount,
+			Purpose: "one_time", Metadata: map[string]string{MetadataKey: l.ID}, AllowedConnectors: []string{l.Connector}}); err == nil {
+			return nil
+		}
+	}
+	if errors.Is(err, core.ErrNoRoute) || errors.Is(err, core.ErrCurrencyNotAccepted) {
+		return newErr(ErrInvalid, "the routing rules do not let this link be paid with %s: %s", l.Connector, err.Error())
+	}
+	return err
+}
+
 // Create stores a new link, emits payment_link.created and audits it.
 func (s *Service) Create(ctx context.Context, actor audit.Actor, in CreateInput) (store.PaymentLink, error) {
+	in.Connector = strings.TrimSpace(in.Connector)
 	if err := s.validate(&in); err != nil {
 		return store.PaymentLink{}, err
 	}
@@ -291,13 +357,19 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, in CreateInput)
 	if err != nil || in.OrgID != "" && app.OrgID != in.OrgID {
 		return store.PaymentLink{}, newErr(ErrNotFound, "app not found")
 	}
+	if err := s.checkConnector(ctx, in); err != nil {
+		return store.PaymentLink{}, err
+	}
 	now := s.now()
 	for attempt := 0; ; attempt++ {
 		l := store.PaymentLink{ID: ids.New("plink"), OrgID: app.OrgID, Mode: in.Scope.Mode, AppID: app.ID, Slug: newSlug(), Amount: in.Amount,
-			MinAmount: in.MinAmount, MaxAmount: in.MaxAmount, Currency: in.Currency, Description: in.Description, ReturnURL: in.ReturnURL,
+			MinAmount: in.MinAmount, MaxAmount: in.MaxAmount, Currency: in.Currency, Description: in.Description, ReturnURL: in.ReturnURL, Connector: in.Connector,
 			SingleUse: in.SingleUse, ExpiresAt: in.ExpiresAt, Metadata: in.Metadata, Active: true, Version: 1, CreatedAt: now, UpdatedAt: now}
 		err := s.db.Write(ctx, func(tx store.Tx) error {
 			if err := store.InsertPaymentLink(ctx, tx, l); err != nil {
+				return err
+			}
+			if err := s.checkRoute(ctx, tx, l); err != nil {
 				return err
 			}
 			if err := s.emit(ctx, tx, EventCreated, l, ""); err != nil {
@@ -305,7 +377,7 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, in CreateInput)
 			}
 			return audit.Record(ctx, tx, audit.Entry{OrgID: l.OrgID, Actor: actor, Action: "payment_link.create", Target: l.ID,
 				After: map[string]any{"app_id": l.AppID, "mode": l.Mode, "amount": l.Amount, "min_amount": l.MinAmount, "currency": l.Currency,
-					"single_use": l.SingleUse}})
+					"single_use": l.SingleUse, "connector": l.Connector}})
 		})
 		if errors.Is(err, store.ErrConflict) && attempt < 5 { // a taken slug: draw another
 			continue
@@ -654,8 +726,12 @@ func (s *Service) Start(ctx context.Context, slug string, in StartInput) (Starte
 		meta[k] = v
 	}
 	meta[MetadataKey] = l.ID
+	var only []string
+	if l.Connector != "" {
+		only = []string{l.Connector}
+	}
 	res, err := s.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: core.Scope{AppID: l.AppID, Mode: l.Mode}, Amount: amount, Currency: l.Currency,
-		OrderRef: l.ID, Description: l.Description, Metadata: meta, ReturnURL: l.ReturnURL,
+		OrderRef: l.ID, Description: l.Description, Metadata: meta, ReturnURL: l.ReturnURL, AllowedConnectors: only, PaymentLinkID: l.ID,
 		Customer: &core.CustomerInput{Name: in.Name, Email: in.Email, Phone: in.Phone}})
 	if err != nil {
 		if l.SingleUse {

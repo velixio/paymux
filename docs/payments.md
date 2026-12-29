@@ -98,7 +98,7 @@ expose the merchant API key or provider signing secrets. Provider SDK checkouts
 still load the provider's official browser script and require the matching CSP
 allowances on the storefront.
 
-Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. Create and manage them using `/v1/payment_links`, or in the dashboard with **New payment link**, which opens on card or online; its **Bank transfer** choice [invoices a customer](#invoice-a-customer-before-they-pay) instead. The API reference defines the exact shape and limits.
+Payment links are reusable or single-use entry pages under `/l/{slug}` that create a payment for a visitor. They can use a fixed amount or bounded customer-chosen amount and may expire or be deactivated. A link can be tied to one provider (`connector`, or **Pay with** in the dashboard), for example `paypal`; without it the routing rules decide. A provider that **no** routing rule sends anything to can still be used this way: link its account to the app and leave it out of the rules, and only the links tied to it use it. A provider that a rule does mention stays under the rules, with their conditions and limits. Create and manage them using `/v1/payment_links`, or in the dashboard with **New payment link**, which opens on card or online; its **Bank transfer** choice [invoices a customer](#invoice-a-customer-before-they-pay) instead. The API reference defines the exact shape and limits.
 
 ## Invoice a customer before they pay
 

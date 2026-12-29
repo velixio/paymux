@@ -39,6 +39,10 @@ type CustomerInput struct {
 	Billing                         store.Billing
 }
 
+// PaymentLinkKey is the metadata key that names the payment link a payment came
+// from. Only payment links set it; see CreatePaymentInput.PaymentLinkID.
+const PaymentLinkKey = "payment_link_id"
+
 // CreatePaymentInput is the input of CreatePayment. Amount is in minor units.
 type CreatePaymentInput struct {
 	Scope       Scope
@@ -55,8 +59,11 @@ type CreatePaymentInput struct {
 	AllowedConnectors []string
 	// BuyerIP is the buyer's IP as the app saw it at its own order page,
 	// for the IP review rules. "" when unknown; a private address is ignored.
-	BuyerIP    string
-	customerID string // a stored customer of the app, in place of Customer
+	BuyerIP string
+	// PaymentLinkID is the payment link the payment comes from. Metadata may name
+	// a link (PaymentLinkKey) only when it is this one, so the key can be trusted.
+	PaymentLinkID string
+	customerID    string // a stored customer of the app, in place of Customer
 }
 
 // CreatedPayment is the result of CreatePayment. ClientSecret is shown once;
@@ -131,6 +138,9 @@ func ValidateCreatePaymentInput(in *CreatePaymentInput) error {
 			return newErr(ErrInvalid, "metadata keys are 1-%d chars and values at most %d", maxMetadataKey, maxMetadataValue)
 		}
 	}
+	if id, ok := in.Metadata[PaymentLinkKey]; ok && (id == "" || id != in.PaymentLinkID) {
+		return newErr(ErrInvalid, "metadata key %q is reserved for payment links", PaymentLinkKey)
+	}
 	if in.ReturnURL != "" {
 		if !validURL(in.ReturnURL) {
 			return newErr(ErrInvalid, "return_url must be an absolute http(s) URL")
@@ -150,6 +160,15 @@ func ValidateCreatePaymentInput(in *CreatePaymentInput) error {
 func validURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
+}
+
+// CheckRoute reports whether a payment like req could be taken now, as
+// CreatePayment does. Without a router there is nothing to check.
+func (s *Service) CheckRoute(ctx context.Context, q store.Queryer, req RouteRequest) error {
+	if s.router == nil {
+		return nil
+	}
+	return s.router.CheckRoute(ctx, q, req)
 }
 
 // CreatePayment validates the input, sets expires_at from the payment_ttl

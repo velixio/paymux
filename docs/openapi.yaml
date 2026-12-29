@@ -1230,7 +1230,7 @@ components:
           type: object
           maxProperties: 20
           additionalProperties: { type: string, maxLength: 500 }
-          description: Up to 20 string keys (key length 1-40).
+          description: Up to 20 string keys (key length 1-40). The key `payment_link_id` is reserved for payment links.
         return_url: { type: string, format: uri, description: "Absolute http(s) URL. Defaults to the app's return URL." }
         allowed_connectors:
           type: array
@@ -1567,6 +1567,7 @@ components:
         single_use: { type: boolean, default: false, description: Switch the link off after the first successful payment. }
         expires_at: { type: string, format: date-time, description: After this the page takes no payments. At most five years ahead. }
         return_url: { type: string, format: uri, description: Where the customer returns after paying; default is the app's. }
+        connector: { type: string, description: "The only provider the link is paid with, such as `paypal`. The app needs an active account of it that accepts the currency. Omit to let the routing rules decide." }
         metadata:
           type: object
           maxProperties: 19
@@ -1605,6 +1606,7 @@ components:
         currency: { type: string }
         description: { type: string }
         return_url: { type: string }
+        connector: { type: string, description: The only provider the link is paid with; absent when the routing rules decide. }
         single_use: { type: boolean }
         active: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }

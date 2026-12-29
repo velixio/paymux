@@ -5,7 +5,7 @@
 ### Self-hosted payment orchestration for small teams
 
 **One webhook endpoint. One ledger. Every payment gateway.**<br>
-Razorpay · Stripe · Cashfree · PayU · Zoho Payments · Whop · Paddle, **or any gateway you add**, in a single Go binary with GST invoicing built in.
+Razorpay · Stripe · Cashfree · PayU · Zoho Payments · Whop · Paddle · PayPal, **or any gateway you add**, in a single Go binary with GST invoicing built in.
 
 [![Release](https://img.shields.io/github/v/release/velixio/paymux?sort=semver)](https://github.com/velixio/paymux/releases/latest)
 [![CI](https://github.com/velixio/paymux/actions/workflows/ci.yml/badge.svg)](https://github.com/velixio/paymux/actions/workflows/ci.yml)
@@ -44,7 +44,7 @@ Paymux sits between your apps and your gateways and does that work once.
  app A ─┐                                    ┌─ Razorpay
  app B ─┼── /v1 API ──►   Paymux   ◄─ webhooks ─┼─ Stripe · Cashfree
  app C ─┘ ◄── signed webhooks ──┘            ├─ PayU India · Zoho Payments
-                                             ├─ Whop · Paddle
+                                             ├─ Whop · Paddle · PayPal
                                              └─ your own gateway (Go package or HTTP service)
 ```
 
@@ -73,6 +73,7 @@ The complete list is in [docs/features.md](docs/features.md).
 | **Zoho Payments** | ✅ | 🟡 | 🟡 UPI AutoPay | none | 🟡 payments ✅ (sandbox, Oct 2026); refunds and UPI AutoPay pending |
 | **Whop** | ✅ | ✅ | ✅ | 🟡 | ✅ payments, refunds, subscriptions, webhooks |
 | **Paddle** | ✅ | ✅ | 🟡 | 🟡 | ✅ payments, refunds, webhooks, in the sandbox and live. Subscriptions: first payment and cancel ✅ (sandbox), a renewal not yet seen; chargebacks not yet seen |
+| **PayPal** | 🟡 | 🟡 | none | 🟡 | 🟡 built from PayPal's documentation; not yet run against PayPal |
 | **Your own** | any | any | any | any | Go package or a small signed HTTP service |
 
 ✅ working and tested · 🟡 built, one external step still open. What each gateway can do, exactly: [docs/capabilities.md](docs/capabilities.md).

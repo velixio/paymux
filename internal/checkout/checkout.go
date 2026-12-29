@@ -428,6 +428,11 @@ func (s *Service) SyncAttemptLatest(ctx context.Context, attemptID string) (core
 		return core.ApplyResult{}, err
 	}
 	s.recordProviderPaymentAttempts(ctx, a, live.Connector, ref)
+	pay, err := s.o.Core.GetPaymentByID(ctx, a.PaymentID)
+	if err != nil {
+		return core.ApplyResult{}, err
+	}
+	ref.Closed = core.TakesNoMorePayments(pay)
 	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	snap, err := live.Connector.FetchPayment(fctx, ref)
@@ -476,6 +481,11 @@ func (s *Service) syncAttempt(ctx context.Context, attemptID string, hint connec
 		// The fetched snapshot still has to match this attempt's stored order or
 		// reference below before anything is applied.
 		ProviderPaymentID: firstNonEmpty(hint.ProviderPaymentID, a.ProviderPaymentID)}
+	pay, err := s.o.Core.GetPaymentByID(ctx, a.PaymentID)
+	if err != nil {
+		return core.ApplyResult{}, err
+	}
+	ref.Closed = core.TakesNoMorePayments(pay)
 	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	snap, err := live.Connector.FetchPayment(fctx, ref)
