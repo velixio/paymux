@@ -84,6 +84,8 @@ Invoices are immutable once issued. Corrections use credit notes, including elig
 
 Use `/v1/invoices` and `/v1/credit_notes` to list documents, retrieve a document by ID, or request its `/pdf` endpoint using an invoice-read key. Invoice events can contain signed hosted and PDF URLs; treat these as customer-access capabilities rather than public identifiers.
 
+On the dashboard's *Invoices* page, **View** opens a document's stored PDF in a new browser tab without saving it. **Download a month (ZIP)** lists the months that have documents (by document date, in IST) and downloads every invoice and credit note PDF of one month, for the entity and app chosen in the filters. If a PDF of that month is still being prepared, the download asks you to try again instead of leaving it out.
+
 The dashboard supports operational document inspection, reports, and applicable reissue operations. Reissuing a delivery is not permission to mutate an issued tax record.
 
 ## E-invoice and PDF signing limits

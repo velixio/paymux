@@ -57,6 +57,7 @@ type Page struct {
 
 	// invoices and credit notes
 	DocRows        []docRow
+	DocMonths      []docMonth
 	DocFilter      docFilter
 	DocFlags       []string
 	Entities       []entityOpt

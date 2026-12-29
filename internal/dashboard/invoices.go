@@ -25,6 +25,7 @@ type docFilter struct{ Entity, App, Type, Month, Flag, Q string }
 
 type docRow struct {
 	ID, Href, Number, Date, App, Entity, Party, Total, Flags, Note string
+	PDFReady                                                       bool
 }
 
 type flaggedRefund struct{ RefundID, PaymentID, Flag, At string }
@@ -63,6 +64,7 @@ type docDue struct{ On, State string }
 func (d *Dashboard) routesInvoices() {
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/invoices", d.authed(authz.PaymentRead, d.invoicesPage))
+	m.HandleFunc("GET "+prefix+"/invoices/month.zip", d.authed(authz.PaymentRead, d.invoicesMonthZip))
 	m.HandleFunc("GET "+prefix+"/invoices/{id}", d.authed(authz.PaymentRead, d.invoicePage))
 	m.HandleFunc("GET "+prefix+"/invoices/{id}/pdf", d.authed(authz.PaymentRead, d.invoicePDF))
 	// Resending an email is an operator action; reissuing is admin-only, so it
@@ -195,6 +197,10 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 
+	if v.DocMonths, err = d.docMonths(ctx, sf); err != nil {
+		d.fail(w, err)
+		return
+	}
 	after := qv.Get("after")
 	var lastID string
 	more := false
@@ -214,7 +220,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 			var rcp invoice.Recipient
 			_ = json.Unmarshal(i.Recipient, &rcp)
 			v.DocRows = append(v.DocRows, docRow{ID: i.ID, Href: prefix + "/invoices/" + i.ID, Number: i.Number, Date: d.fmtTime(i.IssuedAt),
-				App: appName[i.AppID], Entity: entName[i.TaxEntityID], Party: rcp.Name, Total: fmtMoney(i.Total, i.Currency), Flags: strings.Join(i.Flags, ", ")})
+				App: appName[i.AppID], Entity: entName[i.TaxEntityID], Party: rcp.Name, Total: fmtMoney(i.Total, i.Currency), Flags: strings.Join(i.Flags, ", "), PDFReady: i.PDFBlobID != ""})
 			lastID = i.ID
 		}
 	} else {
@@ -231,7 +237,7 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		}
 		for _, c := range rows {
 			v.DocRows = append(v.DocRows, docRow{ID: c.ID, Href: prefix + "/credit-notes/" + c.ID, Number: c.Number, Date: d.fmtTime(c.IssuedAt),
-				App: appName[c.AppID], Entity: entName[c.TaxEntityID], Total: fmtMoney(c.Total, c.Currency), Flags: strings.Join(c.Flags, ", "), Note: c.Reason})
+				App: appName[c.AppID], Entity: entName[c.TaxEntityID], Total: fmtMoney(c.Total, c.Currency), Flags: strings.Join(c.Flags, ", "), Note: c.Reason, PDFReady: c.PDFBlobID != ""})
 			lastID = c.ID
 		}
 	}
@@ -357,7 +363,7 @@ func (d *Dashboard) servePDF(w http.ResponseWriter, r *http.Request, blobID, num
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.pdf"`, strings.ReplaceAll(number, "/", "-")))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s.pdf"`, pdfDisposition(r), strings.ReplaceAll(number, "/", "-")))
 	_, _ = w.Write(pdf)
 }
 

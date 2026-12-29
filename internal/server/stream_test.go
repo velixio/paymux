@@ -76,6 +76,7 @@ func TestStreamedRoutesAreExactlyTheExportsAndEvents(t *testing.T) {
 		want         bool
 	}{
 		{"GET", "/dashboard/events", true}, {"GET", "/dashboard/logs.jsonl", true}, {"GET", "/dashboard/reports/zip", true}, {"GET", "/dashboard/reports/file", true},
+		{"GET", "/dashboard/invoices/month.zip", true},
 		{"POST", "/dashboard/logs.jsonl", false}, {"GET", "/dashboard/logs", false}, {"GET", "/dashboard/reports/zip/", false},
 		{"GET", "/v1/payments", false}, {"GET", "/dashboard/reports", false},
 	} {

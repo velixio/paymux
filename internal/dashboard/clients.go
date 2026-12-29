@@ -721,7 +721,7 @@ func (d *Dashboard) voucherPDF(w http.ResponseWriter, r *http.Request, s *sessio
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+url.PathEscape(name)+`"`)
+	w.Header().Set("Content-Disposition", pdfDisposition(r)+`; filename="`+url.PathEscape(name)+`"`)
 	_, _ = w.Write(pdf)
 }
 
