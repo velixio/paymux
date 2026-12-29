@@ -29,6 +29,9 @@ import (
 	"github.com/velixio/paymux/internal/tax"
 	"github.com/velixio/paymux/internal/web"
 	"github.com/velixio/paymux/pkg/connector"
+
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // Flags raised on documents and refunds besides the classification flags
@@ -649,9 +652,20 @@ func recipientSnapshot(c store.Customer, rcp tax.Recipient, cls tax.Classificati
 		r.StateCode = code
 		r.StateName, _ = tax.StateName(code)
 	} else {
-		r.CountryName = r.Country
+		r.CountryName = countryName(r.Country)
 	}
 	return r
+}
+
+// countryName is the English name of a two-letter country code, as rule 46
+// wants an export invoice to name the country of destination. A code it cannot
+// name is returned as given.
+func countryName(code string) string {
+	region, err := language.ParseRegion(code)
+	if err != nil || !region.IsCountry() {
+		return code
+	}
+	return firstNonEmpty(display.English.Regions().Name(region), code)
 }
 
 // ErrCreditNoteCutoff means the statutory deadline for a credit note against
