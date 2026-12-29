@@ -544,6 +544,45 @@ adjustment and notification-setting permissions.
   Paddle sends no event for a lost chargeback: the connector reports one as lost
   120 days after it arrived without a reversal.
 
+## PayPal
+
+Built from PayPal's published documentation and OpenAPI files (Orders v2,
+Payments v2, Webhooks v1, Disputes v1) and tested against a fake server only.
+Nothing here has been seen on a real account yet. A run needs a REST app in the
+PayPal developer dashboard and a sandbox business account, best set to the
+country of the live one: what PayPal offers differs by country.
+
+- [ ] **Checkout** (`paypal.go`): the rel (`payer-action` or `approve`) and host
+  of the approval link, that PayPal adds `token` to the return URL after an
+  approval and after a cancel, and whether a buyer may pay by card without a
+  PayPal account.
+- [ ] **Capture** (`payments.go`): that a full answer (`Prefer:
+  return=representation`) carries the capture with its `custom_id` and fee; the
+  order's status after a declined card, and that the same approval link then
+  takes another card; how long an order lives before and after approval.
+- [ ] **Closing a checkout**: an order approved after its payment was canceled is
+  not captured, and the buyer is not charged.
+- [ ] **Pending captures**: an account that has to accept a currency by hand
+  answers `PENDING` with `RECEIVING_PREFERENCE_MANDATES_MANUAL_ACTION`; the reason
+  is in the raw status.
+- [ ] **Refunds**: that a refund reports the `custom_id` it was made with, and
+  what `custom_id` a refund made in PayPal's own dashboard reports (it must not be
+  taken for one of ours); the errors of a refund that is too large or too late.
+- [ ] **Webhooks** (`webhook.go`): the certificate host in `paypal-cert-url` for
+  the sandbox and for live (`api.paypal.com` is assumed), whether a retry carries
+  a new transmission time (four days are allowed), and the `resource` of
+  `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.REFUNDED` and `CUSTOMER.DISPUTE.*`.
+  Events of PayPal's webhook simulator are not signed for a real webhook id and
+  are refused.
+- [ ] **Configure webhook**: PayPal's answer to an update that changes nothing.
+- [ ] **Disputes** (`disputes.go`): the outcome codes, the paging link, and that a
+  dispute the seller settles by refunding is not booked twice, as a refund and as
+  a lost dispute. `PAYMENT.CAPTURE.REVERSED` is not subscribed to. Answering a
+  dispute is done at PayPal.
+- [ ] **Fees**: the sign and currency of `seller_payable_breakdown.paypal_fee` on
+  a refund. PayPal's conversion margin and dispute fee are not in these answers,
+  so they are not on the Fees page.
+
 ## Whop
 
 - [ ] **Payments** (`whop.go`): the status and substatus values, the filter

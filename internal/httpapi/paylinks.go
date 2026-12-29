@@ -43,6 +43,7 @@ type createLinkReq struct {
 	Currency    string            `json:"currency"`
 	Description string            `json:"description"`
 	ReturnURL   string            `json:"return_url"`
+	Connector   string            `json:"connector"`
 	SingleUse   bool              `json:"single_use"`
 	ExpiresAt   *time.Time        `json:"expires_at"`
 	Metadata    map[string]string `json:"metadata"`
@@ -57,7 +58,7 @@ func (a *API) createPaymentLink(w http.ResponseWriter, r *http.Request, pr core.
 		return
 	}
 	in := paylinks.CreateInput{Scope: scope(pr), MinAmount: req.MinAmount, MaxAmount: req.MaxAmount, Currency: req.Currency,
-		Description: req.Description, ReturnURL: req.ReturnURL, SingleUse: req.SingleUse, Metadata: req.Metadata}
+		Description: req.Description, ReturnURL: req.ReturnURL, Connector: req.Connector, SingleUse: req.SingleUse, Metadata: req.Metadata}
 	if req.Amount != nil {
 		in.Amount = *req.Amount
 	}

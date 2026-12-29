@@ -31,6 +31,7 @@ import (
 	_ "github.com/velixio/paymux/connectors/bank"
 	_ "github.com/velixio/paymux/connectors/cashfree"
 	_ "github.com/velixio/paymux/connectors/paddle"
+	_ "github.com/velixio/paymux/connectors/paypal"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
 	_ "github.com/velixio/paymux/connectors/remote"

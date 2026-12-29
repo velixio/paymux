@@ -39,7 +39,9 @@
 <input class="field" name="amount" inputmode="decimal" value="{{.LinkForm.Amount}}" placeholder="499.00" autocomplete="off"></label>
 <label>Currency
 <select class="field" name="currency" required>{{template "currency_options" .LinkForm.Currency}}</select></label>
-<label>Description (shown to the customer)
+{{if .LinkProviders}}<label>Pay with
+<select class="field" name="connector"><option value="">Any provider (your routing rules decide)</option>{{range .LinkProviders}}<option value="{{.ID}}"{{if eq .ID $.LinkForm.Connector}} selected{{end}}>{{.Name}} only</option>{{end}}</select></label>
+{{end}}<label>Description (shown to the customer)
 <input class="field" name="description" value="{{.LinkForm.Description}}" maxlength="1000" placeholder="Annual plan"></label>
 <label><input type="checkbox" name="single_use"{{if .LinkForm.SingleUse}} checked{{end}}> Single use: switch off after the first successful payment</label>
 <details{{if .LinkForm.MoreOpen}} open{{end}}><summary>More options</summary>

@@ -248,15 +248,18 @@ type Refund struct {
 }
 
 type CreatePaymentLinkParams struct {
-	Amount      int64             `json:"amount,omitempty"`
-	MinAmount   int64             `json:"min_amount,omitempty"`
-	MaxAmount   int64             `json:"max_amount,omitempty"`
-	Currency    string            `json:"currency"`
-	Description string            `json:"description,omitempty"`
-	SingleUse   bool              `json:"single_use,omitempty"`
-	ExpiresAt   *time.Time        `json:"expires_at,omitempty"`
-	ReturnURL   string            `json:"return_url,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
+	Amount      int64      `json:"amount,omitempty"`
+	MinAmount   int64      `json:"min_amount,omitempty"`
+	MaxAmount   int64      `json:"max_amount,omitempty"`
+	Currency    string     `json:"currency"`
+	Description string     `json:"description,omitempty"`
+	SingleUse   bool       `json:"single_use,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	ReturnURL   string     `json:"return_url,omitempty"`
+	// Connector is the only provider the link is paid with ("paypal"); empty
+	// lets the routing rules decide.
+	Connector string            `json:"connector,omitempty"`
+	Metadata  map[string]string `json:"metadata,omitempty"`
 }
 
 type PaymentLink struct {
@@ -272,6 +275,7 @@ type PaymentLink struct {
 	Currency          string            `json:"currency"`
 	Description       string            `json:"description,omitempty"`
 	ReturnURL         string            `json:"return_url,omitempty"`
+	Connector         string            `json:"connector,omitempty"`
 	SingleUse         bool              `json:"single_use"`
 	Active            bool              `json:"active"`
 	ExpiresAt         *time.Time        `json:"expires_at"`

@@ -7,6 +7,7 @@ import (
 
 	_ "github.com/velixio/paymux/connectors/cashfree"
 	_ "github.com/velixio/paymux/connectors/paddle"
+	_ "github.com/velixio/paymux/connectors/paypal"
 	_ "github.com/velixio/paymux/connectors/payu"
 	_ "github.com/velixio/paymux/connectors/razorpay"
 	_ "github.com/velixio/paymux/connectors/stripe"
@@ -27,6 +28,8 @@ func TestCheckCredentialModePerConnector(t *testing.T) {
 		{"cashfree test secret", "live", `{"client_id":"123456","client_secret":"cfsk_ma_test_x"}`, true},
 		{"cashfree production", "live", `{"client_id":"123456","client_secret":"cfsk_ma_prod_x"}`, false},
 		{"cashfree sandbox on a test account", "test", `{"client_id":"TEST1","client_secret":"cfsk_ma_test_x","sandbox":true}`, false},
+		{"paypal sandbox switch", "live", `{"client_id":"c","client_secret":"s","sandbox":true}`, true},
+		{"paypal production", "live", `{"client_id":"c","client_secret":"s"}`, false},
 		{"payu test host", "live", `{"key":"abc123","salt":"s","test_mode":true}`, true},
 		{"payu public test key gtKFFx", "live", `{"key":"gtKFFx","salt":"s"}`, true},
 		{"payu public test key JBZaLc", "live", `{"key":"JBZaLc","salt":"s"}`, true},
@@ -60,7 +63,7 @@ func TestCheckCredentialModePerConnector(t *testing.T) {
 // every config property of a registered connector that names a sandbox or test
 // switch has to make a live account refuse.
 func TestEveryConnectorSandboxSwitchIsChecked(t *testing.T) {
-	for _, name := range []string{"cashfree", "paddle", "payu", "razorpay", "stripe", "whop", "zoho"} {
+	for _, name := range []string{"cashfree", "paddle", "paypal", "payu", "razorpay", "stripe", "whop", "zoho"} {
 		_, info, ok := connector.Lookup(name)
 		if !ok {
 			t.Fatalf("%s is not registered", name)

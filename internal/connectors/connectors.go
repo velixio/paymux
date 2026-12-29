@@ -683,7 +683,7 @@ func allowInsecure(cfg json.RawMessage) bool {
 func checkCredentialMode(mode string, cfg json.RawMessage) error {
 	var c struct {
 		TestMode  bool   `json:"test_mode"`  // PayU: test.payu.in
-		Sandbox   bool   `json:"sandbox"`    // Cashfree, Whop, Zoho
+		Sandbox   bool   `json:"sandbox"`    // Cashfree, PayPal, Whop, Zoho
 		SecretKey string `json:"secret_key"` // Stripe
 		KeyID     string `json:"key_id"`     // Razorpay
 		ClientID  string `json:"client_id"`  // Cashfree: test app ids start with TEST

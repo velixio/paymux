@@ -24,6 +24,7 @@ jobs:
       matrix:
         package:
           - ./connectors/cashfree
+          - ./connectors/paypal
           - ./connectors/payu
           - ./connectors/razorpay
           - ./connectors/stripe

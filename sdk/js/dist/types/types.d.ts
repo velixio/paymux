@@ -169,6 +169,7 @@ export interface CreatePaymentLinkParams {
     single_use?: boolean;
     expires_at?: string;
     return_url?: string;
+    connector?: string;
     metadata?: Record<string, string>;
 }
 export interface PaymentLink {
@@ -184,6 +185,7 @@ export interface PaymentLink {
     currency: string;
     description?: string;
     return_url?: string;
+    connector?: string;
     single_use: boolean;
     active: boolean;
     expires_at: string | null;
