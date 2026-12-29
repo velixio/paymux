@@ -53,7 +53,7 @@ export function SectionTabs({
   render: (nodes: ViewNode[]) => ReactNode;
   syncHash?: boolean;
 }) {
-  const [value, setValue] = useState(() =>
+  const [picked, setValue] = useState(() =>
     syncHash ? fromHash(split) : DETAILS,
   );
   const select = (next: string) => {
@@ -69,6 +69,8 @@ export function SectionTabs({
     { slug: DETAILS, title: "Details", nodes: split.details },
     ...split.sections,
   ];
+  // A refresh may take the selected section away.
+  const value = panels.some((p) => p.slug === picked) ? picked : DETAILS;
   return (
     <>
       {render(split.head)}

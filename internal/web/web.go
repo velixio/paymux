@@ -4,6 +4,8 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,6 +17,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/velixio/paymux/pkg/connector"
 	webassets "github.com/velixio/paymux/web"
@@ -189,16 +193,49 @@ type LinkForm struct {
 // it a new name, so browsers may keep it for good.
 var hashedAsset = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.(js|css|woff2?)$`)
 
+// Text assets of at least this size are worth sending compressed.
+const gzipMinBytes = 1024
+
+func compressible(name string) bool {
+	switch path.Ext(name) {
+	case ".js", ".css", ".svg", ".json":
+		return true
+	}
+	return false
+}
+
+// acceptsGzip reports whether the request allows a gzip response.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(strings.Join(r.Header.Values("Accept-Encoding"), ","), ",") {
+		coding, params, _ := strings.Cut(part, ";")
+		if strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			q := strings.TrimSpace(params)
+			return q != "q=0" && strings.Trim(q, "0.") != "q="
+		}
+	}
+	return false
+}
+
+func gzipBytes(data []byte) []byte {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression) // the level is valid
+	_, _ = zw.Write(data)                                    // a bytes.Buffer never fails
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
 // AssetHandler serves static/ from fsys under /assets/. Hashed files are
 // cached for a year; fixed-name files (main.js, style.css, css/…) carry an
 // ETag of their content and must be revalidated, so an upgraded binary is
-// picked up at once instead of a browser running an old dashboard.
+// picked up at once instead of a browser running an old dashboard. Scripts and
+// styles go out gzipped (compressed once per content) to browsers that take it.
 func AssetHandler(fsys fs.FS) http.Handler {
 	static, err := fs.Sub(fsys, "static")
 	if err != nil {
 		return http.NotFoundHandler()
 	}
 	files := http.FileServerFS(static)
+	var zipped sync.Map // content hash -> gzipped bytes
 	return http.StripPrefix("/assets/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		// Files only: no directory listings (of the bundle or of the operator's
@@ -207,14 +244,39 @@ func AssetHandler(fsys fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if hashedAsset.MatchString(name) {
+		hashed := hashedAsset.MatchString(name)
+		if hashed {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else if data, err := fs.ReadFile(static, name); err == nil {
-			sum := sha256.Sum256(data)
-			w.Header().Set("Cache-Control", "no-cache")
-			// http.FileServer answers If-None-Match against this header.
-			w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:12])+`"`)
 		}
+		if hashed && !compressible(name) {
+			files.ServeHTTP(w, r)
+			return
+		}
+		data, err := fs.ReadFile(static, name)
+		if err != nil {
+			files.ServeHTTP(w, r)
+			return
+		}
+		sum := sha256.Sum256(data)
+		etag := hex.EncodeToString(sum[:12])
+		if !hashed {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		if compressible(name) && len(data) >= gzipMinBytes {
+			w.Header().Add("Vary", "Accept-Encoding")
+			if acceptsGzip(r) {
+				z, ok := zipped.Load(sum)
+				if !ok {
+					z, _ = zipped.LoadOrStore(sum, gzipBytes(data))
+				}
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("ETag", `"`+etag+`-gz"`)
+				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(z.([]byte)))
+				return
+			}
+		}
+		// http.FileServer answers If-None-Match against this header.
+		w.Header().Set("ETag", `"`+etag+`"`)
 		files.ServeHTTP(w, r)
 	}))
 }

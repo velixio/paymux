@@ -1,6 +1,7 @@
 {{define "title"}}Pay with crypto{{end}}
-{{define "head"}}{{with .Crypto}}{{if or .Pending .Confirming}}<meta http-equiv="refresh" content="10">{{end}}{{end}}{{end}}
+{{define "head"}}{{with .Crypto}}{{if or .Pending .Confirming}}<noscript><meta http-equiv="refresh" content="10"></noscript><script src="/assets/js/crypto.js" defer></script>{{end}}{{end}}{{end}}
 {{define "content"}}{{with .Crypto}}
+{{if or .Pending .Confirming}}<div data-crypto-state="{{if .Pending}}pending{{else}}confirming{{end}} {{.Address}} {{.Confirmations}}" hidden></div>{{end}}
 <h1>Pay {{.Currency}} {{.Amount}} with crypto</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 

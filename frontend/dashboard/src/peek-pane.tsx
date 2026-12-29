@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { fetchDashboard, type ViewNode } from "./adapter";
+import { fetchDashboard, sharePage, type ViewNode } from "./adapter";
 import { isTyping } from "./keys";
 import {
   clampWidth,
@@ -289,6 +289,7 @@ function PeekPane({
     queryKey: queryKey(record),
     queryFn: ({ signal }) => fetchDashboard(record, signal),
     staleTime: 0,
+    structuralSharing: sharePage,
   });
   // The record's own toolbar becomes the pane header: its title (with the
   // status pill) and action links; the back link has no place in a pane.

@@ -1,3 +1,5 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
+
 /** Presentation adapter for existing same-origin Go pages. No new API or browser API key. */
 export type ViewNode = {
   tag: string;
@@ -7,6 +9,9 @@ export type ViewNode = {
 };
 export type DashboardPage = {
   focusSetting?: string;
+  /** Set when the page answers a submitted form: its view starts afresh. A
+   *  background refresh keeps it (sharePage), so the view is updated in place. */
+  revision?: number;
   href: string;
   title: string;
   user: string;
@@ -130,6 +135,20 @@ export function parseDashboard(doc: Document, href: string): DashboardPage {
         .querySelector("#paymux-react-root")
         ?.getAttribute("data-dashboard-theme-version") || null,
   };
+}
+/**
+ * Merges a refetched page into the one on screen (a query's structuralSharing):
+ * unchanged parts keep their identity, and the view keeps its revision.
+ */
+export function sharePage(previous: unknown, next: unknown): unknown {
+  const old = previous as DashboardPage | undefined;
+  const page = next as DashboardPage;
+  return replaceEqualDeep(
+    old,
+    old?.revision !== undefined && page.revision === undefined
+      ? { ...page, revision: old.revision }
+      : page,
+  );
 }
 export class SessionRedirect extends Error {}
 // parseServerHTML parses a server-rendered page without its <style> blocks.
