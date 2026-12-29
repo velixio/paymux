@@ -3,6 +3,7 @@ package invoice
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -18,7 +19,8 @@ const MaxOutsidePDFBytes = 2 << 20
 
 // AddOutside keeps an invoice the company issued in another tool, with its
 // original PDF. It is a record: it takes no number from a series, is never
-// emailed and is in no GST report.
+// emailed and is in no GST report. o.OrgID is the caller's organisation, which
+// must own the tax entity.
 func (s *Service) AddOutside(ctx context.Context, actor audit.Actor, o store.OutsideInvoice, pdf []byte) (string, error) {
 	for _, f := range []*string{&o.Source, &o.Number, &o.Buyer, &o.Note} {
 		*f = strings.TrimSpace(*f)
@@ -48,10 +50,13 @@ func (s *Service) AddOutside(ctx context.Context, actor audit.Actor, o store.Out
 	o.ID, o.PDFBlob, o.CreatedAt = ids.New("xinv"), ids.New("blob"), now.UTC()
 	err = s.db.Write(ctx, func(tx store.Tx) error {
 		ent, err := store.GetTaxEntity(ctx, tx, o.TaxEntityID)
-		if err != nil {
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		// The entity comes from a form: another organisation's is no choice.
+		if err != nil || o.OrgID == "" || ent.OrgID != o.OrgID {
 			return invalid("choose the company that issued the invoice")
 		}
-		o.OrgID = ent.OrgID
 		for _, taken := range []func() (bool, error){
 			func() (bool, error) { return store.InvoiceNumberExists(ctx, tx, ent.ID, o.Mode, o.Number) },
 			func() (bool, error) { return store.OutsideNumberExists(ctx, tx, ent.ID, o.Number) },

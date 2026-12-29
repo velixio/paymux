@@ -55,6 +55,27 @@ func TestInvoicesIssuedElsewhere(t *testing.T) {
 				t.Errorf("%s: %d, want 400 with %q", name, r.StatusCode, c.want)
 			}
 		}
+		// Another organisation's company is refused, and nothing is stored.
+		other := ent
+		other.ID, other.OrgID, other.GSTIN = "te_foreign", "org_other", gstin(t, "29AAPFU0939F1Z")
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO orgs (id, name, created_at) VALUES ('org_other', 'Other', ?)`, e.clk.Now().UnixMilli()+1); err != nil {
+				return err
+			}
+			return store.InsertTaxEntity(ctx, tx, other)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r, body := e.postMultipart(admin, page, form("entity", other.ID), "pdf", "i.pdf", pdf); r.StatusCode != 400 || !strings.Contains(body, "Choose the company") {
+			t.Errorf("another organisation's company: %d", r.StatusCode)
+		}
+		var stored int
+		if err := db.Read(ctx, func(q store.Querier) error {
+			return q.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM outside_invoices) + (SELECT COUNT(*) FROM blobs WHERE kind = 'outside_invoice_pdf')`).Scan(&stored)
+		}); err != nil || stored != 0 {
+			t.Errorf("refused invoices left %d rows (%v)", stored, err)
+		}
+
 		r, body := e.postMultipart(admin, page, form(), "pdf", "i.pdf", pdf)
 		if r.StatusCode != 303 {
 			t.Fatalf("add: %d\n%s", r.StatusCode, body)

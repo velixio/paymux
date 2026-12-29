@@ -61,7 +61,12 @@ func (d *Dashboard) outsideCreate(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
-	id, err := d.o.Invoice.AddOutside(r.Context(), s.auditActor(), store.OutsideInvoice{Mode: d.mode(r, s), TaxEntityID: f.Entity, Source: f.Source,
+	org, err := d.orgID(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	id, err := d.o.Invoice.AddOutside(r.Context(), s.auditActor(), store.OutsideInvoice{OrgID: org, Mode: d.mode(r, s), TaxEntityID: f.Entity, Source: f.Source,
 		Number: f.Number, IssuedOn: f.IssuedOn, Buyer: f.Buyer, Currency: f.Currency, Total: total, Note: f.Note}, pdf)
 	if msg := refused(err); msg != "" {
 		again(msg)
