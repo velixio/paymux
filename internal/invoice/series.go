@@ -33,13 +33,22 @@ func (s *Service) nextNumber(ctx context.Context, tx store.Tx, ent store.TaxEnti
 		}
 		return "", 0, errSeriesFull
 	}
-	seq, err := store.NextDocumentNumber(ctx, tx, ent.ID, kind, prefix, year)
-	if err != nil {
-		return "", 0, err
-	}
-	number, err := documentNumber(ent, prefix, fy, seq)
-	if err != nil {
-		return "", 0, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
+	var number string
+	var seq int64
+	for used := true; used; {
+		if seq, err = store.NextDocumentNumber(ctx, tx, ent.ID, kind, prefix, year); err != nil {
+			return "", 0, err
+		}
+		if seq > top { // passing over used numbers reached the end
+			return "", 0, errSeriesFull
+		}
+		if number, err = documentNumber(ent, prefix, fy, seq); err != nil {
+			return "", 0, fmt.Errorf("invoice: numbering (prefix %q): %w", prefix, err)
+		}
+		// A number the company already used in another tool is passed over.
+		if used, err = store.OutsideNumberExists(ctx, tx, ent.ID, number); err != nil {
+			return "", 0, err
+		}
 	}
 	// Once per series: when the count crosses nine tenths of its room.
 	if mark := top - top/10; seq >= mark && issued < mark {

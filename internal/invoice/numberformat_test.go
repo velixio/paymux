@@ -13,8 +13,8 @@ import (
 	"github.com/velixio/paymux/internal/store/storetest"
 )
 
-func ypcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
-	ent.InvoicePrefix, ent.CreditNotePrefix = "YPC", "YPCCN"
+func plainSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
+	ent.InvoicePrefix, ent.CreditNotePrefix = "ABC", "ABCCN"
 	ent.NumberFormat, ent.SeriesReset = "{prefix}-{seq:4}", store.SeriesResetNever
 }
 
@@ -22,7 +22,7 @@ func ypcSeries(ent *store.TaxEntity, _ *store.AppTaxProfile) {
 // draws from it, and it does not restart on 1 April.
 func TestEntityWideRunningSeries(t *testing.T) {
 	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
-		e := newEnv(t, db, ypcSeries)
+		e := newEnv(t, db, plainSeries)
 		err := db.Write(ctx, func(tx store.Tx) error {
 			if err := store.InsertApp(ctx, tx, store.App{ID: "app_2", OrgID: store.DefaultOrgID, Name: "Other", Slug: "other",
 				DefaultReturnURL: "https://other.example.com/return", CreatedAt: e.now}); err != nil {
@@ -43,14 +43,14 @@ func TestEntityWideRunningSeries(t *testing.T) {
 		e.scope = core.Scope{AppID: "app_1", Mode: "live"}
 		p4, _ := e.pay(11800, "INR", intraB2C, "pa_1")
 		got := []string{only(t, e, p1.ID).Number, only(t, e, p2.ID).Number, only(t, e, p3.ID).Number, only(t, e, p4.ID).Number}
-		if want := []string{"YPC-0001", "YPC-0002", "YPC-0003", "YPC-0004"}; !slices.Equal(got, want) {
+		if want := []string{"ABC-0001", "ABC-0002", "ABC-0003", "ABC-0004"}; !slices.Equal(got, want) {
 			t.Errorf("numbers = %v want %v", got, want)
 		}
 		if fy := only(t, e, p3.ID).FiscalYear; fy != "2728" {
 			t.Errorf("fiscal year of the April invoice = %s", fy)
 		}
 		e.refund(p4, 11800)
-		if cns := e.creditNotes(p4.ID); len(cns) != 1 || cns[0].Number != "YPCCN-0001" {
+		if cns := e.creditNotes(p4.ID); len(cns) != 1 || cns[0].Number != "ABCCN-0001" {
 			t.Errorf("credit notes = %+v", cns)
 		}
 	})

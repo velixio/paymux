@@ -58,6 +58,8 @@ type Page struct {
 	// invoices and credit notes
 	DocRows        []docRow
 	DocMonths      []docMonth
+	Outside        *outsideView
+	CanAddOutside  bool
 	DocFilter      docFilter
 	DocFlags       []string
 	Entities       []entityOpt

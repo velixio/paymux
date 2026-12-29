@@ -606,9 +606,9 @@ func (d *Dashboard) validPre(r *http.Request) bool {
 	return auth.ValidCSRF(d.preKey, c.Value, formCSRF(r))
 }
 
-// isUploadPath reports whether the route takes a logo upload.
+// isUploadPath reports whether the route takes a logo or an invoice PDF.
 func isUploadPath(p string) bool {
-	return strings.HasSuffix(p, "/branding") || strings.HasSuffix(p, "/tax-entities") || strings.Contains(p, "/tax-entities/")
+	return strings.HasSuffix(p, "/branding") || strings.HasSuffix(p, "/tax-entities") || p == outsidePrefix || strings.Contains(p, "/tax-entities/")
 }
 
 // maxUploadBytes bounds the multipart branding form (a logo of up to 512 KB

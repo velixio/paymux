@@ -16,7 +16,8 @@ import (
 // docMonth is a month whose documents can be downloaded together.
 type docMonth struct {
 	Label, Href           string
-	Invoices, CreditNotes int
+	Invoices, CreditNotes int // Invoices includes Outside
+	Outside               int // issued in another tool
 }
 
 // docMonths lists the months with documents, under the page's entity and app
@@ -41,7 +42,7 @@ func (d *Dashboard) docMonths(ctx context.Context, f store.DocFilter) ([]docMont
 			v.Set("app", f.AppID)
 		}
 		out = append(out, docMonth{Label: t.Format("January 2006"), Href: prefix + "/invoices/month.zip?" + v.Encode(),
-			Invoices: m.Invoices, CreditNotes: m.CreditNotes})
+			Invoices: m.Invoices + m.Outside, CreditNotes: m.CreditNotes, Outside: m.Outside})
 	}
 	return out, nil
 }
@@ -77,6 +78,19 @@ func (d *Dashboard) monthFiles(ctx context.Context, f store.DocFilter) (files []
 			for _, i := range rows {
 				add("invoices", i.ID, i.Number, i.PDFBlobID)
 				after = i.ID
+			}
+			if len(rows) < monthPage {
+				break
+			}
+		}
+		for after := ""; ; {
+			rows, err := store.SearchOutsideInvoices(ctx, q, f, after, monthPage)
+			if err != nil {
+				return err
+			}
+			for _, o := range rows {
+				add("invoices", o.ID, fileSafe(o.Number), o.PDFBlob)
+				after = o.ID
 			}
 			if len(rows) < monthPage {
 				break

@@ -468,7 +468,7 @@ func documentsSheet(invs []store.Invoice, cns []store.CreditNote) csvTable {
 		n                 int
 	}
 	spans := map[key]*span{}
-	// Order by sequence, not by text: "YPC-10000" follows "YPC-9999".
+	// Order by sequence, not by text: "ABC-10000" follows "ABC-9999".
 	note := func(k key, number string, seq int64) {
 		s := spans[k]
 		if s == nil {

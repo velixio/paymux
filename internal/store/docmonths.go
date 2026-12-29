@@ -11,6 +11,7 @@ import (
 type DocMonth struct {
 	Month                 string // 2006-01
 	Invoices, CreditNotes int
+	Outside               int // invoices issued elsewhere, not in Invoices
 }
 
 // istOffsetMS is IST's fixed offset from UTC; documents are dated in IST.
@@ -50,6 +51,27 @@ func DocumentMonths(ctx context.Context, q Queryer, f DocFilter) ([]DocMonth, er
 	}
 	if err := count("credit_notes", func(m *DocMonth, n int) { m.CreditNotes += n }); err != nil {
 		return nil, err
+	}
+	if cond, args, ok := f.outside(""); ok {
+		rows, err := q.QueryContext(ctx, `SELECT SUBSTR(issued_on, 1, 7), COUNT(*) FROM outside_invoices WHERE `+cond+` GROUP BY 1`, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var m string
+			var n int
+			if err := rows.Scan(&m, &n); err != nil {
+				return nil, err
+			}
+			if byMonth[m] == nil {
+				byMonth[m] = &DocMonth{Month: m}
+			}
+			byMonth[m].Outside = n
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]DocMonth, 0, len(byMonth))
 	for _, m := range byMonth {

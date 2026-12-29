@@ -86,6 +86,10 @@ Use `/v1/invoices` and `/v1/credit_notes` to list documents, retrieve a document
 
 On the dashboard's *Invoices* page, **View** opens a document's stored PDF in a new browser tab without saving it. **Download a month (ZIP)** lists the months that have documents (by document date, in IST) and downloads every invoice and credit note PDF of one month, for the entity and app chosen in the filters. If a PDF of that month is still being prepared, the download asks you to try again instead of leaving it out.
 
+### Invoices issued in another tool
+
+If your company also issued invoices elsewhere, an admin can keep them in Paymux with **Add an invoice issued elsewhere** on the *Invoices* page: the number, date, buyer, total and original PDF (up to 2 MB). They are listed with Paymux's invoices and included in the month downloads. They are records only: they are never emailed, are not in the GST reports (add them to the return yourself) and are not in the API. Paymux passes over a number used by one of them when it issues its own invoices.
+
 The dashboard supports operational document inspection, reports, and applicable reissue operations. Reissuing a delivery is not permission to mutate an issued tax record.
 
 ## E-invoice and PDF signing limits

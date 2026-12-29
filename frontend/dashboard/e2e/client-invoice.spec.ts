@@ -82,6 +82,33 @@ test("a customer is added once, then invoiced from the list", async ({
     /^invoices-\d{4}-\d{2}(-test)?\.zip$/,
   );
 
+  // An invoice issued in another tool is kept with its PDF and listed too.
+  await page.goto("/dashboard/invoices");
+  await page
+    .getByRole("link", { name: "Add an invoice issued elsewhere" })
+    .click();
+  await expect(page).toHaveURL(/\/dashboard\/outside-invoices\/new$/);
+  await field(page, "source").fill("Othertool");
+  await field(page, "number").fill("OLD-0001");
+  await field(page, "issued_on").fill("2026-01-05");
+  await field(page, "buyer").fill("Globex Ltda");
+  await field(page, "amount").fill("7,700.00");
+  await field(page, "pdf").setInputFiles({
+    name: "OLD-0001.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 original"),
+  });
+  await shot(page, "outside-new");
+  await page.getByRole("button", { name: "Add the invoice" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/outside-invoices\/xinv_/);
+  await expect(page.getByText("Globex Ltda")).toBeVisible();
+  await shot(page, "outside");
+  await page.goto("/dashboard/invoices");
+  await expect(page.getByText("Issued in Othertool")).toBeVisible();
+  await page.getByText("Download a month (ZIP)").click();
+  await expect(page.getByText("1 issued elsewhere")).toBeVisible();
+  await shot(page, "invoices-both");
+
   await page.goto("/dashboard/customers");
   await page.getByRole("link", { name: "Client Ltd" }).click();
   // The customer's own tab, after the open page of the same name in the top bar.

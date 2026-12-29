@@ -62,6 +62,7 @@ type docView struct {
 type docDue struct{ On, State string }
 
 func (d *Dashboard) routesInvoices() {
+	d.routesOutsideInvoices()
 	m := d.mux
 	m.HandleFunc("GET "+prefix+"/invoices", d.authed(authz.PaymentRead, d.invoicesPage))
 	m.HandleFunc("GET "+prefix+"/invoices/month.zip", d.authed(authz.PaymentRead, d.invoicesMonthZip))
@@ -201,27 +202,42 @@ func (d *Dashboard) invoicesPage(w http.ResponseWriter, r *http.Request, s *sess
 		d.fail(w, err)
 		return
 	}
+	v.CanAddOutside = s.can(authz.SettingsWrite) && !s.Scoped
 	after := qv.Get("after")
 	var lastID string
 	more := false
 	if f.Type == "invoice" {
 		var rows []store.Invoice
+		var outside []store.OutsideInvoice
 		if err := d.o.DB.Read(ctx, func(q store.Querier) (err error) {
-			rows, err = store.SearchInvoices(ctx, q, sf, after, d.o.PageSize+1)
+			if rows, err = store.SearchInvoices(ctx, q, sf, cursorFor("inv", after), d.o.PageSize+1); err != nil {
+				return err
+			}
+			outside, err = store.SearchOutsideInvoices(ctx, q, sf, cursorFor("xinv", after), d.o.PageSize+1)
 			return
 		}); err != nil {
 			d.fail(w, err)
 			return
-		}
-		if more = len(rows) > d.o.PageSize; more {
-			rows = rows[:d.o.PageSize]
 		}
 		for _, i := range rows {
 			var rcp invoice.Recipient
 			_ = json.Unmarshal(i.Recipient, &rcp)
 			v.DocRows = append(v.DocRows, docRow{ID: i.ID, Href: prefix + "/invoices/" + i.ID, Number: i.Number, Date: d.fmtTime(i.IssuedAt),
 				App: appName[i.AppID], Entity: entName[i.TaxEntityID], Party: rcp.Name, Total: fmtMoney(i.Total, i.Currency), Flags: strings.Join(i.Flags, ", "), PDFReady: i.PDFBlobID != ""})
-			lastID = i.ID
+		}
+		for _, o := range outside {
+			day, _ := time.Parse("2006-01-02", o.IssuedOn)
+			v.DocRows = append(v.DocRows, docRow{ID: o.ID, Href: outsidePrefix + "/" + o.ID, Number: o.Number, Date: day.Format("02 Jan 2006"),
+				App: "Issued in " + o.Source, Entity: entName[o.TaxEntityID], Party: o.Buyer, Total: fmtMoney(o.Total, o.Currency), PDFReady: true})
+		}
+		// Both kinds in one list, newest first; the cursor is the time part of
+		// the last id, so the next page continues in both.
+		slices.SortFunc(v.DocRows, func(a, b docRow) int { return strings.Compare(ulidOf(b.ID), ulidOf(a.ID)) })
+		if more = len(v.DocRows) > d.o.PageSize; more {
+			v.DocRows = v.DocRows[:d.o.PageSize]
+		}
+		if n := len(v.DocRows); n > 0 {
+			lastID = v.DocRows[n-1].ID
 		}
 	} else {
 		var rows []store.CreditNote
