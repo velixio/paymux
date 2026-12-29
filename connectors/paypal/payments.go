@@ -203,8 +203,8 @@ func (p *paypal) getCapture(ctx context.Context, id string) (capture, error) {
 // or capture that does not carry the caller's reference is ErrNotFound.
 //
 // An order the buyer has approved is captured here, which is what takes the
-// money. That needs the caller's reference to match the order's, and the
-// checkout not to have been closed.
+// money. That needs the caller's reference to match the order's, and neither the
+// payment (ref.Closed) nor the checkout to have been closed.
 func (p *paypal) FetchPayment(ctx context.Context, ref connector.PaymentRef) (connector.PaymentSnapshot, error) {
 	if ref.ProviderPaymentID != "" {
 		c, err := p.getCapture(ctx, ref.ProviderPaymentID)
@@ -215,8 +215,22 @@ func (p *paypal) FetchPayment(ctx context.Context, ref connector.PaymentRef) (co
 			ref.ProviderOrderID != "" && c.Supplementary.Related.OrderID != "" && c.Supplementary.Related.OrderID != ref.ProviderOrderID {
 			return connector.PaymentSnapshot{}, fmt.Errorf("%w: capture %s belongs to another payment", connector.ErrNotFound, c.ID)
 		}
-		return c.snapshot()
+		s, err := c.snapshot()
+		if err != nil || s.Status != connector.PaymentFailed || ref.ProviderOrderID == "" || ref.ProviderRef == "" {
+			return s, err
+		}
+		// A declined capture is not the end of its order: the buyer may have
+		// approved it again with another card, so the order decides.
+		again, err := p.fetchOrder(ctx, ref)
+		if errors.Is(err, connector.ErrNotFound) {
+			return s, nil // the order is gone; the capture is what is left
+		}
+		return again, err
 	}
+	return p.fetchOrder(ctx, ref)
+}
+
+func (p *paypal) fetchOrder(ctx context.Context, ref connector.PaymentRef) (connector.PaymentSnapshot, error) {
 	if ref.ProviderOrderID == "" {
 		return connector.PaymentSnapshot{}, fmt.Errorf("%w: paypal needs the order id", connector.ErrNotFound)
 	}
@@ -227,7 +241,7 @@ func (p *paypal) FetchPayment(ctx context.Context, ref connector.PaymentRef) (co
 	if ref.ProviderRef != "" && o.ref() != ref.ProviderRef {
 		return connector.PaymentSnapshot{}, fmt.Errorf("%w: order %s belongs to another payment", connector.ErrNotFound, o.ID)
 	}
-	if o.Status != "APPROVED" || ref.ProviderRef == "" {
+	if o.Status != "APPROVED" || ref.ProviderRef == "" || ref.Closed {
 		return o.snapshot()
 	}
 	_, closed, err := p.deps.KV.Get(ctx, closedKey(o.ID))
@@ -265,6 +279,10 @@ func (p *paypal) capture(ctx context.Context, o order) (connector.PaymentSnapsho
 		}
 		s.ErrorCode, s.ErrorMessage = firstNonEmpty(issue.Issue, issue.Name), issue.Message
 		s.TryID = o.ID + ":" + s.ErrorCode
+		if s.ErrorCode != "INSTRUMENT_DECLINED" && p.deps.Logger != nil {
+			p.deps.Logger.Warn("paypal: an approved order could not be captured; the account may not be able to take payments",
+				"order", o.ID, "issue", s.ErrorCode, "message", s.ErrorMessage)
+		}
 		return s, nil
 	default:
 		return connector.PaymentSnapshot{}, err

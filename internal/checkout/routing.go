@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/velixio/paymux/internal/core"
-	"github.com/velixio/paymux/internal/paylinks"
 	"github.com/velixio/paymux/internal/routing"
 	"github.com/velixio/paymux/internal/settings"
 	"github.com/velixio/paymux/internal/store"
@@ -282,11 +281,11 @@ func (r *Routing) pick(ctx context.Context, q store.Queryer, req core.RouteReque
 // payment link tied to a provider: the app's eligible accounts of it, unless some
 // rule sends payments there. So a provider can be linked for payment links alone
 // and stay out of every other checkout. A provider a rule does mention is left to
-// the rules, so their conditions and limits hold. The stored link decides, not
-// the payment's allowed_connectors: an API caller cannot reach past the rules.
+// the rules, so their conditions and limits hold. The stored link decides, and
+// core lets only a link name itself, so an API caller cannot reach past the rules.
 func linkAccounts(ctx context.Context, q store.Queryer, cfg routing.Config, app store.App, req core.RouteRequest, purpose string, accounts []routing.Account) ([]string, error) {
-	id := req.Metadata[paylinks.MetadataKey]
-	if id == "" {
+	id := req.Metadata[core.PaymentLinkKey]
+	if id == "" || purpose != routing.PurposeOneTime {
 		return nil, nil
 	}
 	l, err := store.GetPaymentLink(ctx, q, id)

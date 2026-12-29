@@ -53,13 +53,14 @@ func TestAProviderNoRuleMentionsIsUsedOnlyByItsPaymentLinks(t *testing.T) {
 		if st, err := e.flow.StartCheckout(ctx, e.payment2().ID); err != nil || st.AccountID == pa.ID {
 			t.Errorf("an ordinary payment went to %q: %v", st.AccountID, err)
 		}
-		// The API cannot do it by naming the provider, nor by naming a link that is
-		// not tied to it.
-		for _, meta := range []map[string]string{nil, {paylinks.MetadataKey: plain.ID}, {paylinks.MetadataKey: "plink_none"}} {
-			if _, err := e.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: e.scope, Amount: 50000, Currency: "INR", Metadata: meta,
-				AllowedConnectors: []string{extra.Name}}); !errors.Is(err, core.ErrNoRoute) {
-				t.Errorf("%v: %v", meta, err)
-			}
+		// The API cannot do it by naming the provider, nor by naming the tied link.
+		in := core.CreatePaymentInput{Scope: e.scope, Amount: 50000, Currency: "INR", AllowedConnectors: []string{extra.Name}}
+		if _, err := e.core.CreatePayment(ctx, in); !errors.Is(err, core.ErrNoRoute) {
+			t.Errorf("naming the provider: %v", err)
+		}
+		in.Metadata = map[string]string{paylinks.MetadataKey: tied.ID}
+		if _, err := e.core.CreatePayment(ctx, in); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("naming the tied link: %v", err)
 		}
 
 		// A rule that mentions it, by name or by account, decides: here none matches.
@@ -67,6 +68,9 @@ func TestAProviderNoRuleMentionsIsUsedOnlyByItsPaymentLinks(t *testing.T) {
 			e.routeFake(`{"name":"usd","when":{"currency":["USD"]},"action":{"kind":"route","targets":[` + target + `]}}`)
 			if _, err := open(tied); !errors.Is(err, paylinks.ErrUnavailable) {
 				t.Errorf("rule on %s: %v", target, err)
+			}
+			if _, err := links.Create(ctx, audit.System, paylinks.CreateInput{Scope: e.scope, Amount: 50000, Currency: "INR", Connector: extra.Name}); !errors.Is(err, paylinks.ErrInvalid) {
+				t.Errorf("rule on %s: a link nobody can pay was made: %v", target, err)
 			}
 		}
 		e.routeFake(`{"name":"no","when":{},"action":{"kind":"reject","message":"no"}}`)

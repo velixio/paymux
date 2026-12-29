@@ -577,8 +577,10 @@ country of the live one: what PayPal offers differs by country.
 - [ ] **Configure webhook**: PayPal's answer to an update that changes nothing.
 - [ ] **Disputes** (`disputes.go`): the outcome codes, the paging link, and that a
   dispute the seller settles by refunding is not booked twice, as a refund and as
-  a lost dispute. `PAYMENT.CAPTURE.REVERSED` is not subscribed to. Answering a
-  dispute is done at PayPal.
+  a lost dispute. A dispute settled for part of its amount
+  (`dispute_outcome.amount_refunded`) is booked as lost in full; correct it by
+  hand. `PAYMENT.CAPTURE.REVERSED` is only logged: see whether it ever comes
+  without a dispute. Answering a dispute is done at PayPal.
 - [ ] **Fees**: the sign and currency of `seller_payable_breakdown.paypal_fee` on
   a refund. PayPal's conversion margin and dispute fee are not in these answers,
   so they are not on the Fees page.

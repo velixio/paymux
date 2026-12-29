@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -280,6 +281,7 @@ func TestApprovedOrderIsNotCapturedUnlessItIsOursAndOpen(t *testing.T) {
 		"another reference": {ref: connector.PaymentRef{ProviderRef: "other", ProviderOrderID: testOrder}, want: connector.ErrNotFound},
 		"no reference":      {ref: connector.PaymentRef{ProviderOrderID: testOrder}},
 		"closed":            {ref: fullRef, closed: true},
+		"payment closed":    {ref: connector.PaymentRef{ProviderRef: testRef, ProviderOrderID: testOrder, Closed: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := answering(getOrder, orderJSON("APPROVED", testRef, "", ""))
@@ -303,6 +305,26 @@ func TestApprovedOrderIsNotCapturedUnlessItIsOursAndOpen(t *testing.T) {
 
 func issueJSON(issue string) string {
 	return fmt.Sprintf(`{"name":"UNPROCESSABLE_ENTITY","message":"refused","debug_id":"d1","details":[{"issue":%q,"description":"why"}]}`, issue)
+}
+
+// The attempt keeps the id of a declined capture. When the buyer then approves the
+// same order with another card, that approval has to be captured.
+func TestAnOrderApprovedAgainAfterADeclineIsCaptured(t *testing.T) {
+	ref := connector.PaymentRef{ProviderRef: testRef, ProviderOrderID: testOrder, ProviderPaymentID: testCap}
+	f := answering(getCapture, captureJSON("DECLINED", ""))
+	c, _ := build(t, f)
+	if s, err := c.FetchPayment(ctx, ref); err != nil || s.Status != connector.PaymentFailed {
+		t.Errorf("order gone: %+v %v", s, err)
+	}
+	f.set(getOrder, 200, orderJSON("APPROVED", testRef, captureJSON("DECLINED", ""), ""))
+	paid := strings.ReplaceAll(captureJSON("COMPLETED", ""), testCap, "8AB")
+	f.set(doCapture, 201, orderJSON("COMPLETED", testRef, captureJSON("DECLINED", "")+","+paid, ""))
+	if s, err := c.FetchPayment(ctx, ref); err != nil || s.Status != connector.PaymentSucceeded || s.ProviderPaymentID != "8AB" {
+		t.Errorf("approved again: %+v %v", s, err)
+	}
+	if n := f.count(doCapture); n != 1 {
+		t.Errorf("captured %d times", n)
+	}
 }
 
 func TestCaptureRefusals(t *testing.T) {
@@ -448,8 +470,13 @@ func TestParseWebhookEvents(t *testing.T) {
 			t.Errorf("%s: %+v", typ, n)
 		}
 	}
-	if len(webhookEvents) != 12 {
-		t.Errorf("%d events subscribed; the test covers 12", len(webhookEvents))
+	var log strings.Builder
+	c.deps.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	if ns, err := c.ParseWebhook(ctx, connector.WebhookRequest{Body: []byte(event("PAYMENT.CAPTURE.REVERSED", captureJSON("COMPLETED", "")))}); err != nil || ns != nil || !strings.Contains(log.String(), testCap) {
+		t.Errorf("reversal: %v %v, logged %q", ns, err, log.String())
+	}
+	if len(webhookEvents) != 13 {
+		t.Errorf("%d events subscribed; the test covers 13", len(webhookEvents))
 	}
 	if ns, err := c.ParseWebhook(ctx, connector.WebhookRequest{Body: []byte(event("BILLING.PLAN.CREATED", `{}`))}); err != nil || ns != nil {
 		t.Errorf("unknown event: %v %v", ns, err)

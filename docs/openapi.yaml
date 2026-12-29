@@ -1230,7 +1230,7 @@ components:
           type: object
           maxProperties: 20
           additionalProperties: { type: string, maxLength: 500 }
-          description: Up to 20 string keys (key length 1-40).
+          description: Up to 20 string keys (key length 1-40). The key `payment_link_id` is reserved for payment links.
         return_url: { type: string, format: uri, description: "Absolute http(s) URL. Defaults to the app's return URL." }
         allowed_connectors:
           type: array

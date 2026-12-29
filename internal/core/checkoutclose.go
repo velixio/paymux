@@ -24,6 +24,9 @@ func checkoutsClosedAt(status string) bool {
 	return false
 }
 
+// TakesNoMorePayments reports whether p's checkouts are closed.
+func TakesNoMorePayments(p store.Payment) bool { return checkoutsClosedAt(p.Status) }
+
 // closeCheckoutsTx queues the closing of p's checkouts in tx when p takes no
 // more payments. A job already waiting for p is not queued twice.
 func (s *Service) closeCheckoutsTx(ctx context.Context, tx store.Tx, p store.Payment) error {

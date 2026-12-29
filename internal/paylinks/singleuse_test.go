@@ -148,7 +148,7 @@ func TestSuccessOnASpentLinkIsFlaggedOrRefunded(t *testing.T) {
 				// beyond the reach of the cancellation: it was created without the hold).
 				meta := map[string]string{paylinks.MetadataKey: l.ID}
 				res, err := e.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: e.scope, Amount: l.Amount, Currency: l.Currency, OrderRef: l.ID + "-late",
-					Metadata: meta, Customer: &core.CustomerInput{Name: "B", Email: "b@example.com"}})
+					Metadata: meta, PaymentLinkID: l.ID, Customer: &core.CustomerInput{Name: "B", Email: "b@example.com"}})
 				if err != nil {
 					t.Fatal(err)
 				}

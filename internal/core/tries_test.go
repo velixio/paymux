@@ -330,3 +330,18 @@ func TestTryKeepsItsEarliestKnownTime(t *testing.T) {
 		}
 	})
 }
+
+// A provider can refuse a try without making a payment of it. The try is still
+// part of the history, under its order.
+func TestARefusalWithoutAPaymentIsRecorded(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		p := e.payment(50000)
+		a := e.attempt(p.ID)
+		e.apply(a.ID, core.Snapshot{Status: state.AttemptPending, ProviderOrderID: "order_1", TryID: "order_1:DECLINED", FailureCode: "DECLINED"})
+		got := triesOf(t, e, p.ID)
+		if len(got) != 1 || got[0].Status != "failed" || got[0].FailureCode != "DECLINED" || got[0].ProviderOrderID != "order_1" {
+			t.Fatalf("tries = %+v", got)
+		}
+	})
+}

@@ -37,7 +37,7 @@ const (
 )
 
 // MetadataKey is the payment metadata key that names the link a payment came from.
-const MetadataKey = "payment_link_id"
+const MetadataKey = core.PaymentLinkKey
 
 // Deactivation reasons.
 const (
@@ -320,6 +320,33 @@ func (s *Service) checkConnector(ctx context.Context, in CreateInput) error {
 	return newErr(ErrInvalid, "the app has no active %s account; link one to it first", name)
 }
 
+// checkRoute refuses a link tied to a provider that the routing rules would not
+// let any of its payments reach. An open amount is refused only when neither end
+// of its range can be paid.
+func (s *Service) checkRoute(ctx context.Context, tx store.Tx, l store.PaymentLink) error {
+	if l.Connector == "" {
+		return nil
+	}
+	amounts := []int64{l.Amount}
+	if l.Amount == 0 {
+		amounts = []int64{max(l.MinAmount, 1)}
+		if l.MaxAmount > 0 {
+			amounts = append(amounts, l.MaxAmount)
+		}
+	}
+	var err error
+	for _, amount := range amounts {
+		if err = s.core.CheckRoute(ctx, tx, core.RouteRequest{Scope: core.Scope{AppID: l.AppID, Mode: l.Mode}, Currency: l.Currency, Amount: amount,
+			Purpose: "one_time", Metadata: map[string]string{MetadataKey: l.ID}, AllowedConnectors: []string{l.Connector}}); err == nil {
+			return nil
+		}
+	}
+	if errors.Is(err, core.ErrNoRoute) || errors.Is(err, core.ErrCurrencyNotAccepted) {
+		return newErr(ErrInvalid, "the routing rules do not let this link be paid with %s: %s", l.Connector, err.Error())
+	}
+	return err
+}
+
 // Create stores a new link, emits payment_link.created and audits it.
 func (s *Service) Create(ctx context.Context, actor audit.Actor, in CreateInput) (store.PaymentLink, error) {
 	in.Connector = strings.TrimSpace(in.Connector)
@@ -340,6 +367,9 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, in CreateInput)
 			SingleUse: in.SingleUse, ExpiresAt: in.ExpiresAt, Metadata: in.Metadata, Active: true, Version: 1, CreatedAt: now, UpdatedAt: now}
 		err := s.db.Write(ctx, func(tx store.Tx) error {
 			if err := store.InsertPaymentLink(ctx, tx, l); err != nil {
+				return err
+			}
+			if err := s.checkRoute(ctx, tx, l); err != nil {
 				return err
 			}
 			if err := s.emit(ctx, tx, EventCreated, l, ""); err != nil {
@@ -701,7 +731,7 @@ func (s *Service) Start(ctx context.Context, slug string, in StartInput) (Starte
 		only = []string{l.Connector}
 	}
 	res, err := s.core.CreatePayment(ctx, core.CreatePaymentInput{Scope: core.Scope{AppID: l.AppID, Mode: l.Mode}, Amount: amount, Currency: l.Currency,
-		OrderRef: l.ID, Description: l.Description, Metadata: meta, ReturnURL: l.ReturnURL, AllowedConnectors: only,
+		OrderRef: l.ID, Description: l.Description, Metadata: meta, ReturnURL: l.ReturnURL, AllowedConnectors: only, PaymentLinkID: l.ID,
 		Customer: &core.CustomerInput{Name: in.Name, Email: in.Email, Phone: in.Phone}})
 	if err != nil {
 		if l.SingleUse {

@@ -23,7 +23,8 @@ import (
 )
 
 // webhookEvents is the complete set ParseWebhook consumes.
-// PAYMENT.CAPTURE.REVERSED is left out: the dispute behind it is what is booked.
+// PAYMENT.CAPTURE.REVERSED is only logged: the dispute behind it is what is
+// booked, and one without a dispute needs a person to look at it.
 var webhookEvents = []string{
 	"CHECKOUT.ORDER.APPROVED",
 	"CHECKOUT.PAYMENT-APPROVAL.REVERSED",
@@ -32,6 +33,7 @@ var webhookEvents = []string{
 	"PAYMENT.CAPTURE.DECLINED",
 	"PAYMENT.CAPTURE.DENIED",
 	"PAYMENT.CAPTURE.REFUNDED",
+	"PAYMENT.CAPTURE.REVERSED",
 	"PAYMENT.REFUND.PENDING",
 	"PAYMENT.REFUND.FAILED",
 	"CUSTOMER.DISPUTE.CREATED",
@@ -219,6 +221,14 @@ func (p *paypal) ParseWebhook(_ context.Context, req connector.WebhookRequest) (
 			var s connector.DisputeSnapshot
 			s, err = d.snapshot()
 			n.Kind, n.Dispute = connector.NotifyDispute, &s
+		}
+	case "PAYMENT.CAPTURE.REVERSED":
+		var c capture
+		if err = json.Unmarshal(ev.Resource, &c); err == nil {
+			if p.deps.Logger != nil {
+				p.deps.Logger.Error("paypal: PayPal reversed a payment; if no dispute was opened for it, Paymux still shows it as paid", "capture", c.ID)
+			}
+			return nil, nil
 		}
 	default:
 		return nil, nil
