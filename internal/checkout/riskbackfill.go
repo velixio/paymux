@@ -53,14 +53,19 @@ func (s *Service) fetchRiskOnReceipt(ctx context.Context, live connectors.Live, 
 	if err == nil {
 		err = s.o.Core.SaveAttemptCardCountry(ctx, res.Attempt.ID, full.MethodDetails)
 	}
+	// Without a USD amount yet, the backfill asks once more later.
+	if err == nil && full.USDAmount > 0 {
+		err = s.o.Core.SaveAttemptUSD(ctx, res.Attempt.ID, full.USDAmount)
+	}
 	if err != nil {
 		s.o.Logger.Warn("checkout: risk review not read on receipt; retrying later", "attempt", res.Attempt.ID, "err", err)
 	}
 }
 
 // BackfillRisk fetches the risk review of settled attempts not yet checked,
-// old and new, from connectors that report one. It reads by provider payment
-// id and saves the review only: what a provider says about the payment's status
+// old and new, from connectors that report one, and with it what the payment was
+// worth in USD, once for each. It reads by provider payment
+// id and saves only those: what a provider says about the payment's status
 // here never changes the payment. A provider that is down keeps its attempts
 // for the next run.
 func (s *Service) BackfillRisk(ctx context.Context) error {
@@ -108,10 +113,11 @@ func (s *Service) backfillAccountRisk(ctx context.Context, pa store.ProviderAcco
 		cancel()
 		used++
 		var review connector.PaymentRisk
+		var usd int64
 		switch {
 		case ferr == nil:
 			if snap.ProviderPaymentID == it.ProviderPaymentID {
-				review = snap.Risk
+				review, usd = snap.Risk, snap.USDAmount
 				if err := s.o.Core.SaveAttemptCardCountry(ctx, it.ID, snap.MethodDetails); err != nil {
 					return used, err
 				}
@@ -123,6 +129,12 @@ func (s *Service) backfillAccountRisk(ctx context.Context, pa store.ProviderAcco
 			return used, nil
 		case !errors.Is(ferr, connector.ErrNotFound):
 			s.o.Logger.Warn("risk backfill: attempt skipped", "attempt", it.ID, "account", pa.ID, "err", ferr)
+		}
+		if err := s.o.Core.SaveAttemptUSD(ctx, it.ID, usd); err != nil {
+			return used, err
+		}
+		if it.RiskChecked {
+			continue
 		}
 		if err := s.o.Core.RecordAttemptRisk(ctx, it.ID, review); err != nil {
 			return used, err

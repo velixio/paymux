@@ -130,6 +130,35 @@ func CountryOutcomes(ctx context.Context, q Queryer, f AnalyticsFilter, limit in
 	return out, rows.Err()
 }
 
+// CountryAmounts is what CountryOutcomes adds up for PaidAmount and
+// RefundedAmount, kept apart by local day and currency so it can be converted
+// at each day's rate. Gross is the paid amount.
+func CountryAmounts(ctx context.Context, q Queryer, f AnalyticsFilter) ([]CountrySeriesRow, error) {
+	where, args := analyticsWhere(f, "p")
+	country := analyticsCountryExpr(`p.country`, `c.billing_country`)
+	args = append([]any{int64(f.OffsetSeconds) * 1000, int64(86_400_000)}, args...)
+	rows, err := q.QueryContext(ctx, `SELECT (p.created_at + ?) / ? AS slot, `+country+` AS buyer_country, p.currency,
+		COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN p.status = 'succeeded' THEN p.amount_received ELSE 0 END),0),
+		COALESCE(SUM(p.amount_refunded),0)
+		FROM payments p LEFT JOIN customers c ON c.id = p.customer_id
+		WHERE `+where+` AND (p.status = 'succeeded' OR p.amount_refunded > 0)
+		GROUP BY slot, buyer_country, p.currency ORDER BY buyer_country, slot, p.currency`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CountrySeriesRow
+	for rows.Next() {
+		var r CountrySeriesRow
+		if err := rows.Scan(&r.Slot, &r.Country, &r.Currency, &r.Payments, &r.Gross, &r.Refunds); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // dimensionOutcomes aggregates provider outcomes by connector or payment
 // method without hiding retries.
 func dimensionOutcomes(ctx context.Context, q Queryer, f AnalyticsFilter, dimension string, limit int) ([]DimensionOutcome, error) {

@@ -63,6 +63,29 @@ test("a default currency converts Overview revenue and the setting can be turned
       });
     }
 
+    // An INR payment leads with USD, on the list and on its own page.
+    await page.goto("/dashboard/payments?status=succeeded&q=pay_e2e_028");
+    const amount = page
+      .locator('td[data-label="Amount"]:visible')
+      .filter({ hasText: "≈" })
+      .first();
+    await expect(amount).toContainText(/≈ [\d.]+ USD/);
+    await expect(amount).toContainText("INR");
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/usd-list.png` });
+    await page.goto("/dashboard/payments/pay_e2e_028");
+    await expect(
+      page.locator(".pt-money .pt-default:visible").first(),
+    ).toHaveText(/≈ [\d.]+ USD/);
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/usd-payment.png` });
+    await page.goto("/dashboard/analytics?range=12m");
+    await expect(
+      page.getByText("USD, converted", { exact: true }).first(),
+    ).toBeVisible();
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/usd-analytics.png` });
+
     // Picking one currency is still a native view.
     await page.goto("/dashboard/overview?currency=INR");
     await expect(page.locator("#revenue-data")).toHaveAttribute(

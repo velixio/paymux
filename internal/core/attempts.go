@@ -122,6 +122,9 @@ type Snapshot struct {
 	// Fee and Net are the provider's fee and what the account keeps, as the
 	// provider reports them with the payment; zero when it does not say.
 	Fee, Net int64
+	// USDAmount is what the provider says Amount was worth in USD; zero when
+	// it does not say.
+	USDAmount int64
 	// receipt is set when an operator recorded the money (MarkBankReceived).
 	receipt *bankReceipt
 }
@@ -349,7 +352,7 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			// A provider often knows its fee only after the capture, so a later
 			// look at the same paid try fills it in.
 			if sameTry && a.Status == string(state.AttemptCaptured) && snap.Status == state.AttemptCaptured {
-				if err := recordProviderFee(ctx, tx, a.ID, snap); err != nil {
+				if err := recordProviderMoney(ctx, tx, a.ID, snap); err != nil {
 					return err
 				}
 			}
@@ -431,7 +434,7 @@ func (s *Service) ApplyAttemptSnapshot(ctx context.Context, attemptID string, sn
 			a.FailureCode, a.FailureMessage = "", "" // another card was authorized after a decline
 		}
 		if snap.Status == state.AttemptCaptured {
-			if err := recordProviderFee(ctx, tx, a.ID, snap); err != nil {
+			if err := recordProviderMoney(ctx, tx, a.ID, snap); err != nil {
 				return err
 			}
 			a.AmountReceived, a.CurrencyReceived = snap.Amount, snap.Currency
@@ -657,6 +660,12 @@ func (s *Service) RecordAttemptRisk(ctx context.Context, attemptID string, risk 
 	})
 }
 
+// SaveAttemptUSD keeps what the provider says the attempt's payment was worth in
+// USD, 0 when it names nothing. Nothing else of the attempt changes.
+func (s *Service) SaveAttemptUSD(ctx context.Context, attemptID string, usd int64) error {
+	return s.db.Write(ctx, func(tx store.Tx) error { return store.SetAttemptUSDAmount(ctx, tx, attemptID, max(usd, 0)) })
+}
+
 // SaveAttemptRisk saves a review fetched when a payment arrives. Without a score
 // the attempt stays unchecked, so the backfill asks the provider again later.
 func (s *Service) SaveAttemptRisk(ctx context.Context, attemptID string, risk connector.PaymentRisk) error {
@@ -733,10 +742,15 @@ func (s *Service) markRiskCheckedIfScored(ctx context.Context, tx store.Tx, a st
 	return store.SetAttemptRiskChecked(ctx, tx, a.ID, a.RiskDetails, s.nowUTC())
 }
 
-// recordProviderFee keeps the fee a provider reported with a captured
-// payment, unless it reported none. A settlement's fee, once attached, is
+// recordProviderMoney keeps the USD worth and the fee a provider reported with
+// a captured payment, unless it reported none. A settlement's fee, once attached, is
 // exact and is kept instead.
-func recordProviderFee(ctx context.Context, tx store.Tx, attemptID string, snap Snapshot) error {
+func recordProviderMoney(ctx context.Context, tx store.Tx, attemptID string, snap Snapshot) error {
+	if snap.USDAmount > 0 {
+		if err := store.SetAttemptUSDAmount(ctx, tx, attemptID, snap.USDAmount); err != nil {
+			return err
+		}
+	}
 	// What a provider's amount includes (the buyer's tax, say) differs, so
 	// the net is only what the provider states, never the amount less the fee.
 	if snap.Fee <= 0 {

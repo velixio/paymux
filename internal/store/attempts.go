@@ -30,6 +30,9 @@ type Attempt struct {
 	// ReceivedOn is the IST day (YYYY-MM-DD) a manually recorded bank transfer
 	// reached the account; "" for every other attempt.
 	ReceivedOn string
+	// USDAmount is what the provider says AmountReceived was worth in USD when
+	// charged; 0 when it did not say.
+	USDAmount int64
 }
 
 // ProviderPaymentAttempt is one provider-side payment made against a Paymux
@@ -51,7 +54,7 @@ type ProviderPaymentAttempt struct {
 const attemptCols = `id, org_id, mode, payment_id, provider_account_id, provider_ref, COALESCE(provider_order_id,''),
 	COALESCE(provider_payment_id,''), status, COALESCE(method,''), COALESCE(failure_code,''),
 	COALESCE(failure_message,''), amount_received, COALESCE(currency_received,''), COALESCE(method_details,'{}'), COALESCE(risk_details,'{}'), duplicate, created_at, updated_at,
-	COALESCE(next_action,''), COALESCE(checkout_expires_at,0), COALESCE(finish_by,0), received_on`
+	COALESCE(next_action,''), COALESCE(checkout_expires_at,0), COALESCE(finish_by,0), received_on, COALESCE(usd_amount,0)`
 
 func scanAttempt(row interface{ Scan(...any) error }) (Attempt, error) {
 	var a Attempt
@@ -59,7 +62,7 @@ func scanAttempt(row interface{ Scan(...any) error }) (Attempt, error) {
 	var created, updated, checkoutExp, finishBy int64
 	err := row.Scan(&a.ID, &a.OrgID, &a.Mode, &a.PaymentID, &a.ProviderAccountID, &a.ProviderRef, &a.ProviderOrderID,
 		&a.ProviderPaymentID, &a.Status, &a.Method, &a.FailureCode, &a.FailureMessage, &a.AmountReceived,
-		&a.CurrencyReceived, &a.MethodDetails, &a.RiskDetails, &dup, &created, &updated, &a.NextAction, &checkoutExp, &finishBy, &a.ReceivedOn)
+		&a.CurrencyReceived, &a.MethodDetails, &a.RiskDetails, &dup, &created, &updated, &a.NextAction, &checkoutExp, &finishBy, &a.ReceivedOn, &a.USDAmount)
 	if err != nil {
 		return Attempt{}, notFound(err)
 	}
@@ -343,14 +346,20 @@ func LatestOpenAttempt(ctx context.Context, q Queryer, paymentID string) (Attemp
 }
 
 // RiskCheckItem is a settled attempt the risk backfill has not asked about yet.
-type RiskCheckItem struct{ ID, ProviderPaymentID string }
+// RiskChecked is set when only its USD amount is missing.
+type RiskCheckItem struct {
+	ID, ProviderPaymentID string
+	RiskChecked           bool
+}
 
 // ListAttemptsToRiskCheck returns an account's settled attempts, last settled
-// before settledBefore, that have a provider payment and no risk check yet,
+// before settledBefore, that have a provider payment and no risk check yet, or
+// a payment in another currency than USD whose USD amount was never asked for,
 // most recent first.
 func ListAttemptsToRiskCheck(ctx context.Context, q Queryer, accountID string, settledBefore time.Time, limit int) ([]RiskCheckItem, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, provider_payment_id FROM payment_attempts
-		WHERE provider_account_id = ? AND risk_checked_at = 0 AND updated_at < ? AND status IN ('captured', 'failed')
+	rows, err := q.QueryContext(ctx, `SELECT id, provider_payment_id, risk_checked_at FROM payment_attempts
+		WHERE provider_account_id = ? AND updated_at < ? AND (risk_checked_at = 0 AND status IN ('captured', 'failed')
+			OR usd_amount IS NULL AND status = 'captured' AND currency_received <> 'USD')
 		AND provider_payment_id IS NOT NULL AND provider_payment_id <> ''
 		ORDER BY updated_at DESC, id LIMIT ?`, accountID, ms(settledBefore), limit)
 	if err != nil {
@@ -360,9 +369,11 @@ func ListAttemptsToRiskCheck(ctx context.Context, q Queryer, accountID string, s
 	var out []RiskCheckItem
 	for rows.Next() {
 		var it RiskCheckItem
-		if err := rows.Scan(&it.ID, &it.ProviderPaymentID); err != nil {
+		var checked int64
+		if err := rows.Scan(&it.ID, &it.ProviderPaymentID, &checked); err != nil {
 			return nil, err
 		}
+		it.RiskChecked = checked != 0
 		out = append(out, it)
 	}
 	return out, rows.Err()
@@ -372,6 +383,13 @@ func ListAttemptsToRiskCheck(ctx context.Context, q Queryer, accountID string, s
 // unless it already was, and leaves updated_at alone.
 func SetAttemptRiskDetails(ctx context.Context, tx Tx, id, risk string) error {
 	_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET risk_details = ? WHERE id = ?", nonEmptyJSON(risk), id)
+	return err
+}
+
+// SetAttemptUSDAmount stores what the provider says the attempt's payment was
+// worth in USD (0: it names nothing) and leaves updated_at alone.
+func SetAttemptUSDAmount(ctx context.Context, tx Tx, id string, usd int64) error {
+	_, err := tx.ExecContext(ctx, "UPDATE payment_attempts SET usd_amount = ? WHERE id = ?", usd, id)
 	return err
 }
 

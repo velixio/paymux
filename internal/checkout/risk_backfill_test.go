@@ -281,6 +281,7 @@ func TestAReceivedPaymentGetsItsRiskAtOnce(t *testing.T) {
 					Status: connector.PaymentSucceeded, Amount: p.Amount, Currency: p.Currency}
 				if ref.ProviderPaymentID == "pay_now" {
 					snap.Risk = connector.PaymentRisk{Score: &score}
+					snap.USDAmount = 321
 				}
 				return snap, nil
 			}
@@ -290,6 +291,9 @@ func TestAReceivedPaymentGetsItsRiskAtOnce(t *testing.T) {
 		}
 		if got := e.stored(a.ID).RiskDetails; got != `{"score":19}` {
 			t.Fatalf("risk_details right after receipt = %s", got)
+		}
+		if got := e.stored(a.ID).USDAmount; got != 321 {
+			t.Fatalf("usd_amount right after receipt = %d", got)
 		}
 		fetches := len(e.risk.Fetches)
 		e.clk.Add(checkout.RiskSettleDelay + time.Second)
@@ -396,6 +400,40 @@ func TestACardWithoutItsCountryIsFetchedAtReceiptAndOnSync(t *testing.T) {
 		}
 		if got := e.stored(a.ID).MethodDetails; !strings.Contains(got, `"country":"BR"`) {
 			t.Fatalf("method_details after another sync = %s", got)
+		}
+	})
+}
+
+// A payment whose risk review was read before USD amounts were kept is asked
+// once more, for the USD amount alone.
+func TestBackfillFillsTheUSDAmountOnce(t *testing.T) {
+	each(t, func(t *testing.T, base *env) {
+		e := newRiskEnv(base)
+		e.settled("att_usd", "pay_usd")
+		if err := e.db.Write(ctx, func(tx store.Tx) error {
+			return store.SetAttemptRiskChecked(ctx, tx, "att_usd", `{"score":3}`, e.clk.Now())
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.provider("pay_usd", connector.PaymentSucceeded, 77)
+		e.risk.Locked(func() {
+			p := e.risk.Payments["pay_usd"]
+			p.USDAmount = 1234
+			e.risk.Payments["pay_usd"] = p
+		})
+		e.settled("att_none", "pay_none") // the provider names no USD amount
+		e.provider("pay_none", connector.PaymentSucceeded, 5)
+		e.clk.Add(checkout.RiskSettleDelay + time.Second)
+		e.backfill()
+		if a := e.stored("att_usd"); a.USDAmount != 1234 || a.RiskDetails != `{"score":3}` {
+			t.Fatalf("attempt = %+v", a)
+		}
+		if n := len(e.risk.Fetches); n != 2 {
+			t.Fatalf("%d fetches, want 2", n)
+		}
+		e.backfill()
+		if n := len(e.risk.Fetches); n != 2 {
+			t.Fatalf("asked again: %d fetches", n)
 		}
 	})
 }

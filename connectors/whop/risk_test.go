@@ -76,6 +76,10 @@ func TestSnapshotWithoutRiskDataIsEmpty(t *testing.T) {
 }
 
 func TestSnapshotReadsWhopFee(t *testing.T) {
+	usd, err := decodePayment(t, `{"id":"pay_u","status":"paid","total":91.0,"currency":"eur","usd_total":99.17}`).snapshot()
+	if err != nil || usd.Amount != 9100 || usd.Currency != "EUR" || usd.USDAmount != 9917 {
+		t.Errorf("usd_total: %+v %v", usd, err)
+	}
 	s, err := decodePayment(t, `{"id":"pay_f","status":"paid","total":20.00,"currency":"usd","amount_after_fees":18.62}`).snapshot()
 	if err != nil {
 		t.Fatal(err)
