@@ -66,13 +66,14 @@ func (d *Dashboard) auditPage(w http.ResponseWriter, r *http.Request, s *session
 		v.AuditRows = append(v.AuditRows, auditRow{ID: a.ID, At: d.fmtTime(a.At), Actor: actor, Action: a.Action, Target: a.Target,
 			IP: a.IP, Before: a.Before, After: a.After})
 	}
-	if more {
-		next := url.Values{}
-		for k, val := range map[string]string{"actor": f.Actor, "action": f.Action, "from": f.From, "to": f.To} {
-			if val != "" {
-				next.Set(k, val)
-			}
+	next := url.Values{}
+	for k, val := range map[string]string{"actor": f.Actor, "action": f.Action, "from": f.From, "to": f.To} {
+		if val != "" {
+			next.Set(k, val)
 		}
+	}
+	v.DatePresets = datePresets(prefix+"/audit", next, d.o.Now(), d.location())
+	if more {
 		next.Set("after", rows[len(rows)-1].ID)
 		v.NextURL = prefix + "/audit?" + next.Encode()
 	}

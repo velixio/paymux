@@ -20,7 +20,7 @@ import (
 
 // revenueQuery is the parsed, resolved query of the overview revenue chart.
 type revenueQuery struct {
-	Range    string // today|7d|30d|month|lastmonth|3m|6m|12m|ytd|all|custom; default 30d
+	Range    string // today|yesterday|7d|30d|month|lastmonth|3m|6m|12m|ytd|all|custom; default 30d
 	Bucket   string // auto|hour|day|week|month|quarter; default auto
 	App      string
 	Currency string    // "" = the default_currency setting, else the default rule (spec §6); an ISO code is a native view
@@ -28,7 +28,7 @@ type revenueQuery struct {
 }
 
 var (
-	revenueRanges = []struct{ ID, Label string }{{"today", "Today"}, {"7d", "7D"}, {"30d", "30D"},
+	revenueRanges = []struct{ ID, Label string }{{"today", "Today"}, {"yesterday", "Yesterday"}, {"7d", "7D"}, {"30d", "30D"},
 		{"month", "This month"}, {"lastmonth", "Last month"}, {"3m", "3M"}, {"6m", "6M"},
 		{"12m", "12M"}, {"ytd", "YTD"}, {"all", "All time"}}
 )
@@ -58,6 +58,8 @@ func parseRevenueQuery(v url.Values, now time.Time, loc *time.Location, first ti
 	switch rq.Range {
 	case "today":
 		rq.From = today
+	case "yesterday":
+		rq.From, rq.To = today.AddDate(0, 0, -1), today
 	case "7d":
 		rq.From = rq.To.AddDate(0, 0, -7)
 	case "30d":
@@ -109,7 +111,7 @@ func parseRevenueQuery(v url.Values, now time.Time, loc *time.Location, first ti
 // autoBucket is the bucket used when none is asked for (spec §6).
 func autoBucket(rangeID string, from, to time.Time) string {
 	switch rangeID {
-	case "today":
+	case "today", "yesterday":
 		return "hour"
 	case "7d", "30d", "month", "lastmonth":
 		return "day"

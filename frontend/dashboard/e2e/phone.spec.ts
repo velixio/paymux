@@ -62,7 +62,7 @@ test("on a phone the range presets fit and the payment filters fold away", async
   page,
 }) => {
   await signIn(page);
-  for (const path of ["overview", "analytics"]) {
+  for (const path of ["overview", "analytics", "payments", "audit", "logs"]) {
     await page.goto(`/dashboard/${path}`);
     const presets = page.locator("nav.range-presets").first();
     await expect(presets).toBeVisible();
