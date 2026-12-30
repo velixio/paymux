@@ -99,7 +99,7 @@ func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	v := d.shell(r, s, "overview", "Overview")
 	v.Revenue = rev
-	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, s, org, mode, rev.DefaultCurrency != "")
+	analytics, analyticsBad, analyticsErr := d.analyticsData(ctx, r, s, org, mode)
 	if analyticsErr != nil {
 		d.fail(w, analyticsErr)
 		return

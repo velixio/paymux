@@ -64,6 +64,57 @@ type analyticsView struct {
 	CreatedChange, PaidChange, FailedChange    string
 	SuccessRate, PreviousSuccessRate           string
 	PaidAmount, RefundedAmount                 string
+
+	// DefaultCurrency is the default_currency setting; "" when off. Converted
+	// says that amounts of every currency are added up in it, Estimated that a
+	// day had no rate of its own, and Excluded names what has no rate at all.
+	DefaultCurrency      string
+	Converted, Estimated bool
+	Excluded             []string
+}
+
+// convertAnalytics puts each country's amounts into the default currency at the
+// daily rates Overview uses.
+func convertAnalytics(ctx context.Context, q store.Querier, v *analyticsView, filter store.AnalyticsFilter, org string, countries []store.CountryOutcome, loc *time.Location) error {
+	amounts, err := store.CountryAmounts(ctx, q, filter)
+	if err != nil {
+		return err
+	}
+	rows := make([]store.SeriesRow, len(amounts))
+	for i, a := range amounts {
+		rows[i] = a.SeriesRow
+	}
+	conv, err := newFXConverter(ctx, q, org, v.DefaultCurrency, rows, func(slot int64) string {
+		return slotTime(slot, false, filter.OffsetSeconds, loc).Format("2006-01-02")
+	})
+	if err != nil {
+		return err
+	}
+	_, excluded, err := conv.convert(rows)
+	if err != nil {
+		return err
+	}
+	for _, currency := range sortedKeys(excluded) {
+		v.Excluded = append(v.Excluded, fmtExcluded(excluded[currency], currency))
+	}
+	byCountry := map[string]convRow{}
+	for i, a := range amounts {
+		one, _, err := conv.convert(rows[i : i+1])
+		if err != nil {
+			return err
+		}
+		for _, r := range one {
+			sum := byCountry[a.Country]
+			sum.Gross, sum.Refunds = sum.Gross+r.Gross, sum.Refunds+r.Refunds
+			byCountry[a.Country] = sum
+		}
+	}
+	for i := range countries {
+		sum := byCountry[countries[i].Country]
+		countries[i].PaidAmount, countries[i].RefundedAmount = sum.Gross, sum.Refunds
+	}
+	v.Converted, v.Estimated = conv.foreign, conv.estimated
+	return nil
 }
 
 func (d *Dashboard) routesAnalytics() {
@@ -119,10 +170,10 @@ func analyticsFilter(org, mode string, appIDs []string, aq analyticsQuery, bucke
 }
 
 // analyticsData validates filters and assembles all payment- and attempt-level
-// datasets used by the Analytics page and the compact Overview panels. With
-// allCurrencies, and no currency asked for, the payments of every currency are
-// counted; amounts are then meaningless, and the caller shows none.
-func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string, allCurrencies bool) (v analyticsView, bad string, err error) {
+// datasets used by the Analytics page and the compact Overview panels. With a
+// default currency set, and no currency asked for, the payments of every
+// currency are counted and their amounts converted to it.
+func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *session, org, mode string) (v analyticsView, bad string, err error) {
 	err = d.o.DB.Read(ctx, func(q store.Querier) error {
 		first, hasFirst, err := store.FirstPaymentAt(ctx, q, org, mode, s.appIDs())
 		if err != nil {
@@ -164,7 +215,11 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 		if v.Currencies, err = store.AnalyticsCurrencies(ctx, q, picker); err != nil {
 			return err
 		}
-		if aq.Currency == "" {
+		if v.DefaultCurrency, err = defaultCurrency(ctx, q, org); err != nil {
+			return err
+		}
+		convert := aq.Currency == "" && v.DefaultCurrency != ""
+		if aq.Currency == "" && !convert {
 			for _, currency := range v.Currencies {
 				if currency == "USD" {
 					aq.Currency = currency
@@ -177,7 +232,11 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 				aq.Currency = "USD"
 			}
 		}
-		knownCurrency := false
+		shown := aq.Currency
+		if convert {
+			shown = v.DefaultCurrency
+		}
+		knownCurrency := convert
 		for _, currency := range v.Currencies {
 			knownCurrency = knownCurrency || currency == aq.Currency
 		}
@@ -186,7 +245,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 			return nil
 		}
 		if len(v.Currencies) == 0 {
-			v.Currencies = []string{aq.Currency}
+			v.Currencies = []string{shown}
 		}
 
 		bucket := aq.Bucket
@@ -198,9 +257,6 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 		}
 		bucket = capBucket(aq.From, aq.To, bucket, loc)
 		filter := analyticsFilter(org, mode, s.appIDs(), aq, bucket, loc)
-		if allCurrencies && rq.Currency == "" {
-			filter.Currency = ""
-		}
 		points, err := store.PaymentOutcomeSeries(ctx, q, filter)
 		if err != nil {
 			return err
@@ -215,6 +271,11 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 		countries, err := store.CountryOutcomes(ctx, q, filter, 50)
 		if err != nil {
 			return err
+		}
+		if convert {
+			if err := convertAnalytics(ctx, q, &v, filter, org, countries, loc); err != nil {
+				return err
+			}
 		}
 		countryPicker := filter
 		countryPicker.Country = ""
@@ -240,7 +301,7 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 			return err
 		}
 
-		v.Query, v.Bucket, v.Currency = aq, bucket, aq.Currency
+		v.Query, v.Bucket, v.Currency = aq, bucket, shown
 		v.FromS, v.ToS = aq.From.Format("2006-01-02"), aq.To.AddDate(0, 0, -1).Format("2006-01-02")
 		v.Created, v.Paid, v.Failed, v.Waiting, v.Incomplete = sumAnalyticsPoints(points)
 		pc, pp, pf, _, _ := sumAnalyticsPoints(previous)
@@ -286,18 +347,21 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 			refundedAmount += country.RefundedAmount
 			qv := r.URL.Query()
 			qv.Set("country", country.Country)
-			paymentsQuery := url.Values{"from": {v.FromS}, "to": {v.ToS}, "currency": {aq.Currency}, "country": {country.Country}}
+			paymentsQuery := url.Values{"from": {v.FromS}, "to": {v.ToS}, "country": {country.Country}}
+			if aq.Currency != "" {
+				paymentsQuery.Set("currency", aq.Currency)
+			}
 			if aq.App != "" {
 				paymentsQuery.Set("app", aq.App)
 			}
 			v.CountryRows = append(v.CountryRows, analyticsCountryRow{Code: country.Country, Label: countryName(country.Country),
 				Created: country.Created, Paid: country.Paid, Failed: country.Failed, Waiting: country.Waiting, Incomplete: country.Incomplete,
-				PaidAmount: fmtMoney(country.PaidAmount, aq.Currency), RefundedAmount: fmtMoney(country.RefundedAmount, aq.Currency),
+				PaidAmount: fmtMoney(country.PaidAmount, shown), RefundedAmount: fmtMoney(country.RefundedAmount, shown),
 				SuccessRate: analyticsRate(country.Paid, country.Created), RefundRate: analyticsRate(country.RefundedAmount, country.PaidAmount),
 				Width: analyticsPercent(country.Paid, maxPaid), Href: prefix + "/analytics?" + qv.Encode(),
 				PaymentsHref: prefix + "/payments?" + paymentsQuery.Encode()})
 		}
-		v.PaidAmount, v.RefundedAmount = fmtMoney(paidAmount, aq.Currency), fmtMoney(refundedAmount, aq.Currency)
+		v.PaidAmount, v.RefundedAmount = fmtMoney(paidAmount, shown), fmtMoney(refundedAmount, shown)
 		for _, row := range providers {
 			v.Providers = append(v.Providers, analyticsDimensionRow{Key: row.Key, Label: row.Label, Attempts: row.Attempts,
 				Paid: row.Paid, Failed: row.Failed, SuccessRate: analyticsRate(row.Paid, row.Paid+row.Failed)})
@@ -320,7 +384,9 @@ func (d *Dashboard) analyticsData(ctx context.Context, r *http.Request, s *sessi
 				Href: prefix + "/analytics?" + qv.Encode(), Current: preset.ID == aq.Range})
 		}
 		qv := r.URL.Query()
-		qv.Set("currency", aq.Currency)
+		if aq.Currency != "" {
+			qv.Set("currency", aq.Currency)
+		}
 		v.CountriesCSV = prefix + "/analytics/countries.csv?" + qv.Encode()
 		v.Href = prefix + "/analytics?" + qv.Encode()
 		return nil
@@ -335,7 +401,7 @@ func (d *Dashboard) analyticsPage(w http.ResponseWriter, r *http.Request, s *ses
 		d.fail(w, err)
 		return
 	}
-	analytics, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s), false)
+	analytics, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -356,7 +422,7 @@ func (d *Dashboard) analyticsCountriesCSV(w http.ResponseWriter, r *http.Request
 		d.fail(w, err)
 		return
 	}
-	v, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s), false)
+	v, bad, err := d.analyticsData(ctx, r, s, org, d.mode(r, s))
 	if err != nil {
 		d.fail(w, err)
 		return

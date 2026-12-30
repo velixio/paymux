@@ -395,7 +395,10 @@ type PaymentSnapshot struct {
 	Tax int64 `json:"tax,omitempty"`
 	// Net is what the account keeps of the payment after the provider's
 	// fees, when the provider says; zero when it does not.
-	Net            int64  `json:"net,omitempty"`
+	Net int64 `json:"net,omitempty"`
+	// USDAmount is what the provider says Amount was worth in USD (cents) when
+	// it was charged; zero when it does not say. It is shown, never booked.
+	USDAmount      int64  `json:"usd_amount,omitempty"`
 	AmountRefunded int64  `json:"amount_refunded,omitempty"`
 	ErrorCode      string `json:"error_code,omitempty"`
 	ErrorMessage   string `json:"error_message,omitempty"`

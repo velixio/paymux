@@ -112,6 +112,7 @@ func TestAScoreReceivedWithThePaymentNeedsNoLaterFetch(t *testing.T) {
 		a := e.attempt(p.ID)
 		score := 19
 		snap := captured(100)
+		snap.USDAmount = 100 // else it stays queued for that
 		snap.Risk = connector.PaymentRisk{Score: &score}
 		e.apply(a.ID, snap)
 		if items := riskQueue(t, e, a.ProviderAccountID); len(items) != 0 {
@@ -125,6 +126,7 @@ func TestAPaymentReceivedWithoutAScoreStaysQueued(t *testing.T) {
 		p := e.payment(100)
 		a := e.attempt(p.ID)
 		snap := captured(100)
+		snap.USDAmount = 100 // else it stays queued for that
 		snap.Risk = connector.PaymentRisk{CVVCheck: "match"}
 		e.apply(a.ID, snap)
 		if items := riskQueue(t, e, a.ProviderAccountID); len(items) != 1 {

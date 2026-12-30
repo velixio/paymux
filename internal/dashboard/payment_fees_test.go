@@ -124,7 +124,7 @@ func TestFeesInAnotherCurrencyStillShow(t *testing.T) {
 		t.Fatalf("itemizedFees = %+v %d %s %v", groups, total, cur, ok)
 	}
 	d := &Dashboard{}
-	m := d.paymentMoney(p, nil, lines, nil)
+	m := d.paymentMoney(p, nil, lines, nil, nil)
 	if m.Net != "" || m.FeeNote != "Itemized by the provider, in USD" {
 		t.Errorf("money = %+v", m)
 	}
@@ -153,13 +153,13 @@ func TestPaddleKeptFeeShowsAsNegativeNet(t *testing.T) {
 		}
 		d := &Dashboard{}
 		refunded := store.Payment{Amount: 10000, AmountReceived: 10000, AmountRefunded: 10000, Currency: "INR"}
-		m := d.paymentMoney(refunded, nil, lines, nil)
+		m := d.paymentMoney(refunded, nil, lines, nil, nil)
 		if len(m.FeeGroups) != 1 || m.FeeGroups[0].Total != "-55.00 INR" || m.Net != "-55.00 INR" || !m.NetNegative {
 			t.Errorf("full refund money = %+v", m)
 		}
 		// Partial refund of 40.00: 15.00 of the fee comes back, so 40.00 is kept.
 		part := append(slices.Clone(lines), store.PaymentFee{Kind: "refund", Code: "paddle_fee_returned", Amount: -1500, Currency: "INR"})
-		m = d.paymentMoney(store.Payment{Amount: 10000, AmountReceived: 10000, AmountRefunded: 4000, Currency: "INR"}, nil, part, nil)
+		m = d.paymentMoney(store.Payment{Amount: 10000, AmountReceived: 10000, AmountRefunded: 4000, Currency: "INR"}, nil, part, nil, nil)
 		if m.Net != "20.00 INR" || m.NetNegative {
 			t.Errorf("partial refund money = %+v", m)
 		}

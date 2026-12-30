@@ -304,6 +304,8 @@ type paymentEntity struct {
 	Status    string `json:"status"`
 	Substatus string `json:"substatus"`
 	Total     number `json:"total"`
+	// USDTotal is the total in USD at the time of the charge, for reporting.
+	USDTotal number `json:"usd_total"`
 	// AmountAfterFees is what the account keeps: the total less Whop's fees.
 	// Null until Whop knows it, and when read as the buyer.
 	AmountAfterFees number            `json:"amount_after_fees"`
@@ -474,6 +476,10 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 		}
 		fee = max(amt-net, 0)
 	}
+	usd, err := minor(p.USDTotal, "USD")
+	if err != nil {
+		usd = 0 // only shown: never a reason to refuse the payment
+	}
 	status := mapPaymentStatus(p.Status, p.Substatus)
 	var captureBy int64
 	if status == connector.PaymentAuthorized {
@@ -484,7 +490,7 @@ func (p paymentEntity) snapshot() (connector.PaymentSnapshot, error) {
 		ThreeDS:     threeDS,
 		ProviderRef: p.Metadata["ref"], ProviderOrderID: p.CheckoutConfig, ProviderPaymentID: p.ID,
 		Status: status, RawStatus: firstNonEmpty(p.Substatus, p.Status),
-		Amount: amt, Currency: cur, Method: p.PaymentMethod, MethodDetails: details, Risk: risk, AmountRefunded: ref, Fee: fee, Net: net,
+		Amount: amt, Currency: cur, Method: p.PaymentMethod, MethodDetails: details, Risk: risk, AmountRefunded: ref, Fee: fee, Net: net, USDAmount: max(usd, 0),
 		ErrorMessage: p.FailureMessage, CreatedAt: parseTime(p.CreatedAt),
 	}, nil
 }

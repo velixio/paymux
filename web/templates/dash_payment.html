@@ -11,6 +11,7 @@
 {{define "net_row"}}<li><span class="net-ip{{with .IPTone}} net-ip-{{.}}{{end}}">{{.IP}}</span>{{if .Flag}} <span class="risk-flag" aria-hidden="true">{{.Flag}}</span>{{end}}{{range .Tags}} <span class="risk-tag{{if .Warn}} risk-tag-warn{{end}}" title="{{.Title}}">{{.Label}}</span>{{end}}
 {{if or .Place .Org .Seen}}<br><span class="net-meta">{{.Place}}{{if and .Place .Org}} · {{end}}{{.Org}}{{if and .Seen (or .Place .Org)}} · {{end}}{{.Seen}}</span>{{end}}</li>{{end}}
 {{define "pt_i"}}<svg class="pt-i" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{if eq . "receipt"}}<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8H8M16 12H8M13 16H8"/>{{else if eq . "cart"}}<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>{{else if eq . "undo"}}<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>{{else if eq . "book"}}<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>{{else if eq . "lock"}}<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>{{else if eq . "check"}}<path d="M20 6 9 17l-5-5"/>{{else if eq . "x"}}<path d="M18 6 6 18M6 6l12 12"/>{{else if eq . "card"}}<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>{{else if eq . "eye"}}<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>{{else if eq . "user-check"}}<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>{{else if eq . "user"}}<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>{{else if eq . "flag"}}<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>{{else if eq . "ban"}}<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>{{else if eq . "refresh"}}<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>{{else if eq . "send"}}<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>{{else if eq . "list"}}<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>{{else if eq . "clock"}}<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>{{else if eq . "wallet"}}<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>{{else if eq . "shield"}}<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>{{else if eq . "zap"}}<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>{{else if eq . "alert"}}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>{{else if eq . "info"}}<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>{{else if eq . "coins"}}<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>{{else if eq . "beaker"}}<path d="M4.5 3h15M6 3v16a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3M6 14h12"/>{{else if eq . "dot"}}<circle cx="12" cy="12" r="3" fill="currentColor"/>{{end}}</svg>{{end}}
+{{define "pt_dual"}}{{if .Default}}<span class="pt-default">{{.Default}}</span> <small class="muted">{{.Paid}}</small>{{else}}{{.Paid}}{{end}}{{end}}
 {{define "pt_csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 {{define "content"}}{{template "dash_open" .}}
 {{with .Pay}}
@@ -18,7 +19,7 @@
 <section class="payment-timeline">
 <header class="pt-head">
 <div class="pt-head-main">
-<h1 class="pt-heading"><span class="pt-amount">{{.Amount}}</span> <span class="status status-{{.StatusClass}}">{{.Status}}</span>{{if .Fraud}} <span class="risk-tag risk-tag-bad">Fraud</span>{{end}}{{if .Held}} <span class="risk-tag risk-tag-bad" title="The card is authorized but not charged until Paymux captures it">Held{{if .HeldBy}} until {{.HeldBy}}{{end}}</span>{{end}} <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
+<h1 class="pt-heading"><span class="pt-amount">{{template "pt_dual" (.Money.Show .Amount)}}</span> <span class="status status-{{.StatusClass}}">{{.Status}}</span>{{if .Fraud}} <span class="risk-tag risk-tag-bad">Fraud</span>{{end}}{{if .Held}} <span class="risk-tag risk-tag-bad" title="The card is authorized but not charged until Paymux captures it">Held{{if .HeldBy}} until {{.HeldBy}}{{end}}</span>{{end}} <span class="mode mode-{{.Mode}}">{{.Mode}}</span></h1>
 <p class="pt-id"><code>{{.ID}}</code>{{if .OrderRef}} · <code>{{.OrderRef}}</code>{{end}} · {{.App}} · {{.Created}}</p>
 <p class="pt-chips">
 <span class="pt-hchip" title="Paid with">{{template "pt_i" "card"}}{{with .Glance.PaidWith}}{{.}}{{else}}Not tried yet{{end}}{{with .Glance.PaidWithNote}} <small>{{.}}</small>{{end}}</span>
@@ -109,19 +110,20 @@
 <div class="pt-panel pt-money">
 <h2>{{template "pt_i" "wallet"}}Money</h2>
 <dl class="pt-receipt">
-<div><dt>Amount</dt><dd>{{.Money.Amount}}</dd></div>
-{{if .Money.ShowReceived}}<div><dt>Received</dt><dd>{{.Money.Received}}</dd></div>{{end}}
-{{if .Money.FeeGroups}}{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>-{{.Money.Refunded}}</dd></div>{{end}}
-{{range .Money.FeeGroups}}<details class="pt-feegroup"><summary><dt>{{.Label}}</dt><dd>{{.Total}}</dd></summary>
-{{range .Lines}}<div class="pt-feeline" title="{{.Title}}"><dt>{{.Label}}</dt><dd>{{.Amount}}</dd></div>{{end}}
+<div><dt>Amount</dt><dd>{{template "pt_dual" (.Money.Show .Money.Amount)}}</dd></div>
+{{if .Money.ShowReceived}}<div><dt>Received</dt><dd>{{template "pt_dual" (.Money.Show .Money.Received)}}</dd></div>{{end}}
+{{if .Money.FeeGroups}}{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>{{template "pt_dual" (.Money.Less .Money.Refunded)}}</dd></div>{{end}}
+{{range .Money.FeeGroups}}<details class="pt-feegroup"><summary><dt>{{.Label}}</dt><dd>{{template "pt_dual" ($.Pay.Money.Show .Total)}}</dd></summary>
+{{range .Lines}}<div class="pt-feeline" title="{{.Title}}"><dt>{{.Label}}</dt><dd>{{template "pt_dual" ($.Pay.Money.Show .Amount)}}</dd></div>{{end}}
 </details>
-{{end}}{{if .Money.Net}}<div class="pt-receipt-total{{if .Money.NetNegative}} pt-neg{{end}}"><dt>Net</dt><dd>{{.Money.Net}}</dd></div>{{end}}
-{{else}}{{if .Money.Fee}}<div><dt>Provider fee</dt><dd>-{{.Money.Fee}}</dd></div>{{end}}
-{{with .Money.FeeTax}}<div><dt>Tax on fee</dt><dd>-{{.}}</dd></div>{{end}}
-{{with .Money.Net}}<div class="pt-receipt-total"><dt>Net</dt><dd>{{.}}</dd></div>{{end}}
-{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>-{{.Money.Refunded}}</dd></div>{{end}}
+{{end}}{{if .Money.Net}}<div class="pt-receipt-total{{if .Money.NetNegative}} pt-neg{{end}}"><dt>Net</dt><dd>{{template "pt_dual" (.Money.Show .Money.Net)}}</dd></div>{{end}}
+{{else}}{{if .Money.Fee}}<div><dt>Provider fee</dt><dd>{{template "pt_dual" (.Money.Less .Money.Fee)}}</dd></div>{{end}}
+{{if .Money.FeeTax}}<div><dt>Tax on fee</dt><dd>{{template "pt_dual" (.Money.Less .Money.FeeTax)}}</dd></div>{{end}}
+{{if .Money.Net}}<div class="pt-receipt-total"><dt>Net</dt><dd>{{template "pt_dual" (.Money.Show .Money.Net)}}</dd></div>{{end}}
+{{if .Money.ShowRefunded}}<div><dt>Refunded</dt><dd>{{template "pt_dual" (.Money.Less .Money.Refunded)}}</dd></div>{{end}}
 {{end}}</dl>
 {{with .Money.FeeNote}}<p class="pt-note">{{.}}</p>{{end}}
+{{with .Money.DefaultNote}}<p class="pt-note">{{.}}</p>{{end}}
 {{with .Docs}}<dl class="pt-facts pt-meta-facts">{{range .}}<dt>{{.Label}}</dt><dd><a href="{{.Href}}">{{.Number}}</a></dd>{{end}}</dl>{{end}}
 {{if or .Description .Flags}}<dl class="pt-facts pt-meta-facts">
 {{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}

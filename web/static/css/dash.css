@@ -3786,3 +3786,15 @@ button.risk-close {
     flex: 1 1 100%;
   }
 }
+/* The default-currency figure leads; the amount paid follows, smaller. */
+.pt-default {
+  white-space: nowrap;
+}
+.pt-amount small,
+.pt-receipt dd small {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.pt-amount small {
+  font-size: 0.6em;
+}

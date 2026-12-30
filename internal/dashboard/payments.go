@@ -30,10 +30,12 @@ import (
 
 type payRow struct {
 	ID, App, Status, StatusClass, Amount, Customer, OrderRef, Created string
-	Provider, ProviderKey, ProviderMark, Method, MethodMeta           string
-	Attempts                                                          int
-	Risk                                                              *riskView
-	Fraud                                                             bool
+	// DefaultAmount is Amount in the default currency, "" when it is in it.
+	DefaultAmount, DefaultNote                              string
+	Provider, ProviderKey, ProviderMark, Method, MethodMeta string
+	Attempts                                                int
+	Risk                                                    *riskView
+	Fraud                                                   bool
 	// Held says the money is only authorized; HeldBy is when the provider acts
 	// on it on its own ("" when unknown).
 	Held   bool
@@ -143,15 +145,40 @@ type moneyView struct {
 	// what the payment left in the account: received less refunds and fees.
 	FeeGroups   []feeGroup
 	NetNegative bool
+	// DefaultNote says where the default-currency figures come from.
+	DefaultNote string
+	inDefault   map[string]string // by the formatted amount
+}
+
+// Less is Show for an amount taken off.
+func (m moneyView) Less(amount string) dualAmount {
+	out := dualAmount{Paid: "-" + amount}
+	if v := m.inDefault[amount]; v != "" {
+		if rest, approx := strings.CutPrefix(v, "≈ "); approx {
+			out.Default = "≈ -" + rest
+		} else {
+			out.Default = "-" + v
+		}
+	}
+	return out
+}
+
+// Show pairs one of the view's amounts with its default-currency figure.
+func (m moneyView) Show(amount string) dualAmount {
+	return dualAmount{Paid: amount, Default: m.inDefault[amount]}
 }
 
 // feeGroup is the provider's fees of one kind on the payment.
 type feeGroup struct {
 	Label, Total string
 	Lines        []feeRow
+	total        int64 // minor units, as Total
 }
 
-type feeRow struct{ Label, Amount, Title string }
+type feeRow struct {
+	Label, Amount, Title string
+	amount               int64 // minor units, as Amount
+}
 
 // feeGroupLabels orders and names the kinds of itemized fees.
 var feeGroupLabels = []struct{ kind, label string }{
@@ -232,6 +259,7 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 	var apps []store.App
 	var accounts []store.ProviderAccountInfo
 	var attempts []store.Attempt
+	var inDefault *defaultMoney
 	var providerAttemptCounts map[string]int
 	err = d.o.DB.Read(r.Context(), func(q store.Querier) (err error) {
 		if apps, err = store.ListAppsInMode(r.Context(), q, org, d.mode(r, s)); err != nil {
@@ -250,6 +278,9 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 			ids[i] = visible[i].ID
 		}
 		if attempts, err = store.ListAttemptsForPayments(r.Context(), q, ids); err != nil {
+			return err
+		}
+		if inDefault, err = newDefaultMoney(r.Context(), q, org, d.location(), visible...); err != nil {
 			return err
 		}
 		if providerAttemptCounts, err = store.CountProviderPaymentAttemptsForPayments(r.Context(), q, ids); err != nil {
@@ -285,6 +316,9 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 		row := payRow{Fraud: p.HasFlag(core.FlagFraud), Held: core.Held(p), HeldBy: d.heldBy(p), ID: p.ID, App: names[p.AppID], Status: status, StatusClass: statusClass, Amount: fmtMoney(p.Amount, p.Currency), OrderRef: p.OrderRef,
 			Created: d.fmtTime(p.CreatedAt)}
 		paymentAttempts := attemptsByPayment[p.ID]
+		if rate := inDefault.of(p, paymentAttempts); rate != nil {
+			row.DefaultAmount, row.DefaultNote = rate.show(p.Amount), rate.Note
+		}
 		row.Attempts = providerAttemptCounts[p.ID]
 		if row.Attempts == 0 {
 			row.Attempts = triedAttempts(paymentAttempts)
@@ -458,6 +492,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		feeLines         []store.PaymentFee
 		auditRows        []store.AuditRow
 		others           []store.Payment
+		inDefault        *defaultMoney
 	)
 	err := d.o.DB.Read(ctx, func(q store.Querier) (err error) {
 		if p, err = store.GetPayment(ctx, q, id); err != nil {
@@ -485,6 +520,9 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			return err
 		}
 		if accounts, err = store.ListProviderAccounts(ctx, q, p.OrgID, p.Mode); err != nil {
+			return err
+		}
+		if inDefault, err = newDefaultMoney(ctx, q, p.OrgID, d.location(), p); err != nil {
 			return err
 		}
 		if fees, err = store.ListAttemptFees(ctx, q, id); err != nil {
@@ -613,7 +651,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 			return
 		}
 	}
-	det.Money = d.paymentMoney(p, fees, feeLines, provider)
+	det.Money = d.paymentMoney(p, fees, feeLines, provider, inDefault.of(p, attempts))
 	if anyStore { // the store reports no fee: the amount is what the customer paid
 		det.Money.FeeNote = "Customer price; Apple's commission not shown"
 	}
@@ -1318,15 +1356,33 @@ func (d *Dashboard) userEmails(ctx context.Context) (map[string]string, error) {
 // paymentMoney is the money panel. The fee is the settlement's where one
 // lists the attempt, else what the provider reported with the payment. A fee
 // in another currency than the payment's is left out rather than added up.
-func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines []store.PaymentFee, provider map[string]string) moneyView {
-	m := moneyView{Amount: fmtMoney(p.Amount, p.Currency), Received: fmtMoney(p.AmountReceived, p.Currency), Refunded: fmtMoney(p.AmountRefunded, p.Currency),
+func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines []store.PaymentFee, provider map[string]string, rate *paymentRate) moneyView {
+	inDefault := map[string]string{}
+	// show formats an amount and remembers what it is in the default currency.
+	show := func(minor int64) string {
+		s := fmtMoney(minor, p.Currency)
+		if v := rate.show(minor); v != "" {
+			inDefault[s] = v
+		}
+		return s
+	}
+	m := moneyView{inDefault: inDefault, Amount: show(p.Amount), Received: show(p.AmountReceived), Refunded: show(p.AmountRefunded),
 		ShowReceived: p.AmountReceived != p.Amount, ShowRefunded: p.AmountRefunded > 0}
+	if rate != nil {
+		m.DefaultNote = rate.Note
+	}
 	if groups, total, cur, ok := itemizedFees(p, lines); ok {
 		m.FeeGroups = groups
 		m.FeeNote = "Itemized by " + cmp.Or(d.feeReporter(fees, lines, provider), "the provider")
 		if cur == p.Currency {
 			net := p.AmountReceived - p.AmountRefunded - total
-			m.Net, m.NetNegative = fmtMoney(net, p.Currency), net < 0
+			m.Net, m.NetNegative = show(net), net < 0
+			for _, g := range groups {
+				show(g.total)
+				for _, l := range g.Lines {
+					show(l.amount)
+				}
+			}
 		} else {
 			// Fees in another currency than the payment: no net without a rate.
 			m.FeeNote += ", in " + cur
@@ -1360,12 +1416,12 @@ func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines
 		m.FeeNote = "Reported by " + cmp.Or(reporter, "the provider") + ", not yet settled"
 	}
 	if found {
-		m.Fee = fmtMoney(fee, p.Currency)
+		m.Fee = show(fee)
 		if tax > 0 {
-			m.FeeTax = fmtMoney(tax, p.Currency)
+			m.FeeTax = show(tax)
 		}
 		if netKnown {
-			m.Net = fmtMoney(net, p.Currency)
+			m.Net = show(net)
 		}
 	}
 	return m
@@ -1415,14 +1471,14 @@ func itemizedFees(p store.Payment, lines []store.PaymentFee) (groups []feeGroup,
 		}
 		sums[kind] += l.Amount
 		total += l.Amount
-		rows[kind] = append(rows[kind], feeRow{Label: l.Label, Amount: fmtMoney(-l.Amount, cur), Title: l.Code})
+		rows[kind] = append(rows[kind], feeRow{Label: l.Label, Amount: fmtMoney(-l.Amount, cur), Title: l.Code, amount: -l.Amount})
 		ok = true
 	}
 	for _, g := range feeGroupLabels {
 		if len(rows[g.kind]) == 0 {
 			continue
 		}
-		groups = append(groups, feeGroup{Label: g.label, Total: fmtMoney(-sums[g.kind], cur), Lines: rows[g.kind]})
+		groups = append(groups, feeGroup{Label: g.label, Total: fmtMoney(-sums[g.kind], cur), Lines: rows[g.kind], total: -sums[g.kind]})
 	}
 	return groups, total, cur, ok
 }

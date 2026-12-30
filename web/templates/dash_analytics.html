@@ -3,22 +3,24 @@
 {{define "mainclass"}}dash{{end}}
 {{define "content"}}{{template "dash_open" .}}
 {{with .Analytics}}
-<header class="analytics-header"><div><p class="eyebrow">Payments intelligence</p><h1>Analytics <span class="mode mode-{{$.Mode}}">{{$.Mode}}</span></h1><p class="muted">Payment cohorts, retry outcomes and country performance. Counts and amounts use the selected native currency.</p></div><a class="btn" href="{{.CountriesCSV}}" download>Export countries CSV</a></header>
+<header class="analytics-header"><div><p class="eyebrow">Payments intelligence</p><h1>Analytics <span class="mode mode-{{$.Mode}}">{{$.Mode}}</span></h1><p class="muted">Payment cohorts, retry outcomes and country performance. {{if .Converted}}Amounts in every currency are added up in {{.Currency}} at the daily rates Overview uses, so they can differ slightly from the figure on a single payment.{{else}}Counts and amounts use the selected native currency.{{end}}</p></div><a class="btn" href="{{.CountriesCSV}}" download>Export countries CSV</a></header>
 <nav class="range-presets" aria-label="Analytics range">{{range .Presets}}<a href="{{.Href}}"{{if .Current}} aria-current="page" class="active"{{end}}>{{.Label}}</a>{{end}}</nav>
 <form class="analytics-filters filters" method="get" action="/dashboard/analytics">
 <label>From<input type="date" name="from" value="{{.FromS}}"></label><label>To<input type="date" name="to" value="{{.ToS}}"></label>
 <label>App<select name="app"><option value="">All apps</option>{{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.Analytics.Query.App}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-<label>Currency<select name="currency">{{range .Currencies}}<option value="{{.}}"{{if eq . $.Analytics.Currency}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Currency<select name="currency">{{with .DefaultCurrency}}<option value="">All, converted to {{.}}</option>{{end}}{{range .Currencies}}<option value="{{.}}"{{if eq . $.Analytics.Query.Currency}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Country<select name="country"><option value="">All countries</option>{{range .Countries}}<option value="{{.Code}}"{{if eq .Code $.Analytics.Query.Country}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>Group by<select name="bucket"><option value="auto"{{if eq .Query.Bucket "auto"}} selected{{end}}>Auto</option><option value="hour"{{if eq .Query.Bucket "hour"}} selected{{end}}>Hour</option><option value="day"{{if eq .Query.Bucket "day"}} selected{{end}}>Day</option><option value="week"{{if eq .Query.Bucket "week"}} selected{{end}}>Week</option><option value="month"{{if eq .Query.Bucket "month"}} selected{{end}}>Month</option><option value="quarter"{{if eq .Query.Bucket "quarter"}} selected{{end}}>Quarter</option></select></label>
 <input type="hidden" name="range" value="custom"><button class="btn small" type="submit">Apply</button>
 </form>
+{{if .Estimated}}<p class="muted">Includes estimated conversions (no rate stored for some days). <a href="/dashboard/fx">FX rates</a></p>{{end}}
+{{if .Excluded}}<p class="muted">Amounts not included: {{range $i, $x := .Excluded}}{{if $i}}, {{end}}{{$x}}{{end}} &mdash; no exchange rate stored. <a href="/dashboard/fx">Add rates</a>.</p>{{end}}
 <section class="analytics-kpis" aria-label="Payment outcome summary">
 <article><span>Created</span><strong>{{.Created}}</strong><small>{{.CreatedChange}} vs previous period</small></article>
 <article><span>Paid</span><strong>{{.Paid}}</strong><small>{{.PaidChange}} · {{.SuccessRate}} success</small></article>
 <article><span>Failed</span><strong>{{.Failed}}</strong><small>{{.FailedChange}} vs previous period</small></article>
 <article><span>Waiting / review</span><strong>{{.Waiting}}</strong><small>{{.Incomplete}} expired or canceled</small></article>
-<article><span>Paid amount</span><strong>{{.PaidAmount}}</strong><small>{{.Currency}}, native amount</small></article>
+<article><span>Paid amount</span><strong>{{.PaidAmount}}</strong><small>{{.Currency}}, {{if .Converted}}converted{{else}}native amount{{end}}</small></article>
 <article><span>Refunded</span><strong>{{.RefundedAmount}}</strong><small>{{.Currency}}, booked refunds</small></article>
 </section>
 <div class="analytics-primary-grid">
