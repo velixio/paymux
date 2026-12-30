@@ -3,6 +3,7 @@ package dashboard
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,6 +183,40 @@ func TestRawProviderStatusesReadAsTheirMeaning(t *testing.T) {
 	}
 	if g := buildGlance(in); g.Tries != "1 failed, 1 paid" || g.TriesTone != "pass" || g.RiskText != "Not scored" {
 		t.Fatalf("glance = %+v", g)
+	}
+}
+
+// "Authorized" alone reads as paid: the page says that no money has moved, and
+// whom it waits for when Paymux will not capture it itself.
+func TestAuthorizedSaysItIsNotCharged(t *testing.T) {
+	const waits = "Authorized, not charged yet, waiting for Whop"
+	for name, tc := range map[string]struct {
+		status    string
+		captureBy int64
+		want      string
+	}{
+		"no deadline":          {"processing", 0, waits},
+		"captured by Paymux":   {"processing", 1, "Authorized, not charged yet"},
+		"held for a decision":  {"needs_review", 0, "Authorized, not charged yet"},
+		"the payment ran out":  {"expired", 0, "Authorized, not charged"},
+		"the payment failed":   {"failed", 0, "Authorized, not charged"},
+		"paid with some other": {"succeeded", 0, "Authorized"},
+	} {
+		in := tlData()
+		in.ProviderBrand = map[string]string{"acc_1": "Whop"}
+		in.Payment.Status, in.Payment.CaptureBy = tc.status, tc.captureBy
+		in.Tries = []store.ProviderPaymentAttempt{{ProviderAccountID: "acc_1", ProviderPaymentID: "p1", AttemptID: "att_1", Status: "authorized", CreatedAt: tlAt(1)}}
+		item := buildTimeline(in)[1]
+		if item.Title != tc.want || !strings.EqualFold(item.Try.Status, tc.want) {
+			t.Errorf("%s: title %q, status %q, want %q", name, item.Title, item.Try.Status, tc.want)
+		}
+	}
+	// Without a brand the account's own name stands in.
+	in := tlData()
+	in.Payment.Status = "processing"
+	in.Tries = []store.ProviderPaymentAttempt{{ProviderAccountID: "acc_1", ProviderPaymentID: "p1", AttemptID: "att_1", Status: "authorized", CreatedAt: tlAt(1)}}
+	if got := buildTimeline(in)[1].Title; got != "Authorized, not charged yet, waiting for Main (stripe)" {
+		t.Errorf("title %q", got)
 	}
 }
 
