@@ -515,13 +515,16 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 	}
 
 	provider := map[string]string{}
-	connectorOf := map[string]string{}
+	connectorOf, brand := map[string]string{}, map[string]string{}
 	for _, a := range accounts {
 		provider[a.ID] = a.Name
 		if !strings.Contains(strings.ToLower(a.Name), strings.ToLower(a.Connector)) {
 			provider[a.ID] += " (" + a.Connector + ")"
 		}
 		connectorOf[a.ID] = a.Connector
+		if _, info, ok := connector.Lookup(a.Connector); ok {
+			brand[a.ID] = info.DisplayName
+		}
 	}
 	displayStatus, statusClass := paymentDisplayStatus(p, d.o.Now())
 	det := &payDetail{ID: p.ID, App: app.Name, AppID: app.ID, Mode: p.Mode, Status: displayStatus, StatusClass: statusClass, Currency: p.Currency,
@@ -631,7 +634,7 @@ func (d *Dashboard) renderPayment(w http.ResponseWriter, r *http.Request, s *ses
 		det.Others = append(det.Others, otherPayment{ID: o.ID, Amount: fmtMoney(o.Amount, o.Currency), Status: label, StatusClass: class, At: d.fmtTimeShort(o.CreatedAt)})
 	}
 	timeline := timelineData{Payment: p, Attempts: attempts, Tries: providerAttempts, Ledger: ledger, Refunds: refunds,
-		Events: events, Deliveries: dels, Targets: targets, Provider: provider, Audit: auditRows, Users: users, FmtTime: d.fmtTimeStep}
+		Events: events, Deliveries: dels, Targets: targets, Provider: provider, ProviderBrand: brand, Audit: auditRows, Users: users, FmtTime: d.fmtTimeStep}
 	det.Glance, det.Timeline, det.Webhooks = buildGlance(timeline), buildTimeline(timeline), buildWebhooks(timeline)
 	det.Alerts = paymentAlerts(p, events, det.Glance)
 	det.RiskPanel, det.NoTries = buildRiskPanel(timeline), noTries(timeline) && det.Bank == nil

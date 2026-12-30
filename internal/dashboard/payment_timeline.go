@@ -99,6 +99,8 @@ type timelineData struct {
 	Targets map[string][]outbound.ResendTarget
 	// Provider names provider accounts, by account ID.
 	Provider map[string]string
+	// ProviderBrand is the provider's own name ("Whop"), by account ID.
+	ProviderBrand map[string]string
 	// Audit is the audit log of the payment (rows whose target is its ID).
 	// Users names dashboard users, by user ID; nil when the viewer may not
 	// read the audit log, and then a user reads as unknownActor.
@@ -326,6 +328,24 @@ func (in timelineData) providerName(accountID string) string {
 	return accountID
 }
 
+// authorizedLabel words an authorized try. The bank has approved it and no money
+// has moved, which "Authorized" alone does not say. Paymux captures only a hold
+// with a deadline (Payment.CaptureBy); any other is the provider's to finish.
+func (in timelineData) authorizedLabel(accountID string) string {
+	switch state.PaymentStatus(in.Payment.Status) {
+	case state.PaymentSucceeded: // paid, by another try or by a report still to come
+		return "Authorized"
+	case state.PaymentNeedsReview:
+		return "Authorized, not charged yet"
+	case state.PaymentCreated, state.PaymentRequiresAction, state.PaymentProcessing:
+		if in.Payment.CaptureBy > 0 {
+			return "Authorized, not charged yet"
+		}
+		return "Authorized, not charged yet, waiting for " + firstNonEmpty(in.ProviderBrand[accountID], in.providerName(accountID))
+	}
+	return "Authorized, not charged"
+}
+
 func (in timelineData) tryItem(t store.ProviderPaymentAttempt) timelineItem {
 	row := &tryRow{FailureCode: shownFailureCode(t.FailureCode), Provider: in.providerName(t.ProviderAccountID),
 		OrderID: t.ProviderOrderID, PaymentID: t.ProviderPaymentID, AttemptID: t.AttemptID,
@@ -371,7 +391,8 @@ func (in timelineData) tryItem(t store.ProviderPaymentAttempt) timelineItem {
 	case string(state.AttemptCaptured):
 		item.Title, item.Tone = "Captured", tonePass
 	case string(state.AttemptAuthorized):
-		item.Title, item.Tone = "Authorized", tonePass
+		item.Title, item.Tone = in.authorizedLabel(t.ProviderAccountID), tonePass
+		row.Status = strings.ToLower(item.Title[:1]) + item.Title[1:]
 	default:
 		item.Title = "In progress"
 		if attemptDisplayStatus(store.Attempt{Status: t.Status}, in.Payment) == "expired" {
