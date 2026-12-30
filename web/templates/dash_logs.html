@@ -5,6 +5,7 @@
 <h1>Logs</h1>
 <p class="muted">Errors and warnings kept for debugging: application errors, failed provider calls with their request and response, rejected API and webhook requests, 5xx responses and failed jobs. Secrets and customer details are removed before anything is stored.</p>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{template "date_presets" .}}
 <form class="filters log-filters" method="get" action="/dashboard/logs">
 <select name="level" aria-label="Level"><option value="">Any level</option>{{range .LogLevels}}<option value="{{.}}"{{if eq . $.LogFilter.Level}} selected{{end}}>{{.}}</option>{{end}}</select>
 <select name="kind" aria-label="Kind"><option value="">Any kind</option>{{range .LogKinds}}<option value="{{.}}"{{if eq . $.LogFilter.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>

@@ -16,6 +16,9 @@ import (
 // Page holds the page-specific data of the part-2 templates. It is embedded
 // in view, so templates address its fields directly.
 type Page struct {
+	// quick date ranges of the payments, audit and logs lists
+	DatePresets []revenuePreset
+
 	// logs (the Logs page and a log entry)
 	LogFilter    logFilter
 	LogLevels    []string

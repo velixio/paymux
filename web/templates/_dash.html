@@ -30,5 +30,6 @@
 </dialog>{{end}}
 {{define "revenue_country_ranking"}}<div class="country-ranking">{{range .Countries}}{{if .Href}}<a class="country-rank-row" href="{{.Href}}">{{template "revenue_country_cells" .}}</a>{{else}}<div class="country-rank-row">{{template "revenue_country_cells" .}}</div>{{end}}{{else}}<p class="muted">No country data in this range.</p>{{end}}</div>{{end}}
 {{define "revenue_country_cells"}}<span class="country-rank-name"><strong>{{.Label}}</strong><small>{{.Paid}} paid</small></span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{.Width}}" height="10" rx="3"></rect></svg><span class="country-rank-value">{{.GrossS}}</span>{{end}}
+{{define "date_presets"}}<nav class="range-presets" aria-label="Date range">{{range .DatePresets}}<a href="{{.Href}}"{{if .Current}} aria-current="page" class="active"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
 {{define "fee_notes"}}{{with .Fees.NoFee}}<p class="muted">{{.}} {{if eq . 1}}payment has{{else}}payments have{{end}} no fee reported, so the real fees may be higher.</p>{{end}}
 {{if .Fees.Excluded}}<p class="muted">Fees not included: {{range $i, $x := .Fees.Excluded}}{{if $i}}, {{end}}{{$x}}{{end}} &mdash; no exchange rate stored. <a href="/dashboard/fx">Add rates</a>.</p>{{end}}{{end}}

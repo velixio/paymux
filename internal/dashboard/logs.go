@@ -170,6 +170,7 @@ func (d *Dashboard) logsPage(w http.ResponseWriter, r *http.Request, s *session)
 	}
 	v := d.shell(r, s, "logs", "Logs")
 	v.LogFilter, v.LogLevels, v.LogKinds = f, logLevels, logKinds
+	v.DatePresets = datePresets(prefix+"/logs", f.values(), d.o.Now(), d.location())
 	v.LogExportURL = prefix + "/logs.jsonl"
 	if q := f.values().Encode(); q != "" {
 		v.LogExportURL += "?" + q

@@ -328,14 +328,15 @@ func (d *Dashboard) paymentsPage(w http.ResponseWriter, r *http.Request, s *sess
 	for _, st := range state.AllPaymentStatuses {
 		v.Statuses = append(v.Statuses, string(st))
 	}
-	if hasMore {
-		next := url.Values{}
-		for k, val := range map[string]string{"app": f.App, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To,
-			"currency": f.Currency, "country": f.Country, "tag": f.Tag} {
-			if val != "" {
-				next.Set(k, val)
-			}
+	next := url.Values{}
+	for k, val := range map[string]string{"app": f.App, "status": f.Status, "q": f.Q, "from": f.From, "to": f.To,
+		"currency": f.Currency, "country": f.Country, "tag": f.Tag} {
+		if val != "" {
+			next.Set(k, val)
 		}
+	}
+	v.DatePresets = datePresets(prefix+"/payments", next, d.o.Now(), d.location())
+	if hasMore {
 		next.Set("after", rows[len(rows)-1].ID)
 		v.NextURL = prefix + "/payments?" + next.Encode()
 	}
