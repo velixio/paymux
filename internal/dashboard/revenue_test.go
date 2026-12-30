@@ -33,7 +33,8 @@ func TestParseRevenueQuery(t *testing.T) {
 		from, to    time.Time
 		rng, bucket string
 	}{
-		{"default", "", tomorrow.AddDate(0, 0, -30), tomorrow, "30d", "auto"},
+		{"default", "", istDay(2026, 10, 1), tomorrow, "month", "auto"},
+		{"30d", "range=30d", tomorrow.AddDate(0, 0, -30), tomorrow, "30d", "auto"},
 		{"today", "range=today", istDay(2026, 10, 25), tomorrow, "today", "auto"},
 		{"7d", "range=7d", tomorrow.AddDate(0, 0, -7), tomorrow, "7d", "auto"},
 		{"this month", "range=month", istDay(2026, 10, 1), tomorrow, "month", "auto"},
@@ -344,7 +345,7 @@ func TestOverviewRendersRevenueTable(t *testing.T) {
 			`id="revenue-data"`, `data-gross="12345"`, "123.45 INR", "/dashboard/overview/revenue.csv?", "USD preferred", "Currency details")
 		lacks(t, body, `id="period-today"`)
 		if tableAttr(t, body, "data-bucket") != "day" {
-			t.Error("30d is daily")
+			t.Error("this month is daily")
 		}
 		// app filter and unknown app
 		has(t, e.pageOK(vw, "/dashboard/overview?app="+app.ID), `data-gross="12345"`)
