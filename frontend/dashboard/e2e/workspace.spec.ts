@@ -22,9 +22,13 @@ test("login, overview shows revenue table, switch to 12M shows monthly rows, CSV
   const table = page.locator("#revenue-data");
   await expect(table).toBeAttached();
   await expect(table).toHaveAttribute("data-currency", "USD");
-  await expect(table).toHaveAttribute("data-bucket", "day"); // 30D is daily
+  await expect(table).toHaveAttribute("data-bucket", "day"); // This month is daily
+  await expect(
+    page.getByRole("link", { name: "This month", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  // One row per day so far, so only one on the 1st.
   expect(await table.locator("tr[data-start]").count()).toBeGreaterThanOrEqual(
-    30,
+    1,
   );
 
   await page.getByRole("link", { name: "12M", exact: true }).click();

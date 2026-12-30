@@ -20,7 +20,7 @@ import (
 
 // revenueQuery is the parsed, resolved query of the overview revenue chart.
 type revenueQuery struct {
-	Range    string // today|yesterday|7d|30d|month|lastmonth|3m|6m|12m|ytd|all|custom; default 30d
+	Range    string // today|yesterday|7d|30d|month|lastmonth|3m|6m|12m|ytd|all|custom; default month
 	Bucket   string // auto|hour|day|week|month|quarter; default auto
 	App      string
 	Currency string    // "" = the default_currency setting, else the default rule (spec §6); an ISO code is a native view
@@ -39,7 +39,7 @@ var (
 func parseRevenueQuery(v url.Values, now time.Time, loc *time.Location, first time.Time, hasFirst bool) (revenueQuery, error) {
 	rq := revenueQuery{Range: v.Get("range"), Bucket: v.Get("bucket"), App: v.Get("app"), Currency: v.Get("currency")}
 	if rq.Range == "" {
-		rq.Range = "30d"
+		rq.Range = "month"
 	}
 	if rq.Bucket == "" {
 		rq.Bucket = "auto"
