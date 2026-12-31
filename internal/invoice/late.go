@@ -76,6 +76,9 @@ func (s *Service) IssueLate(ctx context.Context, actor audit.Actor, paymentID, c
 			if c, err = store.GetCustomer(ctx, tx, p.CustomerID); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
+			if c, err = store.BuyerOfPayment(ctx, tx, p.ID, c); err != nil {
+				return err
+			}
 		}
 		now := s.now().UTC()
 		if country != "" {
