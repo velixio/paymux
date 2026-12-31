@@ -105,7 +105,8 @@ func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	return p, nil
 }
 
-// InsertPayment inserts p (version 1 is the caller's choice).
+// InsertPayment inserts p (version 1 is the caller's choice) and keeps the
+// Indian billing address its customer has.
 func InsertPayment(ctx context.Context, tx Tx, p Payment) error {
 	meta, _ := json.Marshal(nonNilMap(p.Metadata))
 	flags, _ := json.Marshal(nonNilSlice(p.Flags))
@@ -118,7 +119,10 @@ func InsertPayment(ctx context.Context, tx Tx, p Payment) error {
 		p.AmountReceived, p.AmountRefunded, p.Status, nullIfEmpty(p.OrderRef), nullIfEmpty(p.Description),
 		nullIfEmpty(p.CustomerID), string(meta), nullIfEmpty(p.ReturnURL), p.ClientSecretHash, ms(p.ExpiresAt),
 		p.Version, string(flags), string(allowed), p.Country, ms(p.CreatedAt), ms(p.UpdatedAt))
-	return err
+	if err != nil || p.CustomerID == "" {
+		return err
+	}
+	return KeepIndianAddress(ctx, tx, p.ID)
 }
 
 // GetPayment loads a payment by id.

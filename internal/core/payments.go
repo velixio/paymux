@@ -491,12 +491,18 @@ func (s *Service) SetBilling(ctx context.Context, paymentID string, in BillingIn
 		}
 		mergeBilling(&c, in)
 		if p.CustomerID != "" {
-			return store.UpdateCustomer(ctx, tx, c, now)
+			if err := store.UpdateCustomer(ctx, tx, c, now); err != nil {
+				return err
+			}
+			return store.KeepIndianAddress(ctx, tx, p.ID)
 		}
 		if _, err := store.UpsertCustomer(ctx, tx, c, now); err != nil {
 			return err
 		}
-		return store.SetPaymentCustomer(ctx, tx, p.ID, c.ID, now)
+		if err := store.SetPaymentCustomer(ctx, tx, p.ID, c.ID, now); err != nil {
+			return err
+		}
+		return store.KeepIndianAddress(ctx, tx, p.ID)
 	})
 }
 

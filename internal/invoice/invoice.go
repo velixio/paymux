@@ -314,6 +314,9 @@ func (s *Service) issueForPayment(ctx context.Context, tx store.Tx, p store.Paym
 	} else if len(existing) > 0 {
 		return &existing[0], reasonAlreadyInvoiced, nil
 	}
+	if c, err = store.BuyerOfPayment(ctx, tx, p.ID, c); err != nil {
+		return nil, "", err
+	}
 	if backfill {
 		ent, err := store.GetTaxEntity(ctx, tx, prof.TaxEntityID)
 		if err != nil {
