@@ -132,7 +132,8 @@ func (p paymentEntity) snapshot() connector.PaymentSnapshot {
 		ProviderOrderID: p.OrderID, ProviderPaymentID: p.ID, SubscriptionID: p.SubscriptionID,
 		Status: mapPaymentStatus(p.Status), RawStatus: p.Status,
 		Amount: p.Amount, Currency: p.Currency, Method: p.Method, MethodDetails: details,
-		Fee: p.Fee, Tax: p.Tax, AmountRefunded: p.AmountRefunded,
+		// The fee is in paise whatever currency the buyer paid in.
+		Fee: p.Fee, FeeCurrency: "INR", Tax: p.Tax, AmountRefunded: p.AmountRefunded,
 		ErrorCode: p.ErrorCode, ErrorMessage: p.ErrorDescription, CreatedAt: ms(p.CreatedAt),
 	}
 }

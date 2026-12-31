@@ -216,7 +216,7 @@ func TestFetchPaymentFeeTaxAndRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Fee != 1178 || snap.Tax != 180 || snap.Method != "upi" || snap.ProviderPaymentID != "pay_Nx1" ||
+	if snap.Fee != 1178 || snap.FeeCurrency != "INR" || snap.Tax != 180 || snap.Method != "upi" || snap.ProviderPaymentID != "pay_Nx1" ||
 		snap.ProviderOrderID != "order_Nx0" || snap.Currency != "INR" || snap.CreatedAt != 1760000000000 {
 		t.Errorf("snap = %+v", snap)
 	}

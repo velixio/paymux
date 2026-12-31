@@ -393,6 +393,9 @@ type PaymentSnapshot struct {
 	// fee, or the buyer's sales tax), so Paymux does not read it as a fee.
 	Fee int64 `json:"fee,omitempty"`
 	Tax int64 `json:"tax,omitempty"`
+	// FeeCurrency is the currency of Fee when the provider charges it in
+	// another one than the payment's; empty when it is the same.
+	FeeCurrency string `json:"fee_currency,omitempty"`
 	// Net is what the account keeps of the payment after the provider's
 	// fees, when the provider says; zero when it does not.
 	Net int64 `json:"net,omitempty"`

@@ -666,6 +666,7 @@ func ListObjectEvents(ctx context.Context, q Queryer, orgID, objectType, objectI
 // fee, and the net it pays out. A settled attempt has the settlement's exact
 // figures; an unsettled one the fee its provider reported with the payment,
 // with no tax and, unless the provider stated it, no net (NetKnown false).
+// Currency is the fee's, which can differ from the payment's.
 type AttemptFee struct {
 	AttemptID, ProviderAccountID, Currency, SettlementID string
 	Fee, FeeTax, Net                                     int64
@@ -676,7 +677,7 @@ type AttemptFee struct {
 // ListAttemptFees returns the fees known for a payment's attempts, oldest
 // attempt first. An attempt with no fee known yet is left out.
 func ListAttemptFees(ctx context.Context, q Queryer, paymentID string) ([]AttemptFee, error) {
-	rows, err := q.QueryContext(ctx, `SELECT a.id, a.provider_account_id, COALESCE(a.currency_received,''), COALESCE(a.settlement_id,''),
+	rows, err := q.QueryContext(ctx, `SELECT a.id, a.provider_account_id, COALESCE(NULLIF(a.fee_currency,''), a.currency_received, ''), COALESCE(a.settlement_id,''),
 		a.fee, COALESCE(a.fee_tax,0), a.net, s.settled_at FROM payment_attempts a LEFT JOIN settlements s ON s.id = a.settlement_id
 		WHERE a.payment_id = ? AND a.fee IS NOT NULL ORDER BY a.created_at, a.id`, paymentID)
 	if err != nil {

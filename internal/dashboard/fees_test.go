@@ -8,6 +8,47 @@ import (
 	"github.com/velixio/paymux/internal/store/storetest"
 )
 
+// A provider that takes its fee in its own currency: the fee is read in that one,
+// not in the currency the buyer paid.
+func TestFeeInAnotherCurrencyThanThePayment(t *testing.T) {
+	storetest.EachMigrated(t, func(t *testing.T, db *store.DB) {
+		e := newEnv(t, db)
+		vw := e.roleClient("viewer")
+		app := e.seedApp("alpha")
+		at := e.d15(13)
+		if err := db.Write(ctx, func(tx store.Tx) error {
+			if err := store.InsertProviderAccount(ctx, tx, store.ProviderAccount{ID: "pa_1", OrgID: store.DefaultOrgID, Mode: "live", Connector: "simulator",
+				Name: "Rupee fees", Status: "active", CreatedAt: at}); err != nil {
+				return err
+			}
+			if err := store.InsertPayment(ctx, tx, store.Payment{ID: "pay_aud", OrgID: store.DefaultOrgID, AppID: app.ID, Mode: "live", Kind: "one_time", Amount: 30000,
+				AmountReceived: 30000, Currency: "AUD", Country: "AU", Status: "succeeded", Metadata: map[string]string{}, ClientSecretHash: "h",
+				ExpiresAt: e.d15(20), Version: 1, CreatedAt: at, UpdatedAt: at}); err != nil {
+				return err
+			}
+			if err := store.InsertAttempt(ctx, tx, store.Attempt{ID: "att_aud", OrgID: store.DefaultOrgID, Mode: "live", PaymentID: "pay_aud", ProviderAccountID: "pa_1",
+				ProviderRef: "ref", Status: "captured", Method: "card", AmountReceived: 30000, CurrencyReceived: "AUD", CreatedAt: at, UpdatedAt: at}); err != nil {
+				return err
+			}
+			if err := store.SetAttemptProviderFee(ctx, tx, "att_aud", 80000, "INR", 0); err != nil {
+				return err
+			}
+			return store.InsertLedgerEntry(ctx, tx, store.LedgerEntry{ID: "led_aud", OrgID: store.DefaultOrgID, Mode: "live", Kind: "charge", Amount: 30000,
+				Currency: "AUD", PaymentID: "pay_aud", AttemptID: "att_aud", OccurredAt: at})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.seedRates(store.FXRate{Currency: "USD", Date: "2027-01-13", Rate: "80"}, store.FXRate{Currency: "AUD", Date: "2027-01-13", Rate: "60"})
+		e.setDefaultCurrency("USD")
+		// 300.00 AUD is 225.00 USD; the fee of 800.00 INR is 10.00 USD, not 600.00.
+		has(t, e.pageOK(vw, "/dashboard/overview?range=7d"), "<dt>Fees</dt><dd>10.00 USD", "<dt>You keep</dt><dd>215.00 USD")
+		has(t, e.pageOK(vw, "/dashboard/fees?range=7d"), "<td>225.00 USD</td><td>10.00 USD</td><td>4.4%</td>")
+		body := e.pageOK(vw, "/dashboard/payments/pay_aud")
+		has(t, body, "-800.00 INR", "not yet settled, in INR")
+		lacks(t, body, "800.00 AUD", "Fee not reported yet")
+	})
+}
+
 // Fees are the itemized lines of an attempt, or else its settlement's fee and
 // tax; they are converted as the revenue is and taken off what is kept.
 func TestFeesPageAndWhatIsKept(t *testing.T) {
