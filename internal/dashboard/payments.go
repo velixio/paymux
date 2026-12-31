@@ -1354,8 +1354,9 @@ func (d *Dashboard) userEmails(ctx context.Context) (map[string]string, error) {
 }
 
 // paymentMoney is the money panel. The fee is the settlement's where one
-// lists the attempt, else what the provider reported with the payment. A fee
-// in another currency than the payment's is left out rather than added up.
+// lists the attempt, else what the provider reported with the payment. Fees in
+// another currency than the payment's are shown in their own, with no net; only
+// fees of one currency are added up, the payment's where there are any.
 func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines []store.PaymentFee, provider map[string]string, rate *paymentRate) moneyView {
 	inDefault := map[string]string{}
 	// show formats an amount and remembers what it is in the default currency.
@@ -1393,8 +1394,17 @@ func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines
 	var settled time.Time
 	found, netKnown, allSettled := false, true, true
 	var reporter string
+	cur := ""
 	for _, f := range fees {
-		if f.Currency != "" && !strings.EqualFold(f.Currency, p.Currency) {
+		c := strings.ToUpper(cmp.Or(f.Currency, p.Currency))
+		if strings.EqualFold(c, p.Currency) {
+			cur = p.Currency
+			break
+		}
+		cur = cmp.Or(cur, c)
+	}
+	for _, f := range fees {
+		if !strings.EqualFold(cmp.Or(f.Currency, p.Currency), cur) {
 			continue
 		}
 		found = true
@@ -1415,7 +1425,13 @@ func (d *Dashboard) paymentMoney(p store.Payment, fees []store.AttemptFee, lines
 	default:
 		m.FeeNote = "Reported by " + cmp.Or(reporter, "the provider") + ", not yet settled"
 	}
-	if found {
+	if found && cur != p.Currency {
+		m.Fee = fmtMoney(fee, cur)
+		if tax > 0 {
+			m.FeeTax = fmtMoney(tax, cur)
+		}
+		m.FeeNote += ", in " + cur
+	} else if found {
 		m.Fee = show(fee)
 		if tax > 0 {
 			m.FeeTax = show(tax)

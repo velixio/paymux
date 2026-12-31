@@ -170,7 +170,7 @@ func FeeSeries(ctx context.Context, q Queryer, f SeriesFilter) ([]FeeSeriesRow, 
 	if f.Hourly {
 		unit = 3_600_000
 	}
-	const plain = `SELECT a.id, a.payment_id, a.provider_account_id, 'payment', %s, UPPER(COALESCE(NULLIF(a.currency_received,''), p.currency)), %s,
+	const plain = `SELECT a.id, a.payment_id, a.provider_account_id, 'payment', %s, UPPER(COALESCE(NULLIF(a.fee_currency,''), NULLIF(a.currency_received,''), p.currency)), %s,
 			COALESCE(c.at, a.created_at)
 		FROM payment_attempts a JOIN payments p ON p.id = a.payment_id LEFT JOIN charged c ON c.attempt_id = a.id
 		WHERE a.org_id = ? AND a.mode = ? AND COALESCE(%s, 0) <> 0 AND NOT EXISTS (SELECT 1 FROM payment_fees x WHERE x.attempt_id = a.id)`

@@ -351,7 +351,7 @@ func ToSnapshot(s connector.PaymentSnapshot) core.Snapshot {
 		TryID:         s.TryID,
 		RawStatus:     s.RawStatus,
 		ThreeDS:       s.ThreeDS,
-		Fee:           s.Fee, Net: s.Net, USDAmount: s.USDAmount,
+		Fee:           s.Fee, FeeCurrency: strings.ToUpper(s.FeeCurrency), Net: s.Net, USDAmount: s.USDAmount,
 		ProviderPaymentID: s.ProviderPaymentID, ProviderOrderID: s.ProviderOrderID, FailureCode: s.ErrorCode, FailureMessage: s.ErrorMessage}
 	if s.CreatedAt > 0 {
 		out.ProviderCreatedAt = time.UnixMilli(s.CreatedAt)

@@ -51,7 +51,7 @@ func TestPaymentsShowTheDefaultCurrency(t *testing.T) {
 			if err := store.SetAttemptUSDAmount(ctx, tx, "att_told", 9917); err != nil {
 				return err
 			}
-			return store.SetAttemptProviderFee(ctx, tx, "att_told", 364, 8736)
+			return store.SetAttemptProviderFee(ctx, tx, "att_told", 364, "", 8736)
 		}); err != nil {
 			t.Fatal(err)
 		}

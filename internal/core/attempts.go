@@ -122,6 +122,8 @@ type Snapshot struct {
 	// Fee and Net are the provider's fee and what the account keeps, as the
 	// provider reports them with the payment; zero when it does not say.
 	Fee, Net int64
+	// FeeCurrency is the currency of Fee; empty when it is the payment's.
+	FeeCurrency string
 	// USDAmount is what the provider says Amount was worth in USD; zero when
 	// it does not say.
 	USDAmount int64
@@ -756,5 +758,5 @@ func recordProviderMoney(ctx context.Context, tx store.Tx, attemptID string, sna
 	if snap.Fee <= 0 {
 		return nil
 	}
-	return store.SetAttemptProviderFee(ctx, tx, attemptID, snap.Fee, snap.Net)
+	return store.SetAttemptProviderFee(ctx, tx, attemptID, snap.Fee, snap.FeeCurrency, snap.Net)
 }
